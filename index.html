@@ -1388,7 +1388,41 @@
             font-size: 10px;
         }
 
-    </style>
+    
+        /* === TOOLBAR ATAS DINAMIS (tidak terpotong, otomatis membungkus) === */
+        #top-bar { flex-wrap: wrap; align-items: stretch; row-gap: 6px; max-width: 100vw; overflow: visible; }
+        #top-bar .top-header-row { flex: 1 1 100%; min-width: 0; flex-wrap: wrap; }
+        #top-bar .brand { flex: 1 1 auto; min-width: 0; max-width: 100%; }
+        #top-bar #holiday-hud-pill { flex: 1 1 140px; min-width: 0; }
+        #top-bar .stats {
+            flex: 1 1 100%; min-width: 0; overflow: visible;
+            display: grid; grid-template-columns: repeat(auto-fit, minmax(84px, 1fr));
+            gap: 4px 10px; align-items: start;
+        }
+        #top-bar .stat-item { min-width: 0; white-space: normal; }
+        #top-bar .stat-label, #top-bar .stat-val { overflow-wrap: anywhere; line-height: 1.2; }
+        #top-bar .controls {
+            flex: 1 1 100%; min-width: 0; flex-wrap: wrap; gap: 5px;
+        }
+        #top-bar .controls > button, #top-bar .controls .speed-control-wrap { flex: 1 1 auto; }
+        #top-bar .controls > button { min-width: 38px; }
+        @media (min-width: 1100px) {
+            #top-bar { align-items: center; flex-wrap: nowrap; }
+            #top-bar .top-header-row { flex: 0 1 auto; flex-wrap: nowrap; }
+            #top-bar .stats { flex: 1 1 auto; grid-template-columns: repeat(6, minmax(0, auto)); justify-content: center; }
+            #top-bar .controls { flex: 0 1 auto; flex-wrap: wrap; justify-content: flex-end; }
+            #top-bar .controls > button, #top-bar .controls .speed-control-wrap { flex: 0 0 auto; }
+        }
+        /* Tab bawah (mode dock) di ponsel: membungkus jadi beberapa baris, tak ada yang terpotong */
+        @media (max-width: 768px) {
+            #sidebar.mode-dock .tabs {
+                display: grid; grid-template-columns: repeat(auto-fit, minmax(64px, 1fr));
+                overflow: visible; gap: 0;
+            }
+            #sidebar.mode-dock .tab { min-width: 0; padding: 6px 2px; }
+            #sidebar.mode-dock .tab-label { font-size: 9px; white-space: normal; text-align: center; line-height: 1.1; }
+        }
+</style>
 </head>
 <body>
 
@@ -5479,7 +5513,8 @@
                     assignedBuses: []
                 };
                 permanentLine.on('click', (e) => {
-                    L.DomEvent.stopPropagation(e);
+                    if (gameState.isRailBuilderActive) return; // mode bangun rel: biarkan klik diteruskan ke peta
+                L.DomEvent.stopPropagation(e);
                     if (!gameState.isBuildingRoute && !gameState.insertingToEditRouteMode) {
                         openRouteEditor(routeObj.id);
                     }
@@ -8136,6 +8171,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
             };
 
             permanentLine.on('click', (e) => {
+                if (gameState.isRailBuilderActive) return; // mode bangun rel: biarkan klik diteruskan ke peta
                 L.DomEvent.stopPropagation(e);
                 if (!gameState.isBuildingRoute && !gameState.insertingToEditRouteMode) {
                     openRouteEditor(newRoute.id);
@@ -8281,7 +8317,16 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
             return card;
         }
 
+        let _catalogRouteSig = null;
         function renderRoutesList() {
+            // Sinkronkan katalog dealer bila daftar trayek berubah (supaya rute terbaca)
+            try {
+                const sig = (gameState.routes || []).map(r => r.id + ':' + (r.requiredBuses || 1) + ':' + (r.assignedBuses ? r.assignedBuses.length : 0)).join('|');
+                if (sig !== _catalogRouteSig) {
+                    _catalogRouteSig = sig;
+                    if (typeof renderBusCatalog === 'function' && document.getElementById('bus-catalog')) renderBusCatalog();
+                }
+            } catch (e) { console.warn('sync katalog', e); }
             syncGroupDatalistAndPills();
             const container = document.getElementById('active-routes-list');
             if (gameState.routes.length === 0) {
@@ -9134,6 +9179,11 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                 marker
             };
 
+            if (initialOpState === 'OPERATING') {
+                busObj.pathIdx = computeScheduledPathIdx(busObj);
+                const sp = targetRoute.pathCoords[busObj.pathIdx];
+                if (sp) busObj.marker.setLatLng(sp);
+            }
             busObj.marker.setIcon(buildBusLeafletDivIcon(busObj, false));
             if (initialOpState === 'AT_DEPOT') {
                 setBusVisibilityInDepot(busObj, true);
@@ -9558,6 +9608,23 @@ function computeModalShareBreakdown() {
             return depMin;
         }
 
+        // Posisi (indeks path) bus sesuai jadwal giliran: bus yang sudah "seharusnya berangkat" ditempatkan
+        // sejauh waktu tempuh sejak slot keberangkatannya, sehingga jarak antar bus = headway (tidak menempel).
+        function computeScheduledPathIdx(bus, gameMinutes = gameState.gameMinutes) {
+            try {
+                const path = bus.route && bus.route.pathCoords;
+                if (!path || path.length < 3) return 0;
+                const depMin = getBusScheduledDepartureMinute(bus, gameMinutes);
+                let elapsed = ((gameMinutes - depMin) % 1440 + 1440) % 1440;
+                if (elapsed > 720) return 0; // slot belum tiba
+                const condFactor = 0.4 + ((bus.condition == null ? 100 : bus.condition) / 100) * 0.6;
+                const stepMove = Math.max(1, Math.round((bus.model.speedKmh / 25) * condFactor));
+                const idxPerMin = stepMove / 0.1; // 1 tick = 0.1 menit game pada kecepatan 1x
+                const span = path.length - 1;
+                return Math.floor((elapsed * idxPerMin) % span);
+            } catch (e) { return 0; }
+        }
+
         function shouldBusBeActiveNow(route, busIndexInLine, gameMinutes = gameState.gameMinutes) {
             const tempBus = { route };
             route.assignedBuses = route.assignedBuses || [];
@@ -9795,10 +9862,10 @@ function computeModalShareBreakdown() {
 
                     if (idx >= dhPath.length - 1) {
                         bus.opState = 'OPERATING';
-                        bus.pathIdx = 0;
+                        bus.pathIdx = computeScheduledPathIdx(bus);
                         bus.direction = 1;
                         bus.lastVisitedStopId = null;
-                        bus.marker.setLatLng(path[0]);
+                        bus.marker.setLatLng(path[bus.pathIdx] || path[0]);
                         bus.marker.setIcon(buildBusLeafletDivIcon(bus, true));
                     }
                     return;
@@ -9866,6 +9933,9 @@ function computeModalShareBreakdown() {
                 // 5. Sedang dalam jam operasional
                 if (bus.opState !== 'OPERATING') {
                     bus.opState = 'OPERATING';
+                    bus.pathIdx = computeScheduledPathIdx(bus);
+                    bus.direction = 1;
+                    bus.lastVisitedStopId = null;
                     setBusVisibilityInDepot(bus, false);
                     bus.marker.setIcon(buildBusLeafletDivIcon(bus, true));
                 }
@@ -10412,7 +10482,7 @@ function computeModalShareBreakdown() {
         let stitchedRealRailGraph = null;
         let stitchedBucketMap = new Map();
         let railFetchBusy = false;
-        const RAIL_TILE_DEG = 0.25;
+        const RAIL_TILE_DEG = 0.1;
         const RAIL_OSM_TYPES = 'rail|light_rail|subway|narrow_gauge|monorail|tram|funicular|preserved|miniature|disused|abandoned';
         const RAIL_TYPE_STYLE = {
             rail:        { color: '#475569', weight: 3.6, opacity: 0.95, label: 'Kereta Api' },
@@ -10461,12 +10531,14 @@ function computeModalShareBreakdown() {
             const mirrors = [
                 'https://overpass-api.de/api/interpreter',
                 'https://overpass.kumi.systems/api/interpreter',
-                'https://maps.mail.ru/osm/tools/overpass/api/interpreter'
+                'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
+                'https://overpass.private.coffee/api/interpreter',
+                'https://lz4.overpass-api.de/api/interpreter'
             ];
             for (const endpoint of mirrors) {
                 try {
                     const controller = new AbortController();
-                    const tid = setTimeout(() => controller.abort(), 15000);
+                    const tid = setTimeout(() => controller.abort(), 25000);
                     const res = await fetch(endpoint, {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
@@ -10519,10 +10591,10 @@ function computeModalShareBreakdown() {
             if (statusEl) statusEl.innerText = '⏳ Memuat rel asli OSM...';
             let failed = 0;
             try {
-                for (const t of todo.slice(0, 6)) {
+                for (const t of todo.slice(0, 4)) {
                     const s0 = (t.i * RAIL_TILE_DEG).toFixed(4), n0 = ((t.i + 1) * RAIL_TILE_DEG).toFixed(4);
                     const w0 = (t.j * RAIL_TILE_DEG).toFixed(4), e0 = ((t.j + 1) * RAIL_TILE_DEG).toFixed(4);
-                    const query = `[out:json][timeout:25];way["railway"~"^(${RAIL_OSM_TYPES})$"](${s0},${w0},${n0},${e0});out geom qt;`;
+                    const query = `[out:json][timeout:40];way["railway"~"^(${RAIL_OSM_TYPES})$"](${s0},${w0},${n0},${e0});out geom qt;`;
                     const data = await fetchOverpassWithMirrors(query);
                     if (!data) { failed++; continue; }
                     (data.elements || []).forEach(el => {
@@ -10546,7 +10618,11 @@ function computeModalShareBreakdown() {
                     : `🧲 ${osmRailStore.size} ruas rel asli OSM${failed > 0 ? ' (sebagian gagal)' : ''}`;
             }
             // masih ada tile tersisa di layar → lanjutkan
-            if (todo.length > 6 && failed === 0) setTimeout(() => refreshRealRailwayGuides(false), 150);
+            if (todo.length > 4 && failed === 0) setTimeout(() => refreshRealRailwayGuides(false), 150);
+            else if (failed > 0 && gameState.isRailBuilderActive && (window._railRetryCount = (window._railRetryCount || 0) + 1) <= 6) {
+                setTimeout(() => refreshRealRailwayGuides(false), 3500); // coba ulang otomatis bila server sibuk
+            }
+            if (failed === 0) window._railRetryCount = 0;
         }
 
         function getAllSnapCandidateRailLines() {
@@ -10756,7 +10832,9 @@ function computeModalShareBreakdown() {
             let bestSegIdx = -1;
 
             const degPx = 360 / (256 * Math.pow(2, map.getZoom()));
-            const mLat = 62 * degPx, mLng = 62 * degPx;
+            const isTouchDev = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
+            const SNAP_PX = isTouchDev ? 90 : 56; // jari butuh radius tempel lebih lebar
+            const mLat = (SNAP_PX + 8) * degPx, mLng = (SNAP_PX + 8) * degPx;
             candidates.forEach(line => {
                 for (let i = 0; i < line.length - 1; i++) {
                     const la = line[i][0] - rawCoords[0], lb = line[i + 1][0] - rawCoords[0];
@@ -10767,7 +10845,7 @@ function computeModalShareBreakdown() {
                     const p2 = map.latLngToLayerPoint(line[i + 1]);
                     const closest = L.LineUtil.closestPointOnSegment(targetPt, p1, p2);
                     const dist = targetPt.distanceTo(closest);
-                    if (dist < bestDist && dist < 56) {
+                    if (dist < bestDist && dist < SNAP_PX) {
                         bestDist = dist;
                         bestLatLng = map.layerPointToLatLng(closest);
                         bestBearing = computeSegmentBearingDeg(line[i], line[i + 1]);
