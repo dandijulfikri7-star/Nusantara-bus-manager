@@ -15,6 +15,13 @@
         .lf-citybox { display: flex; gap: 3px; align-items: center; padding: 3px; background: #fffffff0; }
         .lf-citybox button { width: 30px; height: 30px; border: 0; background: transparent; font-size: 16px; cursor: pointer; }
         .lf-citybox select { height: 30px; max-width: 130px; font-size: 12px; }
+        .lf-citybox .lf-city-open { display: none; }
+        .lf-citybox.collapsed { padding: 0; background: #ffffffd9; }
+        .lf-citybox.collapsed > *:not(.lf-city-open) { display: none; }
+        .lf-citybox.collapsed .lf-city-open { display: block; width: 28px; height: 28px; font-size: 14px; }
+        .lf-citybox .lf-city-x { font-size: 13px; color: #64748b; width: 26px; }
+        #potensi-chip { display: none; position: absolute; top: 8px; left: 56px; right: 8px; max-width: 340px; z-index: 6; font-size: 10.5px; line-height: 1.35; background: #0f172ae8; color: #e2e8f0; padding: 6px 9px; border-radius: 8px; border: 1px solid #334155; }
+        #btn-potensi.on { background: #ea580c; color: #fff; }
         .maplibregl-ctrl-top-left { z-index: 5; }
     </style>
     <style>
@@ -1511,6 +1518,7 @@
             <button onclick="resetCamera()">🎯</button>
             <button class="secondary" onclick="toggleBulldozeMode()" id="btn-bulldoze" title="Mode Bulldoze: Klik halte, stasiun, rel, pool bus, atau depo KA di peta untuk menghapus">🚜 Hapus</button>
             <button style="background:#0284c7;" onclick="openTutorialModal()" id="btn-tutorial" title="Panduan Gameplay & Cara Menggunakan Tools">📖 Tutorial</button>
+            <button class="secondary" onclick="togglePotentialHeat()" id="btn-potensi" title="Peta potensi penumpang berdasarkan jumlah penduduk tiap wilayah">🔥 Potensi</button>
             <button class="secondary" onclick="toggleMapTheme()" id="btn-theme">🌗</button>
         </div>
     </div>
@@ -1519,6 +1527,7 @@
     <div id="main-container">
         <div id="action-banner">Mode Pilih Titik Aktif!</div>
         <div id="map"></div>
+        <div id="potensi-chip"></div>
 
         <!-- Floating Action Bar (Confirm / Undo / Cancel) -->
         <div class="floating-route-actions" id="floating-route-actions">
@@ -2169,6 +2178,7 @@
                     <span style="font-size:11px; color:#94a3b8;">Potensi Penumpang Harian:</span>
                     <strong style="font-size:11px; color:#4ade80;" id="stop-daily-pax">0 Pnp/hari</strong>
                 </div>
+                <div id="stop-catchment-info" style="font-size:10px; color:#94a3b8; margin-bottom:4px;"></div>
                 <div>
                     <span style="font-size:11px; color:#94a3b8;">Rute yang Diminati Penumpang:</span>
                     <span style="font-size:11px; color:#facc15;" id="stop-wanted-routes">-</span>
@@ -2357,6 +2367,18 @@
             <div style="margin-top:12px; display:flex; gap:8px;">
                 <button class="success" style="flex:1;" onclick="saveCompanyProfile()">💾 Simpan Profil PO</button>
             </div>
+        </div>
+    </div>
+
+    <!-- MODAL: WILAYAH POTENSIAL (berdasarkan penduduk) -->
+    <div id="potensi-modal" class="modal-overlay">
+        <div class="modal-box">
+            <div class="modal-header">
+                <strong style="font-size:14px; color:#fb923c;">🔥 Wilayah Potensial (Penduduk Nyata)</strong>
+                <button class="danger" style="padding:3px 8px;" onclick="closeModal('potensi-modal')">✕</button>
+            </div>
+            <p style="font-size:10px; color:#94a3b8; margin-bottom:8px;">Diurutkan dari jumlah penduduk &amp; kepadatan (data Sensus BPS 2020, dibulatkan). Demand halte otomatis mengikuti kepadatan di sekitarnya. Ketuk wilayah untuk terbang ke sana.</p>
+            <div id="potensi-list" style="max-height:340px; overflow-y:auto; display:flex; flex-direction:column; gap:6px;"></div>
         </div>
     </div>
 
@@ -2574,6 +2596,7 @@
     getSouth() { return this._s; } getNorth() { return this._n; } getWest() { return this._w; } getEast() { return this._e; }
     getCenter() { return new LatLng((this._s + this._n) / 2, (this._w + this._e) / 2); }
     isValid() { return this._s <= this._n && this._w <= this._e; }
+    pad(r) { const h = (this._n - this._s) * r, w = (this._e - this._w) * r; return new LatLngBounds([this._s - h, this._w - w], [this._n + h, this._e + w]); }
     contains(p) { const ll = toLL(p); return ll.lat >= this._s && ll.lat <= this._n && ll.lng >= this._w && ll.lng <= this._e; }
   }
 
@@ -3040,6 +3063,205 @@
             { id: 'poi_taman_bungkul', name: 'Taman Bungkul Surabaya', cat: 'PARK', coords: [-7.2914, 112.7397], demandBoost: 35 },
             { id: 'poi_alun_malang', name: 'Alun-Alun Tugu & Merdeka Malang', cat: 'PARK', coords: [-7.9772, 112.6339], demandBoost: 34 }
         ];
+
+        // ==========================================
+        // 3A. DATA PENDUDUK NYATA (Sensus Penduduk BPS 2020, dibulatkan, ribu jiwa) → DEMAND PER WILAYAH
+        // Format: [nama, lat, lng, penduduk(ribu), luas km²]. Angka dibulatkan (perkiraan ±5–10%).
+        // ==========================================
+        const POP_CENTERS = [
+            // DKI Jakarta
+            ['Jakarta Pusat', -6.1805, 106.8284, 1057, 48], ['Jakarta Utara', -6.1300, 106.8800, 1779, 146], ['Jakarta Barat', -6.1683, 106.7589, 2434, 129],
+            ['Jakarta Selatan', -6.2615, 106.8106, 2226, 141], ['Jakarta Timur', -6.2250, 106.9004, 3037, 188],
+            // Banten
+            ['Kota Tangerang', -6.1783, 106.6319, 1896, 164], ['Tangerang Selatan', -6.2886, 106.7179, 1354, 147], ['Kab. Tangerang', -6.2680, 106.4900, 3246, 1059],
+            ['Kota Serang', -6.1200, 106.1503, 692, 267], ['Kab. Serang', -6.1700, 106.2700, 1622, 1467], ['Kota Cilegon', -6.0170, 106.0550, 434, 176],
+            ['Kab. Lebak', -6.4500, 106.2500, 1386, 3044], ['Kab. Pandeglang', -6.3000, 106.1000, 1272, 2747],
+            // Jawa Barat
+            ['Kab. Bogor', -6.4817, 106.8540, 5428, 2986], ['Kota Bogor', -6.5970, 106.7970, 1043, 119], ['Kota Depok', -6.4025, 106.7942, 2056, 200],
+            ['Kota Bekasi', -6.2380, 106.9920, 2543, 210], ['Kab. Bekasi', -6.2800, 107.1500, 3148, 1274], ['Kab. Karawang', -6.3000, 107.3000, 2356, 1753],
+            ['Kab. Purwakarta', -6.5500, 107.4400, 1001, 971], ['Kab. Subang', -6.5700, 107.7600, 1595, 2051], ['Kab. Indramayu', -6.3300, 108.3200, 1834, 2040],
+            ['Kab. Sukabumi', -7.0000, 106.8000, 2725, 4145], ['Kota Sukabumi', -6.9277, 106.9300, 346, 48], ['Kab. Cianjur', -6.8200, 107.1400, 2477, 3841],
+            ['Kota Bandung', -6.9150, 107.6100, 2444, 167], ['Kab. Bandung', -7.0000, 107.5500, 3624, 1768], ['Kab. Bandung Barat', -6.8500, 107.4500, 1788, 1306],
+            ['Kota Cimahi', -6.8721, 107.5420, 568, 40], ['Kab. Sumedang', -6.8600, 107.9200, 1153, 1522], ['Kab. Garut', -7.2000, 107.9000, 2585, 3075],
+            ['Kab. Tasikmalaya', -7.3500, 108.1000, 1818, 2709], ['Kota Tasikmalaya', -7.3270, 108.2200, 718, 184], ['Kab. Ciamis', -7.3300, 108.3500, 1226, 1414],
+            ['Kota Banjar', -7.3700, 108.5400, 200, 131], ['Kab. Pangandaran', -7.6800, 108.6500, 429, 1010], ['Kab. Kuningan', -6.9800, 108.4800, 1167, 1195],
+            ['Kab. Cirebon', -6.7600, 108.4800, 2126, 990], ['Kota Cirebon', -6.7320, 108.5520, 333, 38], ['Kab. Majalengka', -6.8400, 108.2300, 1189, 1204],
+            // Jawa Tengah
+            ['Kota Semarang', -6.9830, 110.4200, 1654, 374], ['Kab. Semarang', -7.2000, 110.4500, 1053, 950], ['Kota Salatiga', -7.3300, 110.5000, 193, 57],
+            ['Kab. Demak', -6.8900, 110.6400, 1203, 897], ['Kab. Kendal', -7.0000, 110.2000, 1018, 1002], ['Kab. Temanggung', -7.3000, 110.1700, 790, 871],
+            ['Kab. Kudus', -6.8000, 110.8400, 849, 425], ['Kab. Jepara', -6.5900, 110.6700, 1184, 1004], ['Kab. Pati', -6.7500, 111.0400, 1310, 1503],
+            ['Kab. Rembang', -6.7000, 111.4000, 645, 1014], ['Kab. Blora', -7.0000, 111.4000, 884, 1821], ['Kab. Grobogan', -7.1000, 110.9000, 1455, 1975],
+            ['Kota Surakarta', -7.5560, 110.8220, 522, 46], ['Kab. Sukoharjo', -7.6800, 110.8400, 907, 467], ['Kab. Karanganyar', -7.6000, 110.9500, 932, 772],
+            ['Kab. Sragen', -7.4300, 111.0300, 977, 946], ['Kab. Boyolali', -7.5300, 110.6000, 1062, 1015], ['Kab. Klaten', -7.7000, 110.6000, 1260, 656],
+            ['Kab. Wonogiri', -7.8200, 110.9300, 1043, 1822], ['Kota Magelang', -7.4797, 110.2177, 121, 18], ['Kab. Magelang', -7.5800, 110.2200, 1306, 1086],
+            ['Kab. Wonosobo', -7.3600, 109.9000, 879, 984], ['Kab. Purworejo', -7.7100, 110.0100, 759, 1035], ['Kab. Kebumen', -7.6700, 109.6500, 1159, 1282],
+            ['Kab. Banjarnegara', -7.3700, 109.6900, 1018, 1069], ['Kab. Purbalingga', -7.3900, 109.3600, 998, 778], ['Kab. Banyumas', -7.4300, 109.2500, 1777, 1327],
+            ['Kab. Cilacap', -7.5500, 109.0000, 1945, 2142], ['Kab. Batang', -6.9100, 109.7300, 807, 788], ['Kab. Pekalongan', -7.0000, 109.6000, 975, 836],
+            ['Kota Pekalongan', -6.8886, 109.6753, 307, 45], ['Kab. Pemalang', -7.0300, 109.3800, 1520, 1011], ['Kab. Tegal', -6.9700, 109.1500, 1495, 878],
+            ['Kota Tegal', -6.8694, 109.1402, 273, 40], ['Kab. Brebes', -6.9000, 109.0000, 1978, 1902],
+            // DI Yogyakarta
+            ['Kota Yogyakarta', -7.8010, 110.3650, 373, 32], ['Kab. Sleman', -7.7200, 110.3500, 1125, 574], ['Kab. Bantul', -7.8900, 110.3300, 986, 507],
+            ['Kab. Kulon Progo', -7.8300, 110.1600, 439, 586], ['Kab. Gunungkidul', -7.9700, 110.6000, 747, 1485],
+            // Jawa Timur
+            ['Kota Surabaya', -7.2650, 112.7340, 2874, 327], ['Kab. Sidoarjo', -7.4500, 112.7000, 2082, 714], ['Kab. Gresik', -7.1500, 112.6000, 1311, 1191],
+            ['Kab. Mojokerto', -7.5000, 112.4000, 1119, 717], ['Kota Mojokerto', -7.4722, 112.4339, 139, 16], ['Kab. Jombang', -7.5500, 112.2300, 1318, 1159],
+            ['Kab. Lamongan', -7.1200, 112.4000, 1360, 1782], ['Kab. Bangkalan', -7.0300, 112.7500, 1066, 1260], ['Kab. Sampang', -7.1000, 113.2500, 969, 1233],
+            ['Kab. Pamekasan', -7.1500, 113.5000, 849, 792], ['Kab. Sumenep', -7.0000, 113.9000, 1141, 2093], ['Kab. Tuban', -6.9000, 112.0500, 1198, 1839],
+            ['Kab. Bojonegoro', -7.1500, 111.9000, 1311, 2308], ['Kab. Nganjuk', -7.6000, 111.9000, 1142, 1224], ['Kota Madiun', -7.6298, 111.5239, 195, 34],
+            ['Kab. Madiun', -7.6000, 111.6000, 754, 1010], ['Kab. Magetan', -7.6500, 111.3500, 689, 689], ['Kab. Ngawi', -7.4000, 111.4500, 897, 1299],
+            ['Kab. Ponorogo', -7.8700, 111.4700, 949, 1372], ['Kab. Pacitan', -8.2000, 111.1000, 590, 1390], ['Kab. Trenggalek', -8.0500, 111.7000, 746, 1261],
+            ['Kab. Tulungagung', -8.0700, 111.9000, 1126, 1055], ['Kab. Blitar', -8.1000, 112.2000, 1223, 1588], ['Kota Blitar', -8.0954, 112.1609, 150, 33],
+            ['Kab. Kediri', -7.8000, 112.0500, 1636, 1386], ['Kota Kediri', -7.8480, 112.0178, 287, 63], ['Kota Malang', -7.9780, 112.6320, 844, 145],
+            ['Kab. Malang', -8.1500, 112.6500, 2654, 3535], ['Kota Batu', -7.8700, 112.5200, 215, 136], ['Kab. Pasuruan', -7.7000, 112.9000, 1613, 1474],
+            ['Kota Pasuruan', -7.6453, 112.9075, 211, 37], ['Kab. Probolinggo', -7.8500, 113.2500, 1156, 1696], ['Kota Probolinggo', -7.7543, 113.2159, 242, 57],
+            ['Kab. Lumajang', -8.1300, 113.2200, 1119, 1790], ['Kab. Jember', -8.1700, 113.7000, 2536, 3094], ['Kab. Bondowoso', -7.9000, 113.8200, 779, 1525],
+            ['Kab. Situbondo', -7.7000, 114.0000, 685, 1639], ['Kab. Banyuwangi', -8.2500, 114.2000, 1718, 5782],
+            // Bali
+            ['Kota Denpasar', -8.6560, 115.2160, 726, 127], ['Kab. Badung', -8.5800, 115.1800, 548, 418], ['Kab. Gianyar', -8.5400, 115.3300, 515, 368],
+            ['Kab. Tabanan', -8.5400, 115.1200, 461, 839], ['Kab. Buleleng', -8.1100, 115.0900, 791, 1366], ['Kab. Klungkung', -8.5400, 115.4000, 204, 315],
+            ['Kab. Karangasem', -8.4500, 115.6000, 492, 840], ['Kab. Bangli', -8.4000, 115.3500, 254, 520], ['Kab. Jembrana', -8.3500, 114.6000, 322, 841],
+            // Sumatera (area peta)
+            ['Kota Bandar Lampung', -5.4290, 105.2660, 1167, 198], ['Kab. Lampung Selatan', -5.6000, 105.5000, 1060, 2007], ['Kota Palembang', -2.9900, 104.7560, 1668, 401]
+        ].map(r => {
+            const R = Math.sqrt(r[4] / Math.PI), w = R * 0.45 + 1.5;
+            // luas efektif (lingkaran + tepi memudar) agar total penduduk wilayah tetap terjaga
+            return { name: r[0], lat: r[1], lng: r[2], pop: r[3] * 1000, area: r[4], R, fadeW: w, aEff: Math.PI * R * R + Math.PI * w * (R + w / 3) };
+        });
+
+        // Kepadatan penduduk lokal (jiwa/km²) di suatu titik: tiap wilayah = separuh merata di dalam radius ekuivalen + separuh terkonsentrasi di pusat kota (Gauss)
+        function getLocalPopulationDensity(lat, lng) {
+            let dens = 0;
+            const kmLat = 110.54, kmLng = 111.32 * Math.cos(lat * Math.PI / 180);
+            for (let i = 0; i < POP_CENTERS.length; i++) {
+                const c = POP_CENTERS[i];
+                const dx = (lng - c.lng) * kmLng, dy = (lat - c.lat) * kmLat;
+                const d2 = dx * dx + dy * dy;
+                const reach = c.R * 1.45 + 1.5;
+                if (d2 > reach * reach) continue;
+                const d = Math.sqrt(d2);
+                const fade = d <= c.R ? 1 : Math.max(0, 1 - (d - c.R) / c.fadeW);
+                const uniform = 0.5 * c.pop / c.aEff * fade;
+                const s = Math.max(1.2, c.R * 0.45);
+                const core = 0.5 * c.pop * Math.exp(-d2 / (2 * s * s)) / (2 * Math.PI * s * s);
+                dens += uniform + core;
+            }
+            return dens;
+        }
+
+        function getNearestPopCenter(lat, lng) {
+            // utamakan wilayah paling spesifik (terkecil) yang melingkupi titik — mis. Kota Bandung, bukan Kab. Bandung
+            let inside = null, near = null, nd = Infinity;
+            POP_CENTERS.forEach(c => {
+                const d = haversineMeters(lat, lng, c.lat, c.lng) / 1000;
+                if (d <= c.R * 0.9 && (!inside || c.R < inside.R)) inside = c;
+                if (d < nd) { nd = d; near = c; }
+            });
+            return inside || near;
+        }
+
+        // Daya tarik berbasis penduduk di sekitar halte (radius jalan kaki efektif 600 m)
+        function computeStopCatchment(coords) {
+            const dens = getLocalPopulationDensity(coords[0], coords[1]);
+            const catchPop = Math.round(dens * Math.PI * 0.6 * 0.6);
+            const baseDemand = Math.round(14 + 30 * Math.log10(1 + dens / 400));
+            const center = getNearestPopCenter(coords[0], coords[1]);
+            return { density: Math.round(dens), catchPop, baseDemand, areaName: center ? center.name : 'Wilayah', areaPop: center ? center.pop : 0 };
+        }
+
+        function potentialLabel(dens) {
+            if (dens >= 14000) return { t: 'Sangat Tinggi', c: '#ef4444' };
+            if (dens >= 7000) return { t: 'Tinggi', c: '#f97316' };
+            if (dens >= 3000) return { t: 'Sedang', c: '#eab308' };
+            if (dens >= 1000) return { t: 'Rendah', c: '#84cc16' };
+            return { t: 'Sangat Rendah', c: '#22c55e' };
+        }
+
+        // ---------- Peta panas "Potensi Wilayah" ----------
+        let potentialHeatOn = false;
+        function buildPotentialGeoJSON() {
+            const b = map.getBounds();
+            const z = map.getZoom();
+            const step = z >= 14 ? 0.004 : z >= 13 ? 0.007 : z >= 12 ? 0.012 : z >= 11 ? 0.022 : z >= 10 ? 0.04 : z >= 9 ? 0.08 : 0.16;
+            const feats = [];
+            const s0 = Math.floor(b.getSouth() / step) * step, w0 = Math.floor(b.getWest() / step) * step;
+            let count = 0;
+            for (let la = s0; la < b.getNorth() && count < 2600; la += step) {
+                for (let lo = w0; lo < b.getEast() && count < 2600; lo += step) {
+                    const d = getLocalPopulationDensity(la + step / 2, lo + step / 2);
+                    if (d < 300) continue;
+                    count++;
+                    feats.push({ type: 'Feature', properties: { d }, geometry: { type: 'Polygon', coordinates: [[[lo, la], [lo + step, la], [lo + step, la + step], [lo, la + step], [lo, la]]] } });
+                }
+            }
+            return { type: 'FeatureCollection', features: feats };
+        }
+        function refreshPotentialHeat() {
+            if (!map || !map._gl) return;
+            const gl = map._gl;
+            try {
+                if (!potentialHeatOn) {
+                    if (gl.getLayer('potensi-fill')) gl.removeLayer('potensi-fill');
+                    if (gl.getSource('potensi-src')) gl.removeSource('potensi-src');
+                    return;
+                }
+                const data = buildPotentialGeoJSON();
+                if (gl.getSource('potensi-src')) gl.getSource('potensi-src').setData(data);
+                else {
+                    gl.addSource('potensi-src', { type: 'geojson', data });
+                    gl.addLayer({
+                        id: 'potensi-fill', type: 'fill', source: 'potensi-src',
+                        paint: {
+                            'fill-opacity': 0.42,
+                            'fill-color': ['interpolate', ['linear'], ['get', 'd'],
+                                300, '#22c55e', 1000, '#84cc16', 3000, '#eab308', 7000, '#f97316', 14000, '#ef4444', 25000, '#991b1b']
+                        }
+                    });
+                }
+            } catch (e) { console.warn('heat potensi', e); }
+        }
+        function togglePotentialHeat(force) {
+            potentialHeatOn = typeof force === 'boolean' ? force : !potentialHeatOn;
+            const btn = document.getElementById('btn-potensi');
+            if (btn) btn.classList.toggle('on', potentialHeatOn);
+            const chip = document.getElementById('potensi-chip');
+            if (chip) chip.style.display = potentialHeatOn ? 'block' : 'none';
+            refreshPotentialHeat();
+            updatePotentialChip();
+            if (potentialHeatOn) showToast('🔥 Peta potensi aktif: merah = padat penduduk = demand tinggi. Ketuk 📊 untuk daftar wilayah.');
+        }
+        function updatePotentialChip() {
+            const chip = document.getElementById('potensi-chip');
+            if (!chip || !potentialHeatOn || !map) return;
+            const c = map.getCenter();
+            const info = computeStopCatchment([c.lat, c.lng]);
+            const lab = potentialLabel(info.density);
+            chip.innerHTML = `<b>${info.areaName}</b> • ±${info.density.toLocaleString('id-ID')} jiwa/km²<br>`
+                + `Potensi: <b style="color:${lab.c};">${lab.t}</b> • ±${info.catchPop.toLocaleString('id-ID')} jiwa dlm 600 m dari titik tengah`
+                + `<div style="margin-top:3px;"><button class="secondary" style="padding:2px 8px; font-size:10px;" onclick="openPotentialModal()">📊 Daftar Wilayah Potensial</button></div>`;
+        }
+        function openPotentialModal() {
+            const served = new Set();
+            gameState.stops.forEach(st => {
+                if (!gameState.routes.some(r => r.nodes.some(n => n.type === 'STOP' && n.stopId === st.id))) return;
+                POP_CENTERS.forEach(c => { if (haversineMeters(st.coords[0], st.coords[1], c.lat, c.lng) / 1000 <= c.R * 1.2 + 1) served.add(c.name); });
+            });
+            const ref = gameState.region && gameState.region.coords ? gameState.region.coords : [-6.9, 107.6];
+            const rows = POP_CENTERS.map(c => ({ c, dens: c.pop / c.area, dist: haversineMeters(ref[0], ref[1], c.lat, c.lng) / 1000 }))
+                .filter(r => r.dist <= 260)
+                .sort((a, b) => (b.c.pop * Math.sqrt(b.dens)) - (a.c.pop * Math.sqrt(a.dens)))
+                .slice(0, 18);
+            const list = document.getElementById('potensi-list');
+            list.innerHTML = rows.map(r => {
+                const lab = potentialLabel(r.dens);
+                const isServed = served.has(r.c.name);
+                return `<div class="card" style="cursor:pointer; border-left:4px solid ${lab.c};" onclick="closeModal('potensi-modal'); map.flyTo([${r.c.lat},${r.c.lng}], 12);">
+                    <div style="display:flex; justify-content:space-between; gap:6px;"><strong style="font-size:11px;">${r.c.name}</strong>
+                    <span class="badge" style="background:${isServed ? '#166534' : '#334155'}; color:#fff;">${isServed ? '✅ Terlayani' : '⚪ Belum dilayani'}</span></div>
+                    <span style="font-size:10px; color:#94a3b8;">👥 ${(r.c.pop / 1000).toLocaleString('id-ID', { maximumFractionDigits: 0 })} rb jiwa • ${Math.round(r.dens).toLocaleString('id-ID')}/km² • Potensi <b style="color:${lab.c};">${lab.t}</b> • ${Math.round(r.dist)} km dari awal</span>
+                </div>`;
+            }).join('');
+            document.getElementById('potensi-modal').style.display = 'flex';
+        }
 
         // ==========================================
         // 3B. KALENDER HARI BESAR DUNIA NYATA & DEMAND MULTIPLIER
@@ -4379,6 +4601,8 @@
             customRouteGroups: ['Koridor Utama', 'Feeder Stasiun', 'Lintas Tol'],
             selectedGroupFilter: 'ALL',
             buses: [],
+            paxToday: 0,
+            paxHistory: [],
             subsidyStats: {
                 modalSharePct: 0,
                 ticketSubsidyPct: 0,
@@ -4619,19 +4843,34 @@
         }
 
         function addTrainsWorldCityControl() {
+            const KEY = 'nusantara_citybox_collapsed';
             const ctl = {
                 onAdd() {
                     const box = document.createElement('div');
                     box.className = 'maplibregl-ctrl maplibregl-ctrl-group lf-citybox';
-                    box.innerHTML = '<button type="button" title="Ke pusat wilayah">🎯</button>'
+                    box.innerHTML = '<button type="button" class="lf-city-open" title="Buka pilih kota">📍</button>'
+                        + '<button type="button" class="lf-city-home" title="Ke pusat wilayah">🎯</button>'
                         + '<select title="Pilih kota"><option value="">Pilih kota…</option>'
-                        + MAP_CITIES.map((c, i) => `<option value="${i}">${c[0]}</option>`).join('') + '</select>';
+                        + MAP_CITIES.map((c, i) => `<option value="${i}">${c[0]}</option>`).join('') + '</select>'
+                        + '<button type="button" class="lf-city-x" title="Tutup">✕</button>';
+                    const setCollapsed = (v) => {
+                        box.classList.toggle('collapsed', v);
+                        try { localStorage.setItem(KEY, v ? '1' : '0'); } catch (e) {}
+                    };
+                    let startCollapsed = true; // default tertutup agar tidak menghalangi peta
+                    try { if (localStorage.getItem(KEY) === '0') startCollapsed = false; } catch (e) {}
+                    box.classList.toggle('collapsed', startCollapsed);
                     const sel = box.querySelector('select');
-                    sel.onchange = () => { const c = MAP_CITIES[+sel.value]; if (c) map.flyTo([c[1], c[2]], 13, { duration: 0.8 }); };
-                    box.querySelector('button').onclick = () => {
+                    sel.onchange = () => {
+                        const c = MAP_CITIES[+sel.value];
+                        if (c) { map.flyTo([c[1], c[2]], 13, { duration: 0.8 }); setTimeout(() => { sel.value = ''; setCollapsed(true); }, 900); }
+                    };
+                    box.querySelector('.lf-city-home').onclick = () => {
                         const r = gameState.region;
                         if (r && r.coords) map.flyTo(r.coords, r.zoom || 12, { duration: 0.8 });
                     };
+                    box.querySelector('.lf-city-x').onclick = () => setCollapsed(true);
+                    box.querySelector('.lf-city-open').onclick = () => setCollapsed(false);
                     this._box = box; return box;
                 },
                 onRemove() { if (this._box) this._box.remove(); }
@@ -4648,6 +4887,9 @@
             const javaBounds = L.latLngBounds([-9.2, 104.4], [-2.4, 115.8]);
             map.setMaxBounds(javaBounds);
             addTrainsWorldCityControl();
+            potentialHeatOn = false;
+            const _pc = document.getElementById('potensi-chip'); if (_pc) _pc.style.display = 'none';
+            const _pb = document.getElementById('btn-potensi'); if (_pb) _pb.classList.remove('on');
             applyMapThemeFilter();
             setTimeout(() => map.invalidateSize(), 200);
 
@@ -4672,6 +4914,7 @@
                     refreshRealRailwayGuides(false);
                 }
                 refreshStationTransitBubbles();
+                if (potentialHeatOn) { refreshPotentialHeat(); updatePotentialChip(); }
             });
 
             map.on('zoomend', () => {
@@ -4995,6 +5238,9 @@
                 companyProfile: gameState.companyProfile,
                 money: gameState.money,
                 passengers: gameState.passengers,
+                paxToday: gameState.paxToday || 0,
+                paxHistory: gameState.paxHistory || [],
+                subsidyStats: gameState.subsidyStats,
                 financeToday: gameState.financeToday,
                 financeYesterday: gameState.financeYesterday,
                 region: gameState.region,
@@ -5015,6 +5261,7 @@
                     tierLevel: s.tierLevel,
                     coords: s.coords,
                     demand: s.demand,
+                    demandModel: s.demandModel,
                     linkedPois: s.linkedPois || [],
                     destinations: s.destinations,
                     wantedTypes: s.wantedTypes,
@@ -5181,6 +5428,11 @@
             gameState.financeToday = data.financeToday || { ticketRev: 0, subsidyTicketRev: 0, dailyGrantRev: 0, fuelExpense: 0, maintExpense: 0, serviceExpense: 0, infraExpense: 0 };
             gameState.financeYesterday = data.financeYesterday || null;
             gameState.passengers = data.passengers || 0;
+            gameState.paxToday = data.paxToday || 0;
+            gameState.paxHistory = Array.isArray(data.paxHistory) ? data.paxHistory : [];
+            gameState.subsidyStats = data.subsidyStats && data.subsidyStats.tierId !== undefined
+                ? data.subsidyStats
+                : { modalSharePct: 0, ticketSubsidyPct: 0, fuelDiscountPct: 0, dailyGrantRp: 0, tierId: null, tierName: 'Belum Ada Subsidi' };
             gameState.region = data.region || REGIONS[2];
             gameState.gameMinutes = data.gameMinutes !== undefined ? data.gameMinutes : 360;
             gameState.day = data.day || 1;
@@ -5208,6 +5460,7 @@
                     tierLevel: s.tierLevel,
                     coords: s.coords,
                     demand: s.demand,
+                    demandModel: s.demandModel,
                     linkedPois: s.linkedPois || [],
                     destinations: s.destinations,
                     wantedTypes: s.wantedTypes
@@ -5589,58 +5842,64 @@
         // 6. REWARD SUBSIDI KOTA & DISKON BBM
         // ==========================================
         const SUBSIDY_TIERS = [
-            { id: 'tier_1', name: 'Tier 1: Subsidi Perintis Angkutan', minModalShare: 8, minStops: 4, minRoutes: 1, ticketSubsidyPct: 15, fuelDiscountPct: 10, dailyGrantRp: 15000000, desc: 'Moda Share ≥ 8%, min. 1 trayek & 4 halte aktif.' },
-            { id: 'tier_2', name: 'Tier 2: Subsidi Transum Perkotaan (BTS)', minModalShare: 18, minStops: 8, minRoutes: 2, ticketSubsidyPct: 30, fuelDiscountPct: 20, dailyGrantRp: 35000000, desc: 'Moda Share ≥ 18%, min. 2 trayek & 8 halte aktif.' },
-            { id: 'tier_3', name: 'Tier 3: Integrasi BRT & Pengumpan', minModalShare: 32, minStops: 14, minRoutes: 3, ticketSubsidyPct: 45, fuelDiscountPct: 35, dailyGrantRp: 75000000, desc: 'Moda Share ≥ 32%, min. 3 trayek & 14 halte aktif.' },
-            { id: 'tier_4', name: 'Tier 4: Kota Ramah Transportasi Publik', minModalShare: 50, minStops: 22, minRoutes: 5, ticketSubsidyPct: 65, fuelDiscountPct: 50, dailyGrantRp: 150000000, desc: 'Moda Share ≥ 50%, min. 5 trayek & 22 halte aktif.' }
+            { id: 'tier_1', name: 'Tier 1: Subsidi Perintis Angkutan', minModalShare: 1.5, minServedPop: 20000, minStops: 4, minRoutes: 1, ticketSubsidyPct: 8, fuelDiscountPct: 5, dailyGrantRp: 5000000 },
+            { id: 'tier_2', name: 'Tier 2: Subsidi Transum Perkotaan (BTS)', minModalShare: 3, minServedPop: 80000, minStops: 8, minRoutes: 2, ticketSubsidyPct: 15, fuelDiscountPct: 10, dailyGrantRp: 12000000 },
+            { id: 'tier_3', name: 'Tier 3: Integrasi BRT & Pengumpan', minModalShare: 5, minServedPop: 250000, minStops: 14, minRoutes: 3, ticketSubsidyPct: 22, fuelDiscountPct: 18, dailyGrantRp: 25000000 },
+            { id: 'tier_4', name: 'Tier 4: Kota Ramah Transportasi Publik', minModalShare: 8, minServedPop: 600000, minStops: 22, minRoutes: 5, ticketSubsidyPct: 30, fuelDiscountPct: 25, dailyGrantRp: 50000000 }
         ];
+        SUBSIDY_TIERS.forEach(t => {
+            t.desc = `Penetrasi ≥ ${t.minModalShare}% dari warga terlayani, ≥ ${(t.minServedPop / 1000).toLocaleString('id-ID')} rb warga dlm radius halte, min. ${t.minRoutes} trayek & ${t.minStops} halte aktif — bertahan rata-rata 3 hari.`;
+        });
 
+        // Metrik NYATA: penumpang per hari dibanding jumlah penduduk di sekitar halte yang aktif (bukan skor karangan)
+        function computeSubsidyMetrics() {
+            const activeStops = gameState.stops.filter(st =>
+                gameState.routes.some(r => r.nodes.some(n => n.type === 'STOP' && n.stopId === st.id))
+            );
+            let servedPop = 0;
+            const counted = [];
+            activeStops.forEach(st => {
+                const info = st.catchment || computeStopCatchment(st.coords);
+                let near = 0;
+                counted.forEach(c => { if (haversineMeters(c[0], c[1], st.coords[0], st.coords[1]) <= 800) near++; });
+                servedPop += info.catchPop * Math.max(0.15, 1 - 0.35 * near); // kurangi tumpang tindih area halte
+                counted.push(st.coords);
+            });
+            const hist = (gameState.paxHistory || []).slice(-3);
+            const dailyRiders = hist.length > 0 ? hist.reduce((a, b) => a + b, 0) / hist.length : (gameState.paxToday || 0);
+            const modalSharePct = servedPop > 0 ? Math.round((dailyRiders / servedPop) * 1000) / 10 : 0;
+            return { activeStopsCount: activeStops.length, activeRoutesCount: gameState.routes.length, servedPop: Math.round(servedPop), dailyRiders: Math.round(dailyRiders), modalSharePct };
+        }
+
+        // Dipanggil sering: hanya memperbarui angka tampilan. Tier subsidi TIDAK berubah di sini.
         function evaluateCitySubsidy() {
-            const activeStopsCount = gameState.stops.filter(s =>
-                gameState.routes.some(r => r.nodes.some(n => n.type === 'STOP' && n.stopId === s.id))
-            ).length;
-            const activeRoutesCount = gameState.routes.length;
-            const activeBusesCount = gameState.buses.length;
+            const m = computeSubsidyMetrics();
+            const prev = gameState.subsidyStats || {};
+            gameState.subsidyStats = Object.assign({
+                ticketSubsidyPct: 0, fuelDiscountPct: 0, dailyGrantRp: 0, tierId: null, tierName: 'Belum Ada Subsidi'
+            }, prev, { modalSharePct: m.modalSharePct, servedPop: m.servedPop, dailyRiders: m.dailyRiders });
+            const hudSubEl = document.getElementById('hud-subsidy');
+            if (hudSubEl) hudSubEl.innerText = `${gameState.subsidyStats.ticketSubsidyPct}%`;
+        }
 
-            const totalCapacity = gameState.buses.reduce((s, b) => s + b.model.capacity, 0);
-            const paxScore = Math.min(35, gameState.passengers / 45);
-            const coverageScore = Math.min(25, activeStopsCount * 1.4 + activeRoutesCount * 2.5);
-            const fleetScore = Math.min(15, (totalCapacity / 60));
-            const modalSharePct = activeBusesCount === 0
-                ? 0
-                : Math.min(75, Math.round((paxScore + coverageScore + fleetScore) * 10) / 10);
-
+        // Dipanggil sekali tiap pergantian hari: catat penumpang hari ini, lalu tentukan tier dari rata-rata 3 hari terakhir
+        function settleCitySubsidyDaily() {
+            gameState.paxHistory = (gameState.paxHistory || []).concat([gameState.paxToday || 0]).slice(-3);
+            gameState.paxToday = 0;
+            const m = computeSubsidyMetrics();
             let achieved = null;
             for (let i = SUBSIDY_TIERS.length - 1; i >= 0; i--) {
                 const t = SUBSIDY_TIERS[i];
-                if (modalSharePct >= t.minModalShare && activeStopsCount >= t.minStops && activeRoutesCount >= t.minRoutes) {
-                    achieved = t;
-                    break;
-                }
+                if (m.modalSharePct >= t.minModalShare && m.servedPop >= t.minServedPop && m.activeStopsCount >= t.minStops && m.activeRoutesCount >= t.minRoutes) { achieved = t; break; }
             }
-
-            const prevTierName = gameState.subsidyStats.tierName;
+            const prevId = gameState.subsidyStats ? gameState.subsidyStats.tierId : null;
             if (achieved) {
-                gameState.subsidyStats = {
-                    modalSharePct,
-                    ticketSubsidyPct: achieved.ticketSubsidyPct,
-                    fuelDiscountPct: achieved.fuelDiscountPct,
-                    dailyGrantRp: achieved.dailyGrantRp,
-                    tierName: achieved.name
-                };
-                if (prevTierName !== achieved.name) {
-                    showToast(`🏆 Pemda ${gameState.region.name} memberikan ${achieved.name}: Subsidi Tiket +${achieved.ticketSubsidyPct}% & Diskon BBM ${achieved.fuelDiscountPct}%!`);
-                }
+                gameState.subsidyStats = { modalSharePct: m.modalSharePct, servedPop: m.servedPop, dailyRiders: m.dailyRiders, ticketSubsidyPct: achieved.ticketSubsidyPct, fuelDiscountPct: achieved.fuelDiscountPct, dailyGrantRp: achieved.dailyGrantRp, tierId: achieved.id, tierName: achieved.name };
+                if (prevId !== achieved.id) showToast(`🏆 Pemda ${gameState.region.name} memberikan ${achieved.name}: Subsidi Tiket +${achieved.ticketSubsidyPct}% & Diskon BBM ${achieved.fuelDiscountPct}%!`);
             } else {
-                gameState.subsidyStats = {
-                    modalSharePct,
-                    ticketSubsidyPct: 0,
-                    fuelDiscountPct: 0,
-                    dailyGrantRp: 0,
-                    tierName: 'Belum Memenuhi Kriteria'
-                };
+                gameState.subsidyStats = { modalSharePct: m.modalSharePct, servedPop: m.servedPop, dailyRiders: m.dailyRiders, ticketSubsidyPct: 0, fuelDiscountPct: 0, dailyGrantRp: 0, tierId: null, tierName: 'Belum Memenuhi Kriteria' };
+                if (prevId) showToast('⚠️ Subsidi Pemda dicabut: capaian layanan turun di bawah syarat tier.');
             }
-
             const hudSubEl = document.getElementById('hud-subsidy');
             if (hudSubEl) hudSubEl.innerText = `${gameState.subsidyStats.ticketSubsidyPct}%`;
         }
@@ -5649,21 +5908,27 @@
             evaluateCitySubsidy();
             const cityEl = document.getElementById('subsidy-city-name');
             if (cityEl) cityEl.innerText = gameState.region.name;
-            const activeStopsCount = gameState.stops.filter(s =>
-                gameState.routes.some(r => r.nodes.some(n => n.type === 'STOP' && n.stopId === s.id))
-            ).length;
+            const m = computeSubsidyMetrics();
             const st = gameState.subsidyStats;
             const statusBox = document.getElementById('subsidy-active-status');
             if (statusBox) {
                 statusBox.innerHTML = `
                     <div style="background:#0f172a; border:1px solid #334155; border-radius:8px; padding:8px; font-size:11px;">
                         <div style="display:flex; justify-content:space-between; margin-bottom:4px;">
-                            <span style="color:#94a3b8;">Pengguna Moda Umum (Moda Share):</span>
+                            <span style="color:#94a3b8;">Penetrasi (penumpang/hari ÷ warga terlayani):</span>
                             <strong style="color:#38bdf8; font-size:12px;">${st.modalSharePct}%</strong>
                         </div>
                         <div style="display:flex; justify-content:space-between; margin-bottom:4px;">
+                            <span style="color:#94a3b8;">Warga dlm radius halte aktif:</span>
+                            <strong>${m.servedPop.toLocaleString('id-ID')} jiwa</strong>
+                        </div>
+                        <div style="display:flex; justify-content:space-between; margin-bottom:4px;">
+                            <span style="color:#94a3b8;">Penumpang/hari (rata-rata 3 hari):</span>
+                            <strong>${m.dailyRiders.toLocaleString('id-ID')}</strong>
+                        </div>
+                        <div style="display:flex; justify-content:space-between; margin-bottom:4px;">
                             <span style="color:#94a3b8;">Jaringan Aktif:</span>
-                            <strong>${gameState.routes.length} Trayek • ${activeStopsCount} Halte</strong>
+                            <strong>${m.activeRoutesCount} Trayek • ${m.activeStopsCount} Halte</strong>
                         </div>
                         <div style="display:flex; justify-content:space-between; margin-bottom:4px;">
                             <span style="color:#94a3b8;">Subsidi Tiket Penumpang:</span>
@@ -5674,9 +5939,10 @@
                             <strong style="color:#4ade80;">-${st.fuelDiscountPct}% Biaya BBM</strong>
                         </div>
                         <div style="display:flex; justify-content:space-between;">
-                            <span style="color:#94a3b8;">Hibah Operasional Harian:</span>
-                            <strong style="color:#facc15;">+Rp ${(st.dailyGrantRp / 1000000).toFixed(0)} Jt/hari</strong>
+                            <span style="color:#94a3b8;">Hibah Harian (maks. 40% biaya operasional):</span>
+                            <strong style="color:#facc15;">≤ Rp ${(st.dailyGrantRp / 1000000).toFixed(0)} Jt/hari</strong>
                         </div>
+                        <div style="font-size:9.5px; color:#64748b; margin-top:6px;">Tier dievaluasi tiap pergantian hari, bukan seketika.</div>
                     </div>
                 `;
             }
@@ -5688,8 +5954,10 @@
             const listEl = document.getElementById('subsidy-tiers-list');
             if (!listEl) return;
             listEl.innerHTML = '';
-            SUBSIDY_TIERS.forEach(t => {
-                const unlocked = st.modalSharePct >= t.minModalShare && activeStopsCount >= t.minStops && gameState.routes.length >= t.minRoutes;
+            const awardedIdx = SUBSIDY_TIERS.findIndex(t => t.id === st.tierId);
+            const ok = (v) => v ? '✅' : '▫️';
+            SUBSIDY_TIERS.forEach((t, idx) => {
+                const unlocked = awardedIdx >= idx;
                 const card = document.createElement('div');
                 card.className = 'card';
                 card.style.borderColor = unlocked ? '#4ade80' : '#334155';
@@ -5698,8 +5966,14 @@
                         <strong style="font-size:11px; color:${unlocked ? '#4ade80' : '#f8fafc'};">${unlocked ? '✅' : '🔒'} ${t.name}</strong>
                     </div>
                     <p style="font-size:10px; color:#94a3b8; margin-bottom:4px;">Syarat: ${t.desc}</p>
+                    <div style="font-size:10px; color:#cbd5e1; margin-bottom:4px; line-height:1.5;">
+                        ${ok(m.modalSharePct >= t.minModalShare)} Penetrasi ${m.modalSharePct}% / ${t.minModalShare}% &nbsp;
+                        ${ok(m.servedPop >= t.minServedPop)} Warga ${m.servedPop.toLocaleString('id-ID')} / ${t.minServedPop.toLocaleString('id-ID')}<br>
+                        ${ok(m.activeStopsCount >= t.minStops)} Halte ${m.activeStopsCount} / ${t.minStops} &nbsp;
+                        ${ok(m.activeRoutesCount >= t.minRoutes)} Trayek ${m.activeRoutesCount} / ${t.minRoutes}
+                    </div>
                     <div style="font-size:10px; color:#cbd5e1; background:#131b2e; padding:5px 7px; border-radius:6px;">
-                        🎁 Reward: <b>Subsidi Tiket +${t.ticketSubsidyPct}%</b> • <b>Potongan BBM ${t.fuelDiscountPct}%</b> • <b>Hibah Rp ${(t.dailyGrantRp/1000000).toFixed(0)} Jt/hari</b>
+                        🎁 Reward: <b>Subsidi Tiket +${t.ticketSubsidyPct}%</b> • <b>Potongan BBM ${t.fuelDiscountPct}%</b> • <b>Hibah ≤ Rp ${(t.dailyGrantRp/1000000).toFixed(0)} Jt/hari</b>
                     </div>
                 `;
                 listEl.appendChild(card);
@@ -5888,8 +6162,12 @@
             // Cek POI dalam radius jalan kaki <= 400m
             const nearbyPois = findNearbyWalkablePOIs(data.coords);
             const poiBonusDemand = nearbyPois.reduce((sum, item) => sum + item.poi.demandBoost, 0);
-            const baseDemand = data.demand || Math.floor(45 + Math.random() * 25);
-            const totalDemand = Math.min(180, baseDemand + poiBonusDemand);
+            // Demand dihitung dari kepadatan penduduk nyata di sekitar halte (+ sebagian bonus POI), bukan acak.
+            const catchInfo = computeStopCatchment(data.coords);
+            const useStored = data.demandModel === 'pop-v1' && Number.isFinite(data.demand);
+            const totalDemand = useStored
+                ? data.demand
+                : Math.max(10, Math.min(150, Math.round(catchInfo.baseDemand + poiBonusDemand * 0.5)));
 
             const linkedPois = data.linkedPois && data.linkedPois.length > 0
                 ? data.linkedPois
@@ -5915,6 +6193,8 @@
                 tierLevel: tierLevel,
                 coords: data.coords,
                 demand: totalDemand,
+                demandModel: 'pop-v1',
+                catchment: catchInfo,
                 linkedPois,
                 destinations: data.destinations || (linkedPois.length > 0 ? `Integrasi ${linkedPois[0].name}` : 'Pusat Kota & Stasiun Terdekat'),
                 wantedTypes: data.wantedTypes || 'Transum, AKDP & AKAP',
@@ -5980,12 +6260,42 @@
             showToast(`🎉 "${stop.name}" di-upgrade menjadi ${nextTier.name} (Kapasitas ${nextTier.capacity} Pnp)!`);
         }
 
-        function spawnWaitingPassengersAtStops() {
+        // Sampel Poisson: jumlah kedatangan penumpang acak yang realistis (kadang 0, kadang beberapa)
+        function poissonSample(lambda) {
+            if (!(lambda > 0)) return 0;
+            if (lambda > 30) return Math.max(0, Math.round(lambda + Math.sqrt(lambda) * (Math.random() + Math.random() + Math.random() - 1.5) * 1.4));
+            const Lm = Math.exp(-lambda);
+            let k = 0, pr = 1;
+            do { k++; pr *= Math.random(); } while (pr > Lm);
+            return k - 1;
+        }
+
+        // Laju kedatangan = demand halte / 900 orang per menit-game (demand halte sudah dihitung dari penduduk sekitar)
+        const PAX_ARRIVAL_DIV = 900;
+
+        function addWaitingPassengers(stop, route, destNode, count) {
+            const entry = stop.waitingList.find(w => w.routeId === route.id && w.destStopId === destNode.stopId);
+            if (entry) entry.count += count;
+            else {
+                stop.waitingList.push({
+                    routeId: route.id,
+                    routeName: route.name,
+                    destStopId: destNode.stopId,
+                    destStopName: destNode.name,
+                    count
+                });
+            }
+        }
+
+        function spawnWaitingPassengersAtStops(dtMin = 5) {
+            dtMin = Math.max(0.5, Math.min(30, dtMin));
             const holidayInfo = getActiveHolidayAndMultiplier();
             const timeBandInfo = getTimeBandByMinutes(gameState.gameMinutes);
             const depotDemandMult = 1 + ((getAggregateDepotBenefits().demandBonusPct || 0) / 100);
-            const demandMult = (holidayInfo.mult || 1.0) * (timeBandInfo.demandMult || 1.0) * getModeConfig().demandMult * depotDemandMult;
+            // Pengali mode dilunakkan (akar) supaya tidak menggandakan lonjakan jam sibuk/libur
+            const demandMult = (holidayInfo.mult || 1.0) * (timeBandInfo.demandMult || 1.0) * Math.sqrt(getModeConfig().demandMult) * depotDemandMult;
 
+            // 1) Penumpang yang berjalan kaki dari tempat keramaian (POI) ke halte terdekat
             if (walkingTransitLinks.length === 0 && map) refreshStationTransitBubbles();
             walkingTransitLinks.forEach(lk => {
                 const servingRoutes = gameState.routes.filter(r =>
@@ -5994,80 +6304,50 @@
                 );
                 if (servingRoutes.length === 0) return;
                 const tier = STOP_TIERS[lk.stop.tierLevel];
-                const curWait = lk.stop.waitingList.reduce((s, w) => s + w.count, 0);
-                const remCap = tier.capacity - curWait;
-                if (remCap <= 0) return;
+                let rem = tier.capacity - lk.stop.waitingList.reduce((s, w) => s + w.count, 0);
+                if (rem <= 0) return;
 
-                const walkBonus = Math.max(1, Math.round((lk.poi.demandBoost / 18) * demandMult));
-                const actualWalkPax = Math.min(remCap, walkBonus);
-                if (actualWalkPax > 0) {
+                let n = poissonSample((lk.poi.demandBoost / 1200) * demandMult * dtMin);
+                while (n > 0 && rem > 0) {
+                    const g = Math.min(n, rem, 1 + (Math.random() < 0.2 ? 1 : 0));
                     const chosenRoute = servingRoutes[Math.floor(Math.random() * servingRoutes.length)];
-                    const routeStops = chosenRoute.nodes.filter(n => n.type === 'STOP');
-                    const originIdx = routeStops.findIndex(s => s.stopId === lk.stop.id);
-                    const dests = routeStops.slice(originIdx + 1).filter(s => s.stopId !== lk.stop.id);
-                    if (dests.length > 0) {
-                        const dest = dests[Math.floor(Math.random() * dests.length)];
-                        const entry = lk.stop.waitingList.find(w => w.routeId === chosenRoute.id && w.destStopId === dest.stopId);
-                        if (entry) entry.count += actualWalkPax;
-                        else {
-                            lk.stop.waitingList.push({
-                                routeId: chosenRoute.id,
-                                routeName: chosenRoute.name,
-                                destStopId: dest.stopId,
-                                destStopName: dest.name,
-                                count: actualWalkPax
-                            });
-                        }
-                        gameState.financeToday.walkingTransitPaxToday = (gameState.financeToday.walkingTransitPaxToday || 0) + actualWalkPax;
-                        refreshStopMarkerVisual(lk.stop);
-                    }
+                    const routeStops = chosenRoute.nodes.filter(nd => nd.type === 'STOP');
+                    const originIdx = routeStops.findIndex(st => st.stopId === lk.stop.id);
+                    const dests = routeStops.slice(originIdx + 1).filter(st => st.stopId !== lk.stop.id);
+                    if (dests.length === 0) break;
+                    addWaitingPassengers(lk.stop, chosenRoute, dests[Math.floor(Math.random() * dests.length)], g);
+                    gameState.financeToday.walkingTransitPaxToday = (gameState.financeToday.walkingTransitPaxToday || 0) + g;
+                    n -= g; rem -= g;
+                    refreshStopMarkerVisual(lk.stop);
                 }
             });
 
+            // 2) Penumpang dari penduduk sekitar halte (laju mengikuti kepadatan penduduk lokal)
+            gameState.stops.forEach(stop => {
+                const tier = STOP_TIERS[stop.tierLevel];
+                let rem = tier.capacity - stop.waitingList.reduce((s, w) => s + w.count, 0);
+                if (rem <= 0) { refreshStopMarkerVisual(stop); return; }
 
-            gameState.routes.forEach(route => {
-                if (!isWithinOperatingHours(gameState.gameMinutes, route.startTime, route.endTime)) return;
-                const routeStops = route.nodes.filter(n => n.type === 'STOP');
-                if (routeStops.length < 2) return;
-
-                routeStops.forEach((originNode) => {
-                    const stopObj = gameState.stops.find(s => s.id === originNode.stopId);
-                    if (!stopObj) return;
-
-                    const tier = STOP_TIERS[stopObj.tierLevel];
-                    const currentTotalWaiting = stopObj.waitingList.reduce((s, w) => s + w.count, 0);
-                    const remainingCap = tier.capacity - currentTotalWaiting;
-                    if (remainingCap <= 0) {
-                        refreshStopMarkerVisual(stopObj);
-                        return;
-                    }
-
-                    const effectiveProb = Math.min(0.95, (stopObj.demand / 120) * demandMult);
-                    if (Math.random() < effectiveProb) {
-                        const originIndex = routeStops.findIndex(s => s.stopId === stopObj.id);
-                        const possibleDests = routeStops.slice(originIndex + 1).filter(s => s.stopId !== stopObj.id);
-                        if (possibleDests.length === 0) return;
-                        const chosenDest = possibleDests[Math.floor(Math.random() * possibleDests.length)];
-
-                        const rawSpawn = Math.max(1, Math.round((1 + Math.random() * 4) * demandMult));
-                        const actualAdd = Math.min(remainingCap, rawSpawn);
-
-                        if (actualAdd > 0) {
-                            const existingEntry = stopObj.waitingList.find(w => w.routeId === route.id && w.destStopId === chosenDest.stopId);
-                            if (existingEntry) existingEntry.count += actualAdd;
-                            else {
-                                stopObj.waitingList.push({
-                                    routeId: route.id,
-                                    routeName: route.name,
-                                    destStopId: chosenDest.stopId,
-                                    destStopName: chosenDest.name,
-                                    count: actualAdd
-                                });
-                            }
-                            refreshStopMarkerVisual(stopObj);
-                        }
-                    }
+                const options = [];
+                gameState.routes.forEach(route => {
+                    if (!isWithinOperatingHours(gameState.gameMinutes, route.startTime, route.endTime)) return;
+                    const rs = route.nodes.filter(nd => nd.type === 'STOP');
+                    const idx = rs.findIndex(nd => nd.stopId === stop.id);
+                    if (idx < 0) return;
+                    const dests = rs.slice(idx + 1).filter(nd => nd.stopId !== stop.id);
+                    if (dests.length > 0) options.push({ route, dests });
                 });
+                if (options.length === 0) return;
+
+                const routeBoost = Math.min(1.75, 1 + 0.25 * (options.length - 1));
+                let n = poissonSample((stop.demand / PAX_ARRIVAL_DIV) * demandMult * routeBoost * dtMin);
+                while (n > 0 && rem > 0) {
+                    const g = Math.min(n, rem, 1 + (Math.random() < 0.25 ? 1 : 0));
+                    const opt = options[Math.floor(Math.random() * options.length)];
+                    addWaitingPassengers(stop, opt.route, opt.dests[Math.floor(Math.random() * opt.dests.length)], g);
+                    n -= g; rem -= g;
+                }
+                refreshStopMarkerVisual(stop);
             });
         }
 
@@ -6261,8 +6541,15 @@
 
             const servingRoutes = gameState.routes.filter(r => r.nodes.some(n => n.type === 'STOP' && n.stopId === stop.id));
             const holidayMult = getActiveHolidayAndMultiplier().mult;
-            const dailyPax = Math.floor((stop.demand * 42 + servingRoutes.length * 380) * holidayMult);
-            document.getElementById('stop-daily-pax').innerText = `${dailyPax.toLocaleString('id-ID')} Penumpang/Hari`;
+            const routeBoostInfo = Math.min(1.75, 1 + 0.25 * Math.max(0, servingRoutes.length - 1));
+            const dailyPax = servingRoutes.length === 0 ? 0 : Math.floor((stop.demand / 900) * 1440 * 0.95 * routeBoostInfo * holidayMult);
+            document.getElementById('stop-daily-pax').innerText = servingRoutes.length === 0
+                ? `Belum dilayani (potensi ±${Math.floor((stop.demand / 900) * 1440 * 0.95).toLocaleString('id-ID')}/hari)`
+                : `${dailyPax.toLocaleString('id-ID')} Penumpang/Hari`;
+            const ctInfo = stop.catchment || computeStopCatchment(stop.coords);
+            const ctLab = potentialLabel(ctInfo.density);
+            const ctEl = document.getElementById('stop-catchment-info');
+            if (ctEl) ctEl.innerHTML = `👥 ±${ctInfo.catchPop.toLocaleString('id-ID')} jiwa dlm 600 m • ${ctInfo.density.toLocaleString('id-ID')}/km² (${ctInfo.areaName}) • Potensi <b style="color:${ctLab.c};">${ctLab.t}</b>`;
 
             document.getElementById('stop-wanted-routes').innerText = servingRoutes.length > 0
                 ? servingRoutes.map(r => r.name).join(', ')
@@ -7857,7 +8144,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
             permanentLine.bindTooltip(`<b>${name}</b> (${type})<br>Klik garis rute untuk edit jam operasional, headway, & rute`);
 
             gameState.routes.push(newRoute);
-            for (let k = 0; k < 4; k++) spawnWaitingPassengersAtStops();
+            spawnWaitingPassengersAtStops(20);
 
             clearDraftLayers();
             setFloatingRouteUI(false);
@@ -9368,8 +9655,13 @@ function computeModalShareBreakdown() {
                 gameState.gameMinutes += addMins;
             }
 
-            if (Math.floor(gameState.gameMinutes * 4) % 8 === 0) {
-                spawnWaitingPassengersAtStops();
+            // Penumpang muncul berdasarkan WAKTU game yang berlalu (stabil di semua kecepatan), bukan pemicu acak per tick
+            if (gameState._lastSpawnClock === undefined) gameState._lastSpawnClock = gameState.gameMinutes;
+            let spawnDt = gameState.gameMinutes - gameState._lastSpawnClock;
+            if (spawnDt < 0) spawnDt += 1440;
+            if (spawnDt >= 4) {
+                spawnWaitingPassengersAtStops(spawnDt);
+                gameState._lastSpawnClock = gameState.gameMinutes;
             }
 
             if (gameState.gameMinutes >= 1440) {
@@ -9394,8 +9686,10 @@ function computeModalShareBreakdown() {
                     const meta = getDepotTypeMeta(dep.typeId);
                     totalDailyMaint += Math.round(meta.dailyUpkeep * opexMult);
                 });
-                evaluateCitySubsidy();
-                const dailyGrant = gameState.subsidyStats.dailyGrantRp || 0;
+                settleCitySubsidyDaily();
+                // Hibah dibatasi: maksimal 40% dari biaya operasional hari itu (BBM + perawatan), tidak jadi uang gratis
+                const grantCap = Math.round(0.4 * ((gameState.financeToday.fuelExpense || 0) + (gameState.financeToday.maintExpense || 0) + totalDailyMaint));
+                const dailyGrant = Math.min(gameState.subsidyStats.dailyGrantRp || 0, grantCap);
                 gameState.financeToday.maintExpense += totalDailyMaint;
                 gameState.financeToday.dailyGrantRev += dailyGrant;
                 if (totalDailyMaint > 0 || dailyGrant > 0) {
@@ -9692,6 +9986,7 @@ function computeModalShareBreakdown() {
                         const ticketRev = baseTicketRev + subsidyAddRev;
                         gameState.money += ticketRev;
                         gameState.passengers += boardingCount;
+                        gameState.paxToday = (gameState.paxToday || 0) + boardingCount;
                         bus.revenueToday += ticketRev;
                         bus.route.revToday = (bus.route.revToday || 0) + ticketRev;
                         bus.route.paxToday = (bus.route.paxToday || 0) + boardingCount;
@@ -9879,176 +10174,8 @@ function computeModalShareBreakdown() {
         };
 
         // Jaringan Rel Kereta Api Dunia Nyata Pulau Jawa Lengkap & Akurat (22 Koridor Utama, Komuter, Cabang & KCIC)
-        const JAVA_REAL_RAIL_CORRIDORS = [
-            // 1. Lintas Merak - Cilegon - Serang - Rangkasbitung - Maja - Parungpanjang - Serpong - Tanah Abang
-            [
-                [-5.9318, 105.9992], [-5.9685, 106.0125], [-6.0085, 106.0422], [-6.0155, 106.0568],
-                [-6.0625, 106.1025], [-6.1125, 106.1538], [-6.1542, 106.1885], [-6.2185, 106.2125],
-                [-6.3532, 106.2518], [-6.3485, 106.3185], [-6.3325, 106.3958], [-6.3368, 106.4525],
-                [-6.3412, 106.5125], [-6.3442, 106.5685], [-6.3245, 106.6412], [-6.3198, 106.6656],
-                [-6.3152, 106.6762], [-6.2968, 106.7124], [-6.2886, 106.7292], [-6.2772, 106.7445],
-                [-6.2572, 106.7635], [-6.2372, 106.7825], [-6.2222, 106.7900], [-6.2073, 106.7976],
-                [-6.1965, 106.8042], [-6.1858, 106.8109]
-            ],
-            // 2. Jakarta Loop Line: Manggarai - Matraman - Jatinegara - Pondok Jati - Kramat - Pasar Senen - Kemayoran - Rajawali - Kampung Bandan - Angke - Duri - Tanah Abang
-            [
-                [-6.2099, 106.8502], [-6.2111, 106.8534], [-6.2122, 106.8565], [-6.2135, 106.8602],
-                [-6.2148, 106.8638], [-6.2153, 106.8672], [-6.2152, 106.8703], [-6.2132, 106.8701],
-                [-6.2112, 106.8698], [-6.2084, 106.8678], [-6.2055, 106.8658], [-6.2031, 106.8640],
-                [-6.2008, 106.8622], [-6.1979, 106.8599], [-6.1950, 106.8576], [-6.1922, 106.8554],
-                [-6.1895, 106.8532], [-6.1865, 106.8507], [-6.1835, 106.8482], [-6.1802, 106.8461],
-                [-6.1772, 106.8445], [-6.1742, 106.8442], [-6.1705, 106.8435], [-6.1670, 106.8428],
-                [-6.1618, 106.8415], [-6.1530, 106.8396], [-6.1452, 106.8365], [-6.1388, 106.8315],
-                [-6.1325, 106.8282], [-6.1355, 106.8185], [-6.1445, 106.8012], [-6.1554, 106.8012],
-                [-6.1712, 106.8065], [-6.1858, 106.8109], [-6.1985, 106.8185], [-6.2045, 106.8325],
-                [-6.2099, 106.8502]
-            ],
-            // 3. Lintas Tengah Jakarta: Manggarai - Cikini - Gondangdia - Gambir - Juanda - Sawah Besar - Mangga Besar - Jayakarta - Jakarta Kota
-            [
-                [-6.2099, 106.8502], [-6.2042, 106.8458], [-6.1985, 106.8414], [-6.1922, 106.8370],
-                [-6.1859, 106.8326], [-6.1812, 106.8316], [-6.1766, 106.8306], [-6.1717, 106.8305],
-                [-6.1668, 106.8305], [-6.1606, 106.8276], [-6.1497, 106.8268], [-6.1436, 106.8232],
-                [-6.1376, 106.8146]
-            ],
-            // 4. Lintas Tanjung Priok: Jakarta Kota - Kampung Bandan - Ancol - Tanjung Priok
-            [
-                [-6.1376, 106.8146], [-6.1325, 106.8282], [-6.1275, 106.8445], [-6.1215, 106.8635],
-                [-6.1105, 106.8815]
-            ],
-            // 5. Lintas Tangerang & Cabang Bandara Soekarno-Hatta: Duri - Batuceper - Tangerang + Bandara SHIA
-            [
-                [-6.1554, 106.8012], [-6.1618, 106.7892], [-6.1628, 106.7715], [-6.1635, 106.7562],
-                [-6.1638, 106.7362], [-6.1642, 106.7225], [-6.1658, 106.7042], [-6.1715, 106.6825],
-                [-6.1725, 106.6652], [-6.1768, 106.6322]
-            ],
-            [
-                [-6.1715, 106.6825], [-6.1545, 106.6745], [-6.1365, 106.6665], [-6.1235, 106.6542]
-            ],
-            // 6. Lintas Bogor & Cabang Nambo: Manggarai - Depok - Citayam - Bogor + Citayam - Cibinong - Nambo
-            [
-                [-6.2099, 106.8502], [-6.2180, 106.8542], [-6.2261, 106.8583], [-6.2343, 106.8585],
-                [-6.2426, 106.8588], [-6.2489, 106.8569], [-6.2552, 106.8551], [-6.2698, 106.8498],
-                [-6.2845, 106.8446], [-6.3081, 106.8392], [-6.3306, 106.8348], [-6.3606, 106.8317],
-                [-6.3690, 106.8322], [-6.3912, 106.8216], [-6.4048, 106.8172], [-6.4486, 106.8024],
-                [-6.4932, 106.7948], [-6.5388, 106.7932], [-6.5956, 106.7905]
-            ],
-            [
-                [-6.4486, 106.8024], [-6.4585, 106.8285], [-6.4662, 106.8535], [-6.4695, 106.8985],
-                [-6.4642, 106.9245]
-            ],
-            // 7. Lintas Bogor - Sukabumi - Cianjur - Padalarang
-            [
-                [-6.5956, 106.7905], [-6.6185, 106.8045], [-6.6785, 106.8085], [-6.7345, 106.7965],
-                [-6.7845, 106.7825], [-6.8425, 106.7855], [-6.8925, 106.8145], [-6.9065, 106.8745],
-                [-6.9215, 106.9285], [-6.9265, 106.9845], [-6.9185, 107.0545], [-6.8825, 107.1145],
-                [-6.8245, 107.1425], [-6.8285, 107.2245], [-6.8345, 107.3085], [-6.8365, 107.3925],
-                [-6.8385, 107.4485], [-6.8428, 107.4975]
-            ],
-            // 8. Lintas Pantura Barat: Jatinegara - Bekasi - Cikarang - Karawang - Cikampek - Jatibarang - Cirebon Prujakan
-            [
-                [-6.2152, 106.8703], [-6.2149, 106.8768], [-6.2146, 106.8835], [-6.2140, 106.8915],
-                [-6.2134, 106.8995], [-6.2139, 106.9060], [-6.2144, 106.9125], [-6.2150, 106.9203],
-                [-6.2156, 106.9282], [-6.2165, 106.9353], [-6.2175, 106.9425], [-6.2195, 106.9522],
-                [-6.2218, 106.9658], [-6.2244, 106.9795], [-6.2302, 106.9894], [-6.2361, 106.9992],
-                [-6.2392, 107.0088], [-6.2422, 107.0185], [-6.2492, 107.0371], [-6.2562, 107.0558],
-                [-6.2598, 107.0700], [-6.2625, 107.0842], [-6.2608, 107.0994], [-6.2588, 107.1145],
-                [-6.2571, 107.1298], [-6.2554, 107.1452], [-6.2685, 107.2150], [-6.3052, 107.3005],
-                [-6.3385, 107.3725], [-6.3685, 107.4285], [-6.4045, 107.4605], [-6.4325, 107.5685],
-                [-6.4565, 107.6845], [-6.4625, 107.7985], [-6.4685, 107.9285], [-6.4725, 108.0545],
-                [-6.4745, 108.1645], [-6.4765, 108.3045], [-6.5385, 108.3745], [-6.6325, 108.4385],
-                [-6.7055, 108.5555], [-6.7125, 108.5625]
-            ],
-            // 9. Lintas Pantura Tengah: Cirebon Prujakan - Brebes - Tegal - Pemalang - Pekalongan - Weleri - Semarang Poncol - Semarang Tawang
-            [
-                [-6.7125, 108.5625], [-6.8245, 108.7345], [-6.8565, 108.8425], [-6.8725, 109.0385],
-                [-6.8675, 109.1425], [-6.8885, 109.2685], [-6.8965, 109.3825], [-6.8945, 109.5125],
-                [-6.8895, 109.6645], [-6.8985, 109.7345], [-6.9385, 109.8845], [-6.9685, 110.0645],
-                [-6.9545, 110.2485], [-6.9728, 110.4142], [-6.9648, 110.4278]
-            ],
-            // 10. Lintas Pantura Timur: Semarang Tawang - Brumbung - Ngrombo - Cepu - Bojonegoro - Babat - Lamongan - Surabaya Pasar Turi
-            [
-                [-6.9648, 110.4278], [-6.9685, 110.4685], [-6.9852, 110.5145], [-7.0485, 110.6545],
-                [-7.0825, 110.8985], [-7.1245, 111.1485], [-7.1685, 111.3845], [-7.1525, 111.5925],
-                [-7.1585, 111.7485], [-7.1645, 111.8825], [-7.1385, 112.0485], [-7.1045, 112.1645],
-                [-7.1145, 112.2985], [-7.1225, 112.4185], [-7.1785, 112.5385], [-7.2345, 112.6685],
-                [-7.2485, 112.7312]
-            ],
-            // 11. Lintas Utama Selatan Jabar: Cikampek - Purwakarta - Padalarang - Cimahi - Bandung - Kiaracondong - Cicalengka
-            [
-                [-6.4045, 107.4605], [-6.4845, 107.4525], [-6.5525, 107.4465], [-6.6345, 107.4285],
-                [-6.7185, 107.4185], [-6.7845, 107.4545], [-6.8428, 107.4975], [-6.8530, 107.5063],
-                [-6.8632, 107.5152], [-6.8744, 107.5254], [-6.8856, 107.5356], [-6.8952, 107.5625],
-                [-6.9126, 107.6024], [-6.9218, 107.6285], [-6.9252, 107.6462], [-6.9436, 107.6885],
-                [-6.9532, 107.7125], [-6.9685, 107.7685], [-6.9825, 107.8352]
-            ],
-            // 12. Lintas Priangan Timur - Jateng Selatan: Cicalengka - Leles - Cibatu - Tasikmalaya - Ciamis - Banjar - Sidareja - Maos - Kroya
-            [
-                [-6.9825, 107.8352], [-7.0425, 107.8985], [-7.0845, 107.9485], [-7.1145, 107.9885],
-                [-7.1485, 108.0845], [-7.1745, 108.1645], [-7.3225, 108.2245], [-7.3285, 108.3545],
-                [-7.3725, 108.5385], [-7.4285, 108.6785], [-7.4785, 108.7985], [-7.5425, 108.9285],
-                [-7.6185, 109.1185], [-7.6285, 109.2545]
-            ],
-            // 13. Lintas Cabang Garut: Cibatu - Wanaraja - Garut
-            [
-                [-7.0845, 107.9485], [-7.1425, 107.9425], [-7.1845, 107.9345], [-7.2165, 107.9045]
-            ],
-            // 14. Lintas Tengah Purwokerto: Cirebon Prujakan - Prupuk - Bumiayu - Purwokerto - Kroya
-            [
-                [-6.7125, 108.5625], [-6.8645, 108.7345], [-6.9485, 108.8845], [-7.0685, 108.9585],
-                [-7.2485, 109.0045], [-7.3485, 109.1245], [-7.4185, 109.2225], [-7.5185, 109.2085],
-                [-7.6285, 109.2545]
-            ],
-            // 15. Lintas Cabang Cilacap: Maos - Gumilir - Cilacap
-            [
-                [-7.6185, 109.1185], [-7.6685, 109.0645], [-7.7285, 109.0125]
-            ],
-            // 16. Lintas Selatan Tengah: Kroya - Gombong - Kebumen - Kutoarjo - Wates - Yogyakarta - Klaten - Purwosari - Solo Balapan - Solo Jebres
-            [
-                [-7.6285, 109.2545], [-7.6145, 109.3645], [-7.6085, 109.5145], [-7.6745, 109.6625],
-                [-7.7245, 109.9085], [-7.8145, 110.1585], [-7.7892, 110.3635], [-7.7902, 110.3755],
-                [-7.7845, 110.4382], [-7.7542, 110.4915], [-7.7125, 110.5925], [-7.6652, 110.6785],
-                [-7.5642, 110.7915], [-7.5568, 110.8215], [-7.5562, 110.8358]
-            ],
-            // 17. Lintas Cabang Bandara YIA, Bandara Adi Soemarmo & Wonogiri
-            [
-                [-7.8685, 110.0725], [-7.8985, 110.0585]
-            ],
-            [
-                [-7.5425, 110.8085], [-7.5165, 110.7585]
-            ],
-            [
-                [-7.5642, 110.7915], [-7.5845, 110.8245], [-7.6845, 110.8385], [-7.8145, 110.9245]
-            ],
-            // 18. Lintas Brumbung - Gundih - Solo Balapan
-            [
-                [-6.9852, 110.5145], [-7.1245, 110.6245], [-7.2185, 110.8985], [-7.3845, 110.8385],
-                [-7.5568, 110.8215]
-            ],
-            // 19. Lintas Selatan Timur: Solo Jebres - Sragen - Walikukun - Ngawi - Madiun - Nganjuk - Kertosono - Jombang - Mojokerto - Wonokromo - Surabaya Gubeng - Surabaya Kota
-            [
-                [-7.5562, 110.8358], [-7.4325, 111.0185], [-7.3985, 111.2185], [-7.4345, 111.4185],
-                [-7.6185, 111.5245], [-7.5485, 111.6585], [-7.5945, 111.8985], [-7.5925, 112.1005],
-                [-7.5585, 112.2345], [-7.4725, 112.4345], [-7.4625, 112.5185], [-7.3485, 112.6985],
-                [-7.3025, 112.7368], [-7.2654, 112.7520], [-7.2425, 112.7395]
-            ],
-            // 20. Lintas Kantong: Kertosono - Kediri - Tulungagung - Blitar - Kepanjen - Malang - Lawang - Bangil - Sidoarjo - Wonokromo
-            [
-                [-7.5925, 112.1005], [-7.8165, 112.0155], [-8.0625, 111.9045], [-8.1015, 112.1625],
-                [-8.1485, 112.3345], [-8.1325, 112.5745], [-7.9775, 112.6368], [-7.8345, 112.6985],
-                [-7.7425, 112.7385], [-7.5985, 112.7825], [-7.4465, 112.7192], [-7.3925, 112.7252],
-                [-7.3585, 112.7285], [-7.3025, 112.7368]
-            ],
-            // 21. Lintas Ujung Timur Banyuwangi: Bangil - Pasuruan - Probolinggo - Klakah - Jember - Kalisat - Kalibaru - Banyuwangi Kota - Ketapang
-            [
-                [-7.5985, 112.7825], [-7.6425, 112.9085], [-7.7445, 113.2145], [-7.9945, 113.2485],
-                [-8.1485, 113.4385], [-8.1645, 113.7025], [-8.1285, 113.8245], [-8.2885, 113.9885],
-                [-8.3085, 114.1545], [-8.2245, 114.3545], [-8.1425, 114.3985]
-            ],
-            // 22. Jalur Kereta Cepat KCIC Whoosh: Halim - Karawang - Padalarang - Tegalluar
-            [
-                [-6.2455, 106.8855], [-6.3585, 107.2845], [-6.8428, 107.4975], [-6.9645, 107.7145]
-            ]
-        ];
+        // Garis koridor buatan tangan DIHAPUS (bukan rel asli). Snap kini hanya memakai rel nyata dari OpenStreetMap.
+        const JAVA_REAL_RAIL_CORRIDORS = [];
 
         // Biaya Dasar per km (Sudah dibuat jauh lebih terjangkau & menyesuaikan tingkat kesulitan permainan!)
         const ELEVATION_META = {
@@ -10278,70 +10405,68 @@ function computeModalShareBreakdown() {
         // ==========================================
         // MULTI-MIRROR OVERPASS REAL RAILWAY FETCHER + HIGH-RES GRAPH STITCHER
         // ==========================================
-        const fetchedRailwayAreaCache = new Map();
+        // ----- Rel asli dari OpenStreetMap (SEMUA jenis: kereta, KRL/LRT, MRT, monorel, trem, lori/narrow gauge, funicular, bekas/nonaktif) -----
+        const fetchedRailwayAreaCache = new Set();     // tile yang sudah dimuat
+        const osmRailStore = new Map();                // id way OSM -> { pts, type }
         let lastRailwayFetchKey = '';
         let stitchedRealRailGraph = null;
+        let stitchedBucketMap = new Map();
+        let railFetchBusy = false;
+        const RAIL_TILE_DEG = 0.25;
+        const RAIL_OSM_TYPES = 'rail|light_rail|subway|narrow_gauge|monorail|tram|funicular|preserved|miniature|disused|abandoned';
+        const RAIL_TYPE_STYLE = {
+            rail:        { color: '#475569', weight: 3.6, opacity: 0.95, label: 'Kereta Api' },
+            light_rail:  { color: '#0ea5e9', weight: 3.6, opacity: 0.95, label: 'LRT/KRL' },
+            subway:      { color: '#a855f7', weight: 3.4, opacity: 0.95, label: 'MRT/Subway' },
+            monorail:    { color: '#ec4899', weight: 3.4, opacity: 0.95, label: 'Monorel' },
+            tram:        { color: '#f59e0b', weight: 3,   opacity: 0.95, label: 'Trem' },
+            narrow_gauge:{ color: '#14b8a6', weight: 3,   opacity: 0.95, label: 'Rel Sempit/Lori' },
+            funicular:   { color: '#84cc16', weight: 3,   opacity: 0.95, label: 'Funikuler' },
+            preserved:   { color: '#84cc16', weight: 3,   opacity: 0.9,  label: 'Rel Heritage' },
+            miniature:   { color: '#84cc16', weight: 2.4, opacity: 0.8,  label: 'Rel Mini' },
+            disused:     { color: '#94a3b8', weight: 2.6, opacity: 0.7,  label: 'Rel Nonaktif' },
+            abandoned:   { color: '#94a3b8', weight: 2.4, opacity: 0.6,  label: 'Rel Bekas' }
+        };
 
-        async function refreshRealRailwayGuides(forceFetch = false) {
+        function railGuidesVisible() {
+            return !!(gameState.isRailBuilderActive || gameState.alwaysShowRailGuides);
+        }
+
+        // Gambar rel asli SOLID (bukan putus-putus), dikelompokkan per jenis -> hanya beberapa layer peta
+        function drawRealRailGuides() {
             if (!map) return;
             if (!realRailwayGuideLayer) realRailwayGuideLayer = L.layerGroup().addTo(map);
             realRailwayGuideLayer.clearLayers();
+            if (!railGuidesVisible()) return;
+            const b = map.getBounds().pad(0.35);
+            const groups = {};
+            osmRailStore.forEach(w => {
+                const pts = w.pts;
+                const mid = pts[(pts.length / 2) | 0];
+                if (!b.contains(mid) && !b.contains(pts[0]) && !b.contains(pts[pts.length - 1])) return;
+                (groups[w.type] = groups[w.type] || []).push(pts);
+            });
+            // nonaktif digambar paling bawah
+            ['abandoned', 'disused', 'miniature', 'preserved', 'funicular', 'narrow_gauge', 'tram', 'monorail', 'subway', 'light_rail', 'rail'].forEach(t => {
+                if (!groups[t]) return;
+                const st = RAIL_TYPE_STYLE[t];
+                L.polyline(groups[t], {
+                    color: st.color, weight: map.getZoom() >= 13 ? st.weight + 1 : st.weight,
+                    opacity: st.opacity, interactive: false
+                }).addTo(realRailwayGuideLayer);
+            });
+        }
 
-            const shouldShowLayer = gameState.isRailBuilderActive || gameState.alwaysShowRailGuides;
-            if (shouldShowLayer) {
-                JAVA_REAL_RAIL_CORRIDORS.forEach(latlngs => {
-                    L.polyline(latlngs, {
-                        color: '#94a3b8',
-                        weight: map.getZoom() >= 11 ? 4.5 : 3.2,
-                        opacity: 0.55,
-                        dashArray: '8, 6',
-                        interactive: false
-                    }).addTo(realRailwayGuideLayer);
-                });
-                existingRailSnapPolylines.forEach(latlngs => {
-                    L.polyline(latlngs, {
-                        color: '#38bdf8',
-                        weight: 5,
-                        opacity: 0.72,
-                        dashArray: '7, 5',
-                        interactive: false
-                    }).addTo(realRailwayGuideLayer);
-                });
-            }
-
-            const statusEl = document.getElementById('rail-real-guide-status');
-            if (map.getZoom() < 9) {
-                rebuildStitchedRealRailGraph();
-                if (statusEl) statusEl.innerText = `🧲 22 Koridor Jawa (Zoom ≥9 utk OSM)`;
-                return;
-            }
-
-            const b = map.getBounds();
-            const key = `${b.getSouth().toFixed(2)},${b.getWest().toFixed(2)},${b.getNorth().toFixed(2)},${b.getEast().toFixed(2)}`;
-            if (!forceFetch && fetchedRailwayAreaCache.has(key)) {
-                existingRailSnapPolylines = fetchedRailwayAreaCache.get(key);
-                rebuildStitchedRealRailGraph();
-                if (statusEl) statusEl.innerText = `🧲 ${existingRailSnapPolylines.length} Rel OSM + Jawa`;
-                return;
-            }
-            if (!forceFetch && key === lastRailwayFetchKey && existingRailSnapPolylines.length > 0) return;
-            lastRailwayFetchKey = key;
-
-            if (statusEl) statusEl.innerText = '⏳ Memuat rel asli OSM...';
-
-            const s = b.getSouth().toFixed(4), w = b.getWest().toFixed(4);
-            const n = b.getNorth().toFixed(4), e = b.getEast().toFixed(4);
-            const query = `[out:json][timeout:14];(way["railway"~"rail|light_rail|subway|narrow_gauge|monorail|tram"](${s},${w},${n},${e}););out geom;`;
+        async function fetchOverpassWithMirrors(query) {
             const mirrors = [
                 'https://overpass-api.de/api/interpreter',
                 'https://overpass.kumi.systems/api/interpreter',
                 'https://maps.mail.ru/osm/tools/overpass/api/interpreter'
             ];
-
             for (const endpoint of mirrors) {
                 try {
                     const controller = new AbortController();
-                    const tid = setTimeout(() => controller.abort(), 8500);
+                    const tid = setTimeout(() => controller.abort(), 15000);
                     const res = await fetch(endpoint, {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
@@ -10350,40 +10475,82 @@ function computeModalShareBreakdown() {
                     });
                     clearTimeout(tid);
                     if (!res.ok) continue;
-                    const data = await res.json();
-                    const loadedWays = [];
-                    (data.elements || []).forEach(el => {
-                        if (el.geometry && el.geometry.length >= 2) {
-                            const latlngs = el.geometry.map(g => [g.lat, g.lon]);
-                            loadedWays.push(latlngs);
-                        }
-                    });
-                    if (loadedWays.length > 0) {
-                        existingRailSnapPolylines = loadedWays;
-                        fetchedRailwayAreaCache.set(key, loadedWays);
-                        rebuildStitchedRealRailGraph();
-                        if (gameState.isRailBuilderActive || gameState.alwaysShowRailGuides) {
-                            realRailwayGuideLayer.clearLayers();
-                            JAVA_REAL_RAIL_CORRIDORS.forEach(latlngs => {
-                                L.polyline(latlngs, { color: '#94a3b8', weight: 4, opacity: 0.45, dashArray: '8, 6', interactive: false }).addTo(realRailwayGuideLayer);
-                            });
-                            loadedWays.forEach(latlngs => {
-                                L.polyline(latlngs, { color: '#38bdf8', weight: 5, opacity: 0.74, dashArray: '7, 5', interactive: false }).addTo(realRailwayGuideLayer);
-                            });
-                        }
-                        if (statusEl) statusEl.innerText = `🧲 ${loadedWays.length} Rel OSM + Jawa`;
-                        return;
+                    return await res.json();
+                } catch (err) { /* coba mirror berikutnya */ }
+            }
+            return null;
+        }
+
+        async function refreshRealRailwayGuides(forceFetch = false) {
+            if (!map) return;
+            if (!realRailwayGuideLayer) realRailwayGuideLayer = L.layerGroup().addTo(map);
+            const statusEl = document.getElementById('rail-real-guide-status');
+            drawRealRailGuides();
+
+            if (map.getZoom() < 10) {
+                if (statusEl) statusEl.innerText = '🧲 Zoom ≥10 untuk memuat rel asli';
+                return;
+            }
+            if (railFetchBusy) return;
+
+            // Tentukan tile 0.25° yang menutupi layar (+ sedikit margin), muat yang belum ada
+            const b = map.getBounds().pad(0.15);
+            const i0 = Math.floor(b.getSouth() / RAIL_TILE_DEG), i1 = Math.floor(b.getNorth() / RAIL_TILE_DEG);
+            const j0 = Math.floor(b.getWest() / RAIL_TILE_DEG), j1 = Math.floor(b.getEast() / RAIL_TILE_DEG);
+            const c = map.getCenter();
+            const todo = [];
+            for (let i = i0; i <= i1; i++) {
+                for (let j = j0; j <= j1; j++) {
+                    const key = `${i}_${j}`;
+                    if (forceFetch) fetchedRailwayAreaCache.delete(key);
+                    if (!fetchedRailwayAreaCache.has(key)) {
+                        const cy = (i + 0.5) * RAIL_TILE_DEG, cx = (j + 0.5) * RAIL_TILE_DEG;
+                        todo.push({ i, j, key, d: Math.abs(cy - c.lat) + Math.abs(cx - c.lng) });
                     }
-                } catch (err) {
-                    // Try next mirror
                 }
             }
+            if (todo.length === 0) {
+                rebuildStitchedRealRailGraph();
+                if (statusEl) statusEl.innerText = `🧲 ${osmRailStore.size} ruas rel asli OSM`;
+                return;
+            }
+            todo.sort((a, b) => a.d - b.d);
+            railFetchBusy = true;
+            if (statusEl) statusEl.innerText = '⏳ Memuat rel asli OSM...';
+            let failed = 0;
+            try {
+                for (const t of todo.slice(0, 6)) {
+                    const s0 = (t.i * RAIL_TILE_DEG).toFixed(4), n0 = ((t.i + 1) * RAIL_TILE_DEG).toFixed(4);
+                    const w0 = (t.j * RAIL_TILE_DEG).toFixed(4), e0 = ((t.j + 1) * RAIL_TILE_DEG).toFixed(4);
+                    const query = `[out:json][timeout:25];way["railway"~"^(${RAIL_OSM_TYPES})$"](${s0},${w0},${n0},${e0});out geom qt;`;
+                    const data = await fetchOverpassWithMirrors(query);
+                    if (!data) { failed++; continue; }
+                    (data.elements || []).forEach(el => {
+                        if (!el.geometry || el.geometry.length < 2) return;
+                        osmRailStore.set(el.id, { pts: el.geometry.map(g => [g.lat, g.lon]), type: (el.tags && el.tags.railway) || 'rail' });
+                    });
+                    fetchedRailwayAreaCache.add(t.key);
+                    existingRailSnapPolylines = Array.from(osmRailStore.values()).map(w => w.pts);
+                    rebuildStitchedRealRailGraph();
+                    drawRealRailGuides();
+                }
+            } finally {
+                railFetchBusy = false;
+            }
+            existingRailSnapPolylines = Array.from(osmRailStore.values()).map(w => w.pts);
             rebuildStitchedRealRailGraph();
-            if (statusEl) statusEl.innerText = `🧲 22 Koridor Rel Jawa`;
+            drawRealRailGuides();
+            if (statusEl) {
+                statusEl.innerText = failed > 0 && osmRailStore.size === 0
+                    ? '⚠️ Server rel OSM sibuk – ketuk 🔄 untuk coba lagi (bisa gambar bebas)'
+                    : `🧲 ${osmRailStore.size} ruas rel asli OSM${failed > 0 ? ' (sebagian gagal)' : ''}`;
+            }
+            // masih ada tile tersisa di layar → lanjutkan
+            if (todo.length > 6 && failed === 0) setTimeout(() => refreshRealRailwayGuides(false), 150);
         }
 
         function getAllSnapCandidateRailLines() {
-            const list = [...existingRailSnapPolylines, ...JAVA_REAL_RAIL_CORRIDORS];
+            const list = [...existingRailSnapPolylines];
             (gameState.railTracks || []).forEach(tk => {
                 if (tk.coords && tk.coords.length >= 2) list.push(tk.coords);
             });
@@ -10393,104 +10560,170 @@ function computeModalShareBreakdown() {
             return list;
         }
 
-        // Bangun graph terhubung dari seluruh segmen OSM & koridor rel Jawa sehingga snap menelusuri tikungan lintas puluhan segmen!
+        function railBucketKey(lat, lng) { return `${Math.round(lat * 100000)}_${Math.round(lng * 100000)}`; } // ±1 m: hanya simpul identik (persimpangan OSM) yang menyatu
+
+        // Graph rel: simpul = titik OSM, sisi = ruas. Rel sejajar TIDAK ikut menyatu (tidak "loncat" antar jalur).
         function rebuildStitchedRealRailGraph() {
             const lines = getAllSnapCandidateRailLines();
             const nodes = [];
             const bucketMap = new Map();
+            const endpoints = [];
 
             function getOrAddNode(lat, lng) {
-                const bKey = `${Math.round(lat * 3200)}_${Math.round(lng * 3200)}`; // ~32m grid bucket agar simpul OSM & koridor menyatu mulus
-                if (bucketMap.has(bKey)) {
-                    return bucketMap.get(bKey);
-                }
+                const k = railBucketKey(lat, lng);
+                if (bucketMap.has(k)) return bucketMap.get(k);
                 const id = nodes.length;
-                const node = { id, lat, lng, adj: [] };
-                nodes.push(node);
-                bucketMap.set(bKey, id);
+                nodes.push({ id, lat, lng, adj: [] });
+                bucketMap.set(k, id);
                 return id;
+            }
+            function link(u, v) {
+                if (u === v) return;
+                const d = haversineMeters(nodes[u].lat, nodes[u].lng, nodes[v].lat, nodes[v].lng);
+                nodes[u].adj.push({ to: v, dist: d });
+                nodes[v].adj.push({ to: u, dist: d });
             }
 
             lines.forEach(line => {
                 for (let i = 0; i < line.length - 1; i++) {
-                    const a = line[i];
-                    const b = line[i + 1];
-                    const u = getOrAddNode(a[0], a[1]);
-                    const v = getOrAddNode(b[0], b[1]);
-                    if (u !== v) {
-                        const d = map ? map.distance(a, b) : 100;
-                        nodes[u].adj.push({ to: v, dist: d });
-                        nodes[v].adj.push({ to: u, dist: d });
-                    }
+                    const u = getOrAddNode(line[i][0], line[i][1]);
+                    const v = getOrAddNode(line[i + 1][0], line[i + 1][1]);
+                    link(u, v);
+                }
+                endpoints.push(getOrAddNode(line[0][0], line[0][1]));
+                endpoints.push(getOrAddNode(line[line.length - 1][0], line[line.length - 1][1]));
+            });
+
+            // Sambung ujung-ujung ruas yang hampir bertemu (celah mapping ≤ 6 m; rel sejajar tidak ikut tersambung)
+            const grid = new Map();
+            const CELL = 0.00016;
+            endpoints.forEach(id => {
+                const n = nodes[id];
+                const gk = `${Math.floor(n.lat / CELL)}_${Math.floor(n.lng / CELL)}`;
+                (grid.get(gk) || grid.set(gk, []).get(gk)).push(id);
+            });
+            endpoints.forEach(id => {
+                const n = nodes[id];
+                const gi = Math.floor(n.lat / CELL), gj = Math.floor(n.lng / CELL);
+                for (let di = -1; di <= 1; di++) for (let dj = -1; dj <= 1; dj++) {
+                    (grid.get(`${gi + di}_${gj + dj}`) || []).forEach(o => {
+                        if (o <= id) return;
+                        if (haversineMeters(n.lat, n.lng, nodes[o].lat, nodes[o].lng) <= 6) link(id, o);
+                    });
                 }
             });
             stitchedRealRailGraph = nodes;
+            stitchedBucketMap = bucketMap;
         }
 
-        function findNearestGraphNodeId(coords, maxMeters = 450) {
-            if (!stitchedRealRailGraph || stitchedRealRailGraph.length === 0) rebuildStitchedRealRailGraph();
-            const nodes = stitchedRealRailGraph || [];
-            let bestId = -1;
-            let bestD = Infinity;
-            for (let i = 0; i < nodes.length; i++) {
-                const d = map.distance(coords, [nodes[i].lat, nodes[i].lng]);
-                if (d < bestD) {
-                    bestD = d;
-                    bestId = i;
+        function haversineMeters(lat1, lng1, lat2, lng2) {
+            const R = 6371000, r = Math.PI / 180;
+            const dLat = (lat2 - lat1) * r, dLng = (lng2 - lng1) * r;
+            const a = Math.sin(dLat / 2) ** 2 + Math.cos(lat1 * r) * Math.cos(lat2 * r) * Math.sin(dLng / 2) ** 2;
+            return 2 * R * Math.asin(Math.min(1, Math.sqrt(a)));
+        }
+
+        function graphNodeIdAt(pt) {
+            const id = stitchedBucketMap.get(railBucketKey(pt[0], pt[1]));
+            return id === undefined ? -1 : id;
+        }
+
+        // Heap biner untuk Dijkstra
+        function _heapPush(h, item) {
+            h.push(item);
+            let i = h.length - 1;
+            while (i > 0) {
+                const p = (i - 1) >> 1;
+                if (h[p][0] <= h[i][0]) break;
+                [h[p], h[i]] = [h[i], h[p]]; i = p;
+            }
+        }
+        function _heapPop(h) {
+            const top = h[0], last = h.pop();
+            if (h.length > 0) {
+                h[0] = last;
+                let i = 0;
+                for (;;) {
+                    let l = i * 2 + 1, r = l + 1, m = i;
+                    if (l < h.length && h[l][0] < h[m][0]) m = l;
+                    if (r < h.length && h[r][0] < h[m][0]) m = r;
+                    if (m === i) break;
+                    [h[m], h[i]] = [h[i], h[m]]; i = m;
                 }
             }
-            return bestD <= maxMeters ? bestId : -1;
+            return top;
         }
 
-        function traceRealRailwayGraphPath(startCoords, endCoords) {
-            const u = findNearestGraphNodeId(startCoords, 450);
-            const v = findNearestGraphNodeId(endCoords, 450);
-            if (u < 0 || v < 0 || u === v) return [endCoords];
-
+        // Telusuri rel asli dari titik snap A ke titik snap B (mengikuti tikungan & percabangan).
+        // Mengembalikan null bila tidak ada jalur rel yang tersambung -> pemanggil membuat jalur BARU (garis lurus).
+        function traceRealRailPath(startMeta, endMeta) {
+            if (!startMeta || !endMeta || !startMeta.lineRef || !endMeta.lineRef || startMeta.segIdx < 0 || endMeta.segIdx < 0) return null;
+            if (!stitchedRealRailGraph) rebuildStitchedRealRailGraph();
             const nodes = stitchedRealRailGraph;
             const n = nodes.length;
-            const dist = new Float64Array(n).fill(Infinity);
-            const prev = new Int32Array(n).fill(-1);
-            const visited = new Uint8Array(n);
-            dist[u] = 0;
+            const sl = startMeta.lineRef, el = endMeta.lineRef;
+            const sA = graphNodeIdAt(sl[startMeta.segIdx]), sB = graphNodeIdAt(sl[startMeta.segIdx + 1]);
+            const eA = graphNodeIdAt(el[endMeta.segIdx]), eB = graphNodeIdAt(el[endMeta.segIdx + 1]);
+            if (sA < 0 || sB < 0 || eA < 0 || eB < 0) return null;
 
-            // Min-heap priority queue untuk Dijkstra cepat lintas 12.000+ simpul rel
-            const heap = [[0, u]];
-            let steps = 0;
-            while (heap.length > 0 && steps++ < 12000) {
-                heap.sort((a, b) => a[0] - b[0]);
-                const [dCurr, curr] = heap.shift();
-                if (visited[curr]) continue;
-                if (curr === v) break;
-                visited[curr] = 1;
+            const S = n, T = n + 1;
+            const dSA = haversineMeters(startMeta.coords[0], startMeta.coords[1], nodes[sA].lat, nodes[sA].lng);
+            const dSB = haversineMeters(startMeta.coords[0], startMeta.coords[1], nodes[sB].lat, nodes[sB].lng);
+            const dEA = haversineMeters(endMeta.coords[0], endMeta.coords[1], nodes[eA].lat, nodes[eA].lng);
+            const dEB = haversineMeters(endMeta.coords[0], endMeta.coords[1], nodes[eB].lat, nodes[eB].lng);
+            const straight = haversineMeters(startMeta.coords[0], startMeta.coords[1], endMeta.coords[0], endMeta.coords[1]);
+            // titik di segmen yang sama -> langsung
+            if (sl === el && startMeta.segIdx === endMeta.segIdx) return [[...endMeta.coords]];
 
-                const edges = nodes[curr].adj;
-                for (let e = 0; e < edges.length; e++) {
-                    const nb = edges[e].to;
-                    if (visited[nb]) continue;
-                    const nd = dCurr + edges[e].dist;
-                    if (nd < dist[nb]) {
-                        dist[nb] = nd;
-                        prev[nb] = curr;
-                        heap.push([nd, nb]);
-                    }
+            const dist = new Float64Array(n + 2).fill(Infinity);
+            const prev = new Int32Array(n + 2).fill(-1);
+            const done = new Uint8Array(n + 2);
+            const heap = [];
+            dist[S] = 0;
+            _heapPush(heap, [0, S]);
+            const maxDist = straight * 5 + 2500;
+
+            while (heap.length > 0) {
+                const [dCurr, cur] = _heapPop(heap);
+                if (done[cur]) continue;
+                done[cur] = 1;
+                if (cur === T || dCurr > maxDist) break;
+                const relax = (to, w) => {
+                    if (done[to]) return;
+                    const nd = dCurr + w;
+                    if (nd < dist[to]) { dist[to] = nd; prev[to] = cur; _heapPush(heap, [nd, to]); }
+                };
+                if (cur === S) { relax(sA, dSA); relax(sB, dSB); }
+                else {
+                    const edges = nodes[cur].adj;
+                    for (let k = 0; k < edges.length; k++) relax(edges[k].to, edges[k].dist);
+                    if (cur === eA) relax(T, dEA);
+                    if (cur === eB) relax(T, dEB);
                 }
             }
+            if (!isFinite(dist[T]) || dist[T] > maxDist) return null;
 
-            if (prev[v] === -1) return [endCoords];
             const path = [];
-            let cur = v;
-            while (cur !== -1) {
+            let cur = prev[T];
+            while (cur !== -1 && cur !== S) {
                 path.push([nodes[cur].lat, nodes[cur].lng]);
-                if (cur === u) break;
                 cur = prev[cur];
             }
             path.reverse();
-            if (path.length >= 2) {
-                path[path.length - 1] = [...endCoords];
-                return path.slice(1);
+            path.push([...endMeta.coords]);
+            return path;
+        }
+
+        // kompatibilitas lama
+        function findNearestGraphNodeId(coords, maxMeters = 450) {
+            if (!stitchedRealRailGraph || stitchedRealRailGraph.length === 0) rebuildStitchedRealRailGraph();
+            const nodes = stitchedRealRailGraph || [];
+            let bestId = -1, bestD = Infinity;
+            for (let i = 0; i < nodes.length; i++) {
+                const d = haversineMeters(coords[0], coords[1], nodes[i].lat, nodes[i].lng);
+                if (d < bestD) { bestD = d; bestId = i; }
             }
-            return [endCoords];
+            return bestD <= maxMeters ? bestId : -1;
         }
 
         function snapToRealRailWithMeta(rawCoords) {
@@ -10522,8 +10755,14 @@ function computeModalShareBreakdown() {
             let bestLine = null;
             let bestSegIdx = -1;
 
+            const degPx = 360 / (256 * Math.pow(2, map.getZoom()));
+            const mLat = 62 * degPx, mLng = 62 * degPx;
             candidates.forEach(line => {
                 for (let i = 0; i < line.length - 1; i++) {
+                    const la = line[i][0] - rawCoords[0], lb = line[i + 1][0] - rawCoords[0];
+                    if ((la > mLat && lb > mLat) || (la < -mLat && lb < -mLat)) continue;
+                    const oa = line[i][1] - rawCoords[1], ob = line[i + 1][1] - rawCoords[1];
+                    if ((oa > mLng && ob > mLng) || (oa < -mLng && ob < -mLng)) continue;
                     const p1 = map.latLngToLayerPoint(line[i]);
                     const p2 = map.latLngToLayerPoint(line[i + 1]);
                     const closest = L.LineUtil.closestPointOnSegment(targetPt, p1, p2);
@@ -10593,7 +10832,7 @@ function computeModalShareBreakdown() {
                     }
                     return pts;
                 }
-                const graphPts = traceRealRailwayGraphPath(startMeta.coords, endMeta.coords);
+                const graphPts = traceRealRailPath(startMeta, endMeta) || [[...endMeta.coords]];
                 if (mode === 'PARALLEL_RAIL' && graphPts.length >= 2) {
                     return graphPts.map((p, idx) => {
                         const refNext = graphPts[Math.min(graphPts.length - 1, idx + 1)];
@@ -12372,14 +12611,16 @@ function computeModalShareBreakdown() {
                         const feederBonus = feederStops.length * 18;
                         const trainCap = tr.capacity || tr.model.capacity;
                         const availSpace = trainCap - tr.onboardPax;
-                        const rawBoard = Math.round((26 + feederBonus + Math.random() * 34) * demandMult * platformRatio);
-                        const boarding = Math.min(availSpace, Math.max(4, rawBoard));
+                        const stCatch = computeStopCatchment(stNode.coords);
+                        const rawBoard = Math.round((10 + stCatch.baseDemand * 0.9 + feederBonus * 0.6 + Math.random() * 14) * demandMult * platformRatio);
+                        const boarding = Math.min(availSpace, Math.max(2, rawBoard));
 
                         if (boarding > 0) {
                             tr.onboardPax += boarding;
                             const rev = boarding * line.fare;
                             gameState.money += rev;
                             gameState.passengers += boarding;
+                            gameState.paxToday = (gameState.paxToday || 0) + boarding;
                             line.revToday = (line.revToday || 0) + rev;
                             line.paxToday = (line.paxToday || 0) + boarding;
                             gameState.financeToday.ticketRev += rev;
