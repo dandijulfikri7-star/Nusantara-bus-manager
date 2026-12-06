@@ -10875,6 +10875,21 @@ function computeModalShareBreakdown() {
             return { coords: rawCoords, snapped: false, bearingDeg: 0, lineRef: null, segIdx: -1 };
         }
 
+        let _brouterLast = 0;
+        async function fetchBRouterRailLeg(a, b) {
+            try {
+                const wait = Math.max(0, _brouterLast + 1100 - Date.now());
+                _brouterLast = Date.now() + wait;
+                if (wait) await new Promise(r => setTimeout(r, wait));
+                const url = `https://brouter.de/brouter?lonlats=${a[1]},${a[0]}|${b[1]},${b[0]}&profile=rail&alternativeidx=0&format=geojson`;
+                const res = await fetch(url, { signal: AbortSignal.timeout(20000) });
+                if (!res.ok) return null;
+                const j = await res.json();
+                const c = j.features[0].geometry.coordinates;
+                return c.map(q => [q[1], q[0]]);
+            } catch (e) { return null; }
+        }
+
         async function computeSmartRailWaypointsBetween(startMeta, endMeta) {
             const mode = gameState.railSnapMode || 'REAL_RAIL';
             if (!startMeta || !endMeta) return [endMeta.coords];
@@ -10885,6 +10900,18 @@ function computeModalShareBreakdown() {
                     return res.pathCoords.slice(1);
                 }
                 return [endMeta.coords];
+            }
+
+            if (mode === 'REAL_RAIL') {
+                // Menempel ke jalur kereta asli lewat BRouter (profil rail) seperti game referensi
+                const leg = await fetchBRouterRailLeg(startMeta.coords, endMeta.coords);
+                if (leg && leg.length >= 2) {
+                    if (activeRailStrokeCoords.length === 1) activeRailStrokeCoords[0] = [...leg[0]]; // titik awal ikut menempel
+                    endMeta.coords = [...leg[leg.length - 1]];
+                    endMeta.snapped = true;
+                    return leg.slice(1);
+                }
+                showToast('⚠️ Server rel asli tidak merespons, memakai data rel OSM / garis lurus.');
             }
 
             if (mode === 'REAL_RAIL' || mode === 'PARALLEL_RAIL') {
@@ -11121,7 +11148,12 @@ function computeModalShareBreakdown() {
                 activeRailStrokeCoords = [snapMeta.coords];
                 lastSnapMeta = snapMeta;
             } else {
-                const tracedPts = await computeSmartRailWaypointsBetween(lastSnapMeta, snapMeta);
+                if (window._railTraceBusy) { showToast('⏳ Masih mencari jalur rel, tunggu sebentar…'); return; }
+                window._railTraceBusy = true;
+                if (gameState.railSnapMode === 'REAL_RAIL') showToast('🧲 Mencari jalur rel asli…');
+                let tracedPts;
+                try { tracedPts = await computeSmartRailWaypointsBetween(lastSnapMeta, snapMeta); }
+                finally { window._railTraceBusy = false; }
                 activeRailStrokeCoords.push(...tracedPts);
                 lastSnapMeta = snapMeta;
             }
