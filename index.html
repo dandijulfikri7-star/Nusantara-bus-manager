@@ -1450,6 +1450,70 @@
         .train-station-label-tag.compact { max-width: 78px; font-size: 8px; opacity: .8; background: rgba(15,23,42,.72); }
         .gmaps-poi-label { max-width: 96px; overflow: hidden; text-overflow: ellipsis; font-size: 8px; opacity: .85; }
         .gmaps-poi-wrap:not(.poi-zoom-mid):not(.poi-zoom-far) .gmaps-poi-label { }
+
+        /* ===== TIPE REL ===== */
+        .rail-type-bar { display: flex; gap: 4px; flex-wrap: wrap; margin: 4px 0 2px; }
+        .rail-type-chip { flex: 1 1 auto; padding: 5px 7px; font-size: 10px; font-weight: 800; border-radius: 9px; border: 1px solid rgba(148,163,184,.35);
+            background: linear-gradient(180deg, #1e293b, #0f172a); color: #cbd5e1; cursor: pointer; white-space: nowrap; }
+        .rail-type-chip[data-rtype="KA"].active { background: linear-gradient(135deg,#64748b,#334155); color:#fff; border-color:#e2e8f0; box-shadow:0 0 10px rgba(226,232,240,.45); }
+        .rail-type-chip[data-rtype="HSR"].active { background: linear-gradient(135deg,#ef4444,#991b1b); color:#fff; border-color:#fecaca; box-shadow:0 0 10px rgba(239,68,68,.6); }
+        .rail-type-chip[data-rtype="MRT"].active { background: linear-gradient(135deg,#14b8a6,#0f766e); color:#fff; border-color:#99f6e4; box-shadow:0 0 10px rgba(20,184,166,.6); }
+        .rail-type-chip[data-rtype="TREM"].active { background: linear-gradient(135deg,#f59e0b,#b45309); color:#fff; border-color:#fde68a; box-shadow:0 0 10px rgba(245,158,11,.6); }
+        .rail-type-hint { font-size: 9px; color: #94a3b8; margin: 2px 0 4px; line-height: 1.3; }
+        .rail-elev-chip:disabled { cursor: not-allowed; }
+
+        /* ===== BANGUNAN DEPO ===== */
+        .depot-building { position: relative; cursor: pointer; transition: transform .18s ease, filter .18s ease; filter: drop-shadow(0 3px 5px rgba(0,0,0,.55)); }
+        .depot-building:hover, .depot-building:active { transform: scale(1.13) translateY(-2px); filter: drop-shadow(0 0 9px var(--dc, #38bdf8)) drop-shadow(0 3px 5px rgba(0,0,0,.6)); }
+        .depot-building .depot-svg { width: 100%; height: 100%; display: block; }
+        .depot-count { position: absolute; right: -2px; bottom: -4px; background: linear-gradient(135deg, var(--dc, #0ea5e9), #0f172a); color: #fff; font-size: 8.5px; font-weight: 800;
+            padding: 1px 5px; border-radius: 8px; border: 1px solid rgba(255,255,255,.7); }
+        .depot-led { animation: depotLed 1.6s ease-in-out infinite; }
+        @keyframes depotLed { 0%,100% { opacity: 1; } 50% { opacity: .25; } }
+        .depot-showroom { background: radial-gradient(circle at 50% 30%, #1e3a8a 0%, #0f172a 75%); border: 1px solid #334155; border-radius: 12px; padding: 8px; margin-bottom: 8px; }
+        .depot-showroom .depot-svg { width: 100%; max-height: 190px; display: block; }
+
+        /* ===== DIAGRAM RUTE: transit & POI ===== */
+        .lini-stop-node { flex-wrap: wrap; }
+        .lini-stop-extra { flex: 1 1 100%; display: flex; flex-wrap: wrap; gap: 4px; margin: 3px 0 2px; }
+        .info-chip { font-size: 9px; font-weight: 700; padding: 1px 7px; border-radius: 999px; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+        .info-chip i { font-style: normal; opacity: .65; margin-left: 2px; }
+        .info-chip.transit { background: var(--c, #6366f1); color: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.45); cursor: pointer; }
+        .info-chip.poi { background: rgba(250, 204, 21, .12); color: #fde68a; border: 1px solid rgba(250,204,21,.35); }
+
+        /* ===== TEMA UI: GRADIEN & AKSEN WARNA ===== */
+        :root { --acc1: #38bdf8; --acc2: #818cf8; --acc3: #34d399; --acc4: #fbbf24; --acc5: #f472b6; }
+        body { background: radial-gradient(1200px 600px at 10% -10%, #1e3a8a33, transparent), radial-gradient(900px 500px at 100% 0%, #6d28d933, transparent), #0b1220; }
+        #top-bar { background: linear-gradient(135deg, #0f2a4a 0%, #1b1f4b 55%, #2a1650 100%) !important; border-bottom: 2px solid transparent !important;
+            border-image: linear-gradient(90deg, var(--acc1), var(--acc2), var(--acc5), var(--acc4)) 1 !important; box-shadow: 0 6px 22px rgba(0,0,0,.5); }
+        #sidebar { background: linear-gradient(180deg, #111c33 0%, #0e1530 100%) !important; }
+        #top-bar .stat-val { text-shadow: 0 0 10px rgba(56,189,248,.35); }
+        button { transition: transform .12s ease, filter .12s ease, box-shadow .15s ease; }
+        button:not(.secondary):not(.danger):not(.warning):not(.success):not(.rail-type-chip):not(.rail-tool-btn):not(.rail-elev-chip):not(.tab):not(.rail-act-sq):not(.b-pill) {
+            background: linear-gradient(135deg, #0ea5e9, #6366f1); color: #fff; border-color: transparent; box-shadow: 0 2px 10px rgba(99,102,241,.35); }
+        button.success { background: linear-gradient(135deg, #10b981, #047857) !important; box-shadow: 0 2px 10px rgba(16,185,129,.35); color: #fff; }
+        button.danger { background: linear-gradient(135deg, #f43f5e, #9f1239) !important; box-shadow: 0 2px 10px rgba(244,63,94,.35); color: #fff; }
+        button.warning { background: linear-gradient(135deg, #f59e0b, #c2410c) !important; box-shadow: 0 2px 10px rgba(245,158,11,.35); color: #fff; }
+        button.secondary { background: linear-gradient(135deg, #334155, #1e293b) !important; border: 1px solid rgba(148,163,184,.3); color: #e2e8f0; }
+        button:not(:disabled):active { transform: scale(.96); }
+        button:not(:disabled):hover { filter: brightness(1.12); }
+        .card { background: linear-gradient(160deg, rgba(30,41,59,.92), rgba(15,23,42,.92)) !important; border: 1px solid rgba(99,102,241,.28) !important; box-shadow: 0 4px 16px rgba(0,0,0,.35); border-radius: 12px; }
+        .card-header strong, .modal-header strong { background: linear-gradient(90deg, #38bdf8, #a78bfa, #f472b6); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; }
+        .modal-box { background: linear-gradient(170deg, #17223d 0%, #0f1530 100%) !important; border: 1px solid rgba(129,140,248,.45) !important; box-shadow: 0 12px 40px rgba(0,0,0,.65), 0 0 0 1px rgba(56,189,248,.12); }
+        .modal-header { border-bottom: 1px solid rgba(129,140,248,.3); }
+        #sidebar .tab { border-bottom: 3px solid transparent; }
+        #sidebar .tab.active { background: linear-gradient(180deg, rgba(56,189,248,.22), rgba(99,102,241,.08)) !important; border-bottom-color: var(--acc1); }
+        .tab:nth-child(1).active { border-bottom-color: #38bdf8; } .tab:nth-child(2).active { border-bottom-color: #f59e0b; }
+        .tab:nth-child(3).active { border-bottom-color: #34d399; } .tab:nth-child(4).active { border-bottom-color: #a78bfa; }
+        .tab:nth-child(5).active { border-bottom-color: #f472b6; } .tab:nth-child(6).active { border-bottom-color: #fb7185; }
+        .rail-hud-panel, .rail-status-pill { background: linear-gradient(160deg, rgba(23,34,61,.96), rgba(15,21,48,.96)) !important; border: 1px solid rgba(129,140,248,.5) !important; box-shadow: 0 6px 20px rgba(0,0,0,.5); }
+        .rail-tool-btn { background: linear-gradient(180deg, #1e293b, #0f172a); border: 1px solid rgba(148,163,184,.3); }
+        .rail-tool-btn.active { background: linear-gradient(135deg, #10b981, #0e7490) !important; color: #fff; border-color: #6ee7b7; box-shadow: 0 0 12px rgba(16,185,129,.5); }
+        .rail-elev-chip.active { background: linear-gradient(135deg, #0ea5e9, #6366f1) !important; color: #fff; box-shadow: 0 0 12px rgba(99,102,241,.55); }
+        .lini-stat-row { border-bottom: 1px dashed rgba(129,140,248,.25); }
+        .lini-stop-node:hover { background: linear-gradient(90deg, rgba(56,189,248,.12), transparent); }
+        .lini-stop-ring { box-shadow: 0 0 8px currentColor; }
+        .badge { box-shadow: 0 1px 6px rgba(0,0,0,.4); }
 </style>
 </head>
 <body>
@@ -1671,10 +1735,17 @@
                         <button type="button" class="rail-elev-chip" data-elev="-2" onclick="setRailElevation(-2)">-2<br><span style="font-size:7.5px; font-weight:500;">Terowongan</span></button>
                     </div>
 
+                    <div id="rail-type-bar" class="rail-type-bar">
+                        <button type="button" class="rail-type-chip active" data-rtype="KA" onclick="setRailBuildType('KA')">🚆 Rel KA</button>
+                        <button type="button" class="rail-type-chip" data-rtype="HSR" onclick="setRailBuildType('HSR')">🚄 Kereta Cepat</button>
+                        <button type="button" class="rail-type-chip" data-rtype="MRT" onclick="setRailBuildType('MRT')">🚇 MRT/LRT</button>
+                        <button type="button" class="rail-type-chip" data-rtype="TREM" onclick="setRailBuildType('TREM')">🚋 Trem</button>
+                    </div>
+                    <div id="rail-type-hint" class="rail-type-hint">🚆 Rel kereta api konvensional (KRL, KA Lokal, KA Antar Kota). (×1 biaya)</div>
+
                     <div class="rail-tool-grid">
                         <button type="button" class="rail-tool-btn active" id="rtool-track" onclick="setRailBuilderTool('TRACK')">🛤️ Rel</button>
                         <button type="button" class="rail-tool-btn" id="rtool-station" onclick="setRailBuilderTool('STATION')">🚉 Stasiun</button>
-                        <button type="button" class="rail-tool-btn" id="rtool-branch" onclick="setRailBuilderTool('BRANCH')">🔀 Cabang</button>
                         <button type="button" class="rail-tool-btn" id="rtool-depot" onclick="setRailBuilderTool('DEPOT')">🏭 Depo</button>
                         <button type="button" class="rail-tool-btn" id="rtool-bulldoze" onclick="setRailBuilderTool('BULLDOZE')">🚜 Hapus</button>
                     </div>
@@ -1992,6 +2063,9 @@
                                     <option value="KRL">⚡ KRL Commuter / LRT / MRT</option>
                                     <option value="KA_LOKAL">🚃 KA Lokal / Komuter Daerah</option>
                                     <option value="KA_JARAK_JAUH">🚄 KA Antar Kota (Eksekutif/Ekonomi)</option>
+                                    <option value="HSR">🚅 Kereta Cepat (HSR / Whoosh)</option>
+                                    <option value="MRT_LRT">🚇 MRT / LRT (Layang / Bawah Tanah)</option>
+                                    <option value="TREM">🚋 Trem (Jalan Raya)</option>
                                 </select>
                             </div>
                             <div>
@@ -3968,10 +4042,11 @@
 
             // --- KERETA API INDONESIA (PANJANG GERBONG & KAPASITAS DINAMIS) ---
             { id: 'krl_jr205', name: 'KRL Commuter Line JR 205 / CLI-125', category: 'TRAIN', trainService: 'KRL', livery: 'krl_commuter', minCoaches: 4, maxCoaches: 12, defaultCoaches: 8, capPerCoach: 150, capacity: 1200, speedKmh: 85, baseFuelPerKm: 1200, fuelPerCoachKm: 500, baseMaint: 170000, maintPerCoachDay: 60000, baseLocoPrice: 40000000, pricePerCoach: 30000000, basePrice: 280000000, desc: 'Rangkaian KRL Commuter Line merah-putih. Atur jumlah gerbong (4–12 SF) sesuai panjang peron stasiun & kepadatan penumpang.' },
-            { id: 'lrt_jabodebek', name: 'LRT Jabodebek / MRT Ratangga INKA', category: 'TRAIN', trainService: 'KRL', livery: 'lrt_inka', minCoaches: 2, maxCoaches: 8, defaultCoaches: 6, capPerCoach: 125, capacity: 750, speedKmh: 80, baseFuelPerKm: 1100, fuelPerCoachKm: 500, baseMaint: 160000, maintPerCoachDay: 60000, baseLocoPrice: 48000000, pricePerCoach: 32000000, basePrice: 240000000, desc: 'Kereta ringan otomatis buatan PT INKA Madiun (2–8 gerbong) lincah di jalur layang (+1/+2) & terowongan (-1/-2).' },
+            { id: 'lrt_jabodebek', name: 'LRT Jabodebek / MRT Ratangga INKA', category: 'TRAIN', trainService: 'MRT_LRT', livery: 'lrt_inka', minCoaches: 2, maxCoaches: 8, defaultCoaches: 6, capPerCoach: 125, capacity: 750, speedKmh: 80, baseFuelPerKm: 1100, fuelPerCoachKm: 500, baseMaint: 160000, maintPerCoachDay: 60000, baseLocoPrice: 48000000, pricePerCoach: 32000000, basePrice: 240000000, desc: 'Kereta ringan otomatis buatan PT INKA Madiun (2–8 gerbong) lincah di jalur layang (+1/+2) & terowongan (-1/-2).' },
+            { id: 'trem_lowfloor', name: 'Trem Modern Low-Floor (Tram Kota)', category: 'TRAIN', trainService: 'TREM', livery: 'lrt_inka', minCoaches: 1, maxCoaches: 3, defaultCoaches: 2, capPerCoach: 80, capacity: 160, speedKmh: 40, baseFuelPerKm: 1100, fuelPerCoachKm: 500, baseMaint: 160000, maintPerCoachDay: 60000, baseLocoPrice: 48000000, pricePerCoach: 32000000, basePrice: 240000000, desc: 'Trem kota low-floor yang berjalan menempel di jalan raya. Murah, cocok untuk koridor padat perkotaan.' },
             { id: 'ka_lokal_krd', name: 'KA Lokal Komuter / KRD Patas', category: 'TRAIN', trainService: 'KA_LOKAL', livery: 'ka_lokal', minCoaches: 3, maxCoaches: 10, defaultCoaches: 6, capPerCoach: 90, capacity: 540, speedKmh: 90, baseFuelPerKm: 1500, fuelPerCoachKm: 550, baseMaint: 150000, maintPerCoachDay: 55000, baseLocoPrice: 45000000, pricePerCoach: 25000000, basePrice: 195000000, desc: 'Kereta api lokal aglomerasi (3–10 gerbong) untuk komuter regional Bandung Raya, Jogja-Solo & Surabaya-Sidoarjo.' },
             { id: 'ka_cc206_eks', name: 'KA Antar Kota CC206 + Stainless Steel', category: 'TRAIN', trainService: 'KA_JARAK_JAUH', livery: 'ka_kai_eks', minCoaches: 4, maxCoaches: 14, defaultCoaches: 9, capPerCoach: 52, capacity: 468, speedKmh: 115, baseFuelPerKm: 2500, fuelPerCoachKm: 550, baseMaint: 240000, maintPerCoachDay: 65000, baseLocoPrice: 90000000, pricePerCoach: 30000000, basePrice: 360000000, desc: 'Lokomotif CC206 dengan rangkaian eksekutif & ekonomi New Generation (4–14 gerbong) lintas provinsi Pulau Jawa.' },
-            { id: 'whoosh_kcic', name: 'KCIC Whoosh KCJB CR400AF', category: 'TRAIN', trainService: 'KA_JARAK_JAUH', livery: 'whoosh_kcic', minCoaches: 8, maxCoaches: 16, defaultCoaches: 8, capPerCoach: 75, capacity: 600, speedKmh: 250, baseFuelPerKm: 3500, fuelPerCoachKm: 1000, baseMaint: 390000, maintPerCoachDay: 120000, baseLocoPrice: 140000000, pricePerCoach: 60000000, basePrice: 620000000, desc: 'Kereta Cepat Jakarta - Bandung berkecepatan tinggi (8 atau 16 gerbong) di jalur khusus berkecepatan tinggi.' }
+            { id: 'whoosh_kcic', name: 'KCIC Whoosh KCJB CR400AF', category: 'TRAIN', trainService: 'HSR', livery: 'whoosh_kcic', minCoaches: 8, maxCoaches: 16, defaultCoaches: 8, capPerCoach: 75, capacity: 600, speedKmh: 250, baseFuelPerKm: 3500, fuelPerCoachKm: 1000, baseMaint: 390000, maintPerCoachDay: 120000, baseLocoPrice: 140000000, pricePerCoach: 60000000, basePrice: 620000000, desc: 'Kereta Cepat Jakarta - Bandung berkecepatan tinggi (8 atau 16 gerbong) di jalur khusus berkecepatan tinggi.' }
         ];
 
         // ==========================================
@@ -4262,14 +4337,9 @@
             if (existing) return existing;
 
             const meta = getDepotTypeMeta(data.typeId);
-            const icon = L.divIcon({
-                className: 'depot-map-marker',
-                html: `<div class="depot-badge-pin" style="border-color:${meta.color};">${meta.icon}</div>`,
-                iconSize: [28, 28],
-                iconAnchor: [14, 14]
-            });
+            const icon = getBusDepotIcon({ id: data.id, typeId: data.typeId }, map ? map.getZoom() : 14);
             const marker = L.marker(data.coords, { icon, zIndexOffset: 280 }).addTo(map);
-            marker.bindTooltip(`<b>${meta.icon} ${data.name}</b><br>${meta.name} • Kapasitas: ${meta.capacity} Bus`);
+            marker.bindTooltip(`<b>${meta.icon} ${data.name}</b><br>${meta.name} • Kapasitas: ${meta.capacity} Bus • Ketuk untuk kelola`);
             marker.on('click', (e) => {
                 L.DomEvent.stopPropagation(e);
                 if (gameState.isBulldozeMode) {
@@ -4517,13 +4587,7 @@
             }
 
             if (dep.marker) {
-                const newIcon = L.divIcon({
-                    className: 'depot-map-marker',
-                    html: `<div class="depot-badge-pin" style="border-color:${nextMeta.color};">${nextMeta.icon}</div>`,
-                    iconSize: [28, 28],
-                    iconAnchor: [14, 14]
-                });
-                dep.marker.setIcon(newIcon);
+                dep.marker.setIcon(getBusDepotIcon(dep, map.getZoom()));
                 dep.marker.setTooltipContent(`<b>${nextMeta.icon} ${dep.name}</b><br>${nextMeta.name} • Kapasitas: ${nextMeta.capacity} Bus`);
             }
 
@@ -4659,6 +4723,7 @@
             isBuildingRail: false,
             railClickMode: 'STATION',
             railElevation: 0,
+            railBuildType: 'KA',
             railSnapMode: 'REAL_RAIL', // 'REAL_RAIL' | 'PARALLEL_RAIL' | 'ROAD_ALIGN' | 'FREEHAND'
             draftRailNodes: [],
             placingRailInfraMode: null,
@@ -4988,6 +5053,7 @@
                 refreshAllStopsVisual();
                 refreshAllPoisVisual();
                 refreshAllTrainsVisual();
+                refreshAllDepotVisuals();
             });
             setTimeout(() => refreshAllPoisVisual(), 250);
 
@@ -5377,7 +5443,8 @@
                     id: tk.id,
                     coords: tk.coords,
                     elevation: tk.elevation || 0,
-                    distanceKm: tk.distanceKm || 0
+                    distanceKm: tk.distanceKm || 0,
+                    railType: tk.railType || 'KA'
                 })),
                 trainStations: (gameState.trainStations || []).map(st => ({
                     id: st.id,
@@ -5399,7 +5466,10 @@
                     id: td.id,
                     name: td.name,
                     coords: td.coords,
-                    capacity: td.capacity || 24
+                    capacity: td.capacity || 24,
+                    level: td.level || 1,
+                    anchor: td.anchor || null,
+                    bearingDeg: td.bearingDeg || 0
                 })),
                 trainLines: (gameState.trainLines || []).map(tl => ({
                     id: tl.id,
@@ -7057,6 +7127,7 @@
                             <div>${transferPillsHtml}</div>
                             <span style="font-size:10.5px; color:#cbd5e1; font-weight:700; min-width:44px; text-align:right;">${dailyBoardEst.toLocaleString('id-ID')} pnp</span>
                         </div>
+                        ${buildStopInfoChipsHTML(node.coords, route.id, null)}
                     </div>
                 `;
             }).join('');
@@ -10365,6 +10436,7 @@ function computeModalShareBreakdown() {
         }
 
 
+        function initRailTypeUI() { try { setRailBuildType(gameState.railBuildType || 'KA'); } catch (e) {} }
         function toggleRailHudCollapse() {
             const hud = document.getElementById('rail-builder-hud');
             if (!hud) return;
@@ -10403,6 +10475,7 @@ function computeModalShareBreakdown() {
             if (next) {
                 setRailBuilderTool(gameState.railBuilderTool || 'TRACK');
                 setRailSnapMode(gameState.railSnapMode || 'REAL_RAIL');
+                initRailTypeUI();
                 setRailElevation(gameState.railElevation || 0);
                 refreshRealRailwayGuides(false);
                 renderRailBlueprintLayers();
@@ -10881,6 +10954,16 @@ function computeModalShareBreakdown() {
                 }
             }
 
+            // Percabangan otomatis: ujung/titik rel baru menempel ke rel terbangun (tanpa alat wesel)
+            if (mode !== 'PARALLEL_RAIL') {
+                const isTouchJ = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
+                const JOINT_M = (isTouchJ ? 26 : 18) * (40075016 * Math.cos(rawCoords[0] * Math.PI / 180) / (256 * Math.pow(2, map.getZoom())));
+                const jr = findNearestBuiltRailAnchor(rawCoords, JOINT_M);
+                if (jr) {
+                    return { coords: jr.pt, snapped: true, joint: true, bearingDeg: jr.bearing, lineRef: null, segIdx: -1 };
+                }
+            }
+
             if (mode === 'FREEHAND') {
                 return { coords: rawCoords, snapped: false, bearingDeg: 0, lineRef: null, segIdx: -1 };
             }
@@ -10975,10 +11058,11 @@ function computeModalShareBreakdown() {
                 // Menempel ke jalur kereta asli lewat BRouter (profil rail) seperti game referensi
                 const leg = await fetchBRouterRailLeg(startMeta.coords, endMeta.coords);
                 if (leg && leg.length >= 2) {
-                    if (activeRailStrokeCoords.length === 1) activeRailStrokeCoords[0] = [...leg[0]]; // titik awal ikut menempel
+                    if (activeRailStrokeCoords.length === 1 && !startMeta.joint) activeRailStrokeCoords[0] = [...leg[0]]; // titik awal ikut menempel
+                    if (endMeta.joint) return [...(startMeta.joint ? leg : leg.slice(1)), [...endMeta.coords]];
                     endMeta.coords = [...leg[leg.length - 1]];
                     endMeta.snapped = true;
-                    return leg.slice(1);
+                    return startMeta.joint ? leg : leg.slice(1);
                 }
                 showToast('⚠️ Server rel asli tidak merespons, memakai data rel OSM / garis lurus.');
             }
@@ -11119,26 +11203,38 @@ function computeModalShareBreakdown() {
                     showToast(`Terlalu dekat dengan ${tooClose.name}. Beri jarak minimal 150 m antar depo.`);
                     return;
                 }
-                const railPts = [...(gameState.railTracks || []), ...(railBlueprint.segments || [])].flatMap(t => t.coords || [])
-                    .concat((gameState.trainStations || []).map(s => s.coords));
-                const nearRail = railPts.some(p => map.distance(p, rawCoords) <= 500);
-                if (!nearRail) {
-                    showToast('Depo KA harus dibangun di dekat rel atau stasiun (maks. 500 m).');
+                const anchor = findNearestBuiltRailAnchor(rawCoords, 300);
+                if (!anchor) {
+                    showToast('🏭 Depo KA harus tersambung ke jaringan rel: ketuk di dekat rel/stasiun yang sudah terbangun (maks. 300 m).');
                     return;
                 }
-                const cost = getEffectiveTrainDepotCost();
+                // posisi depo: 70 m ke samping rel, sisi yang diketuk; rel penghubung (lead track) dibangun otomatis
+                const mPerLat = 110540, mPerLng = 111320 * Math.cos(anchor.pt[0] * Math.PI / 180);
+                const bRad = anchor.bearing * Math.PI / 180;
+                let px = Math.cos(bRad), py = -Math.sin(bRad);
+                const tx = (rawCoords[1] - anchor.pt[1]) * mPerLng, ty = (rawCoords[0] - anchor.pt[0]) * mPerLat;
+                if (px * tx + py * ty < 0) { px = -px; py = -py; }
+                const depotCoords = [anchor.pt[0] + (py * 70) / mPerLat, anchor.pt[1] + (px * 70) / mPerLng];
+                const leadKm = 0.07;
+                const cost = getEffectiveTrainDepotCost() + Math.round(leadKm * getEffectiveElevBaseCostPerKm(0));
                 if (gameState.money < cost) {
                     showToast(`Kas tidak cukup untuk membangun Depo KA (Butuh ${formatJtOrM(cost)})!`);
                     return;
                 }
                 gameState.money -= cost;
                 gameState.financeToday.infraExpense += cost;
+                const leadTrack = { id: 'trk_lead_' + Date.now() + Math.floor(Math.random() * 999), coords: [[...anchor.pt], [...depotCoords]], elevation: 0, distanceKm: leadKm, railType: anchor.railType || 'KA', layers: [] };
+                drawBuiltRailTrackOnMap(leadTrack);
+                gameState.railTracks.push(leadTrack);
+                weldNewTracksIntoNetwork([leadTrack]);
                 const areaName = getNearestLocalAreaMeta(rawCoords[0], rawCoords[1]);
                 const depCount = (gameState.trainDepots || []).length + 1;
                 const dep = registerTrainDepot({
                     name: `Dipo KA ${areaName} #${depCount}`,
-                    coords: rawCoords,
-                    capacity: 24
+                    coords: depotCoords,
+                    capacity: 24,
+                    anchor: anchor.pt,
+                    bearingDeg: anchor.bearing
                 });
                 updateHUD();
                 renderRailBuilderTabContent();
@@ -11365,12 +11461,14 @@ function computeModalShareBreakdown() {
             const costPerKm = getEffectiveElevBaseCostPerKm(elev);
             const crossings = elev === 0 ? Math.max(0, Math.floor(distKm * 1.6)) : 0;
             const crossingCost = crossings * Math.round(350000 * getRailDifficultyMult());
-            const segCost = Math.round(distKm * costPerKm) + crossingCost;
-            const segMaint = Math.round(distKm * 45000 * meta.maintMult * getModeConfig().opexMult);
+            const rtype = getRailType(gameState.railBuildType || 'KA');
+            const segCost = Math.round((distKm * costPerKm + crossingCost) * rtype.costMult);
+            const segMaint = Math.round(distKm * 45000 * meta.maintMult * rtype.maintMult * getModeConfig().opexMult);
 
             const segObj = {
                 id: 'bp_seg_' + Date.now() + Math.floor(Math.random() * 900),
                 coords: [...activeRailStrokeCoords],
+                railType: gameState.railBuildType || 'KA',
                 elevation: elev,
                 distanceKm: distKm,
                 cost: segCost,
@@ -11448,7 +11546,7 @@ function computeModalShareBreakdown() {
                     dashArray: '8, 6'
                 }).addTo(blueprintRenderLayer);
                 L.polyline(seg.coords, {
-                    color: '#0284c7',
+                    color: getRailType(seg.railType).color,
                     weight: 5,
                     opacity: 0.95,
                     dashArray: '8, 6'
@@ -11530,16 +11628,20 @@ function computeModalShareBreakdown() {
             gameState.financeToday.infraExpense += totalCost;
 
             if (!gameState.railTracks) gameState.railTracks = [];
+            const newBuiltTracks = [];
             railBlueprint.segments.forEach(seg => {
                 const trackObj = {
                     id: 'trk_' + Date.now() + Math.floor(Math.random() * 999),
                     coords: seg.coords,
                     elevation: seg.elevation,
-                    distanceKm: seg.distanceKm
+                    distanceKm: seg.distanceKm,
+                    railType: seg.railType || 'KA'
                 };
                 drawBuiltRailTrackOnMap(trackObj);
                 gameState.railTracks.push(trackObj);
+                newBuiltTracks.push(trackObj);
             });
+            weldNewTracksIntoNetwork(newBuiltTracks);
 
             railBlueprint.stations.forEach(st => {
                 registerOrGetTrainStation({
@@ -11565,6 +11667,7 @@ function computeModalShareBreakdown() {
 
         function drawBuiltRailTrackOnMap(trackObj) {
             if (!map) return;
+            const rt = getRailType(trackObj.railType);
             const style = getRailPolylineStyle('#38bdf8', trackObj.elevation || 0);
             const sleeper = L.polyline(trackObj.coords, {
                 color: '#0f172a',
@@ -11573,10 +11676,10 @@ function computeModalShareBreakdown() {
                 dashArray: style.dashArray
             }).addTo(map);
             const rail = L.polyline(trackObj.coords, {
-                color: '#64748b',
-                weight: style.weight,
+                color: rt.color,
+                weight: trackObj.railType === 'TREM' ? Math.max(3, style.weight - 1.5) : style.weight,
                 opacity: 0.95,
-                dashArray: trackObj.elevation < 0 ? '7, 6' : '4, 4'
+                dashArray: trackObj.elevation < 0 ? '7, 6' : (trackObj.railType === 'HSR' ? null : '4, 4')
             }).addTo(map);
             trackObj.layers = [sleeper, rail];
         }
@@ -11914,6 +12017,15 @@ function computeModalShareBreakdown() {
             } else if (t === 'KA_LOKAL') {
                 if (fareEl) fareEl.value = 12000;
                 if (colEl) colEl.value = '#16a34a';
+            } else if (t === 'HSR') {
+                if (fareEl) fareEl.value = 250000;
+                if (colEl) colEl.value = '#ef4444';
+            } else if (t === 'MRT_LRT') {
+                if (fareEl) fareEl.value = 8000;
+                if (colEl) colEl.value = '#14b8a6';
+            } else if (t === 'TREM') {
+                if (fareEl) fareEl.value = 3000;
+                if (colEl) colEl.value = '#f59e0b';
             } else {
                 if (fareEl) fareEl.value = 145000;
                 if (colEl) colEl.value = '#f59e0b';
@@ -12351,35 +12463,319 @@ function computeModalShareBreakdown() {
             return { color: baseColor, weight: 5.5, opacity: 0.95, dashArray: null };
         }
 
+        // ==========================================
+        // TIPE REL: KA Konvensional, Kereta Cepat, MRT/LRT, Trem
+        // ==========================================
+        const RAIL_TYPES = {
+            KA:   { name: 'Rel KA',        icon: '🚆', color: '#94a3b8', glow: '#e2e8f0', costMult: 1.0,  maintMult: 1.0, elevs: [2, 1, 0, -1, -2], snap: 'REAL_RAIL', hint: 'Rel kereta api konvensional (KRL, KA Lokal, KA Antar Kota).' },
+            HSR:  { name: 'Kereta Cepat',  icon: '🚄', color: '#ef4444', glow: '#fecaca', costMult: 2.6,  maintMult: 1.9, elevs: [2, 1, 0, -1, -2], snap: 'REAL_RAIL', hint: 'Jalur khusus kereta cepat (350 km/j). Mahal, wajib lurus & berkelas.' },
+            MRT:  { name: 'MRT / LRT',     icon: '🚇', color: '#14b8a6', glow: '#99f6e4', costMult: 2.0,  maintMult: 1.5, elevs: [2, 1, -1, -2], snap: 'ROAD_ALIGN', hint: 'Hanya layang (+1/+2) atau bawah tanah (-1/-2). Tidak boleh di permukaan tanah.' },
+            TREM: { name: 'Trem',          icon: '🚋', color: '#f59e0b', glow: '#fde68a', costMult: 0.45, maintMult: 0.6, elevs: [0], snap: 'ROAD_ALIGN', hint: 'Menempel di jalan raya (permukaan tanah). Murah, berbagi jalan dengan lalu lintas.' }
+        };
+
+        function getRailType(id) { return RAIL_TYPES[id] || RAIL_TYPES.KA; }
+
+        function setRailBuildType(typeId) {
+            const t = getRailType(typeId);
+            gameState.railBuildType = RAIL_TYPES[typeId] ? typeId : 'KA';
+            document.querySelectorAll('#rail-type-bar .rail-type-chip').forEach(b => b.classList.toggle('active', b.dataset.rtype === gameState.railBuildType));
+            const cur = gameState.railElevation === undefined ? 0 : gameState.railElevation;
+            if (!t.elevs.includes(cur)) setRailElevation(t.elevs.includes(1) ? 1 : t.elevs[0]);
+            document.querySelectorAll('#rail-hud-elev-bar .rail-elev-chip').forEach(b => {
+                const ok = t.elevs.includes(Number(b.dataset.elev));
+                b.disabled = !ok; b.style.opacity = ok ? '' : '0.28';
+            });
+            if (typeof setRailSnapMode === 'function' && gameState.isRailBuilderActive) setRailSnapMode(t.snap);
+            const hint = document.getElementById('rail-type-hint');
+            if (hint) hint.innerText = `${t.icon} ${t.hint} (×${t.costMult} biaya)`;
+        }
+
+        // Jarak terdekat titik ke jaringan rel TERBANGUN (rel + stasiun) -> untuk depo & sambungan cabang
+        function findNearestBuiltRailAnchor(coords, maxM) {
+            let best = null;
+            const toXY = (p) => [(p[1] - coords[1]) * 111320 * Math.cos(coords[0] * Math.PI / 180), (p[0] - coords[0]) * 110540];
+            (gameState.railTracks || []).forEach(tk => {
+                const c = tk.coords || [];
+                for (let i = 0; i < c.length - 1; i++) {
+                    const a = toXY(c[i]), b = toXY(c[i + 1]);
+                    const dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy;
+                    const t = l2 ? Math.max(0, Math.min(1, (-a[0] * dx - a[1] * dy) / l2)) : 0;
+                    const px = a[0] + t * dx, py = a[1] + t * dy;
+                    const d = Math.hypot(px, py);
+                    if (d <= maxM && (!best || d < best.dist)) {
+                        best = { dist: d, pt: [c[i][0] + (c[i + 1][0] - c[i][0]) * t, c[i][1] + (c[i + 1][1] - c[i][1]) * t], bearing: computeSegmentBearingDeg(c[i], c[i + 1]), railType: tk.railType || 'KA' };
+                    }
+                }
+            });
+            (gameState.trainStations || []).forEach(st => {
+                const d = map.distance(coords, st.coords);
+                if (d <= maxM && (!best || d < best.dist)) best = { dist: d, pt: [...st.coords], bearing: st.bearingDeg || 0, railType: 'KA' };
+            });
+            return best;
+        }
+
+        // Sambungkan ujung rel baru ke rel lama (cabang otomatis): sisipkan simpul identik agar graf rel menyatu
+        function weldNewTracksIntoNetwork(newTracks) {
+            const all = gameState.railTracks || [];
+            const changed = new Set();
+            const toXY = (o, p) => [(p[1] - o[1]) * 111320 * Math.cos(o[0] * Math.PI / 180), (p[0] - o[0]) * 110540];
+            newTracks.forEach(nt => {
+                [0, nt.coords.length - 1].forEach(ei => {
+                    const ep = nt.coords[ei];
+                    let best = null;
+                    all.forEach(ot => {
+                        if (ot === nt) return;
+                        const c = ot.coords;
+                        for (let i = 0; i < c.length - 1; i++) {
+                            const a = toXY(ep, c[i]), b = toXY(ep, c[i + 1]);
+                            const dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy;
+                            const t = l2 ? Math.max(0, Math.min(1, (-a[0] * dx - a[1] * dy) / l2)) : 0;
+                            const d = Math.hypot(a[0] + t * dx, a[1] + t * dy);
+                            if (d <= 10 && (!best || d < best.d)) best = { d, ot, i, t };
+                        }
+                    });
+                    if (!best) return;
+                    const c = best.ot.coords, i = best.i;
+                    const dA = map.distance(ep, c[i]), dB = map.distance(ep, c[i + 1]);
+                    if (dA <= 3) { nt.coords[ei] = [...c[i]]; }
+                    else if (dB <= 3) { nt.coords[ei] = [...c[i + 1]]; }
+                    else {
+                        const jp = [c[i][0] + (c[i + 1][0] - c[i][0]) * best.t, c[i][1] + (c[i + 1][1] - c[i][1]) * best.t];
+                        c.splice(i + 1, 0, jp);
+                        nt.coords[ei] = [...jp];
+                        changed.add(best.ot);
+                    }
+                    changed.add(nt);
+                });
+            });
+            changed.forEach(tk => {
+                if (tk.layers) tk.layers.forEach(l => { try { if (map.hasLayer(l)) map.removeLayer(l); } catch (e) {} });
+                drawBuiltRailTrackOnMap(tk);
+            });
+        }
+
+        // ==========================================
+        // BANGUNAN DEPO REALISTIK (SVG) + INTERAKTIF
+        // ==========================================
+        const BUS_DEPOT_LOOK = {
+            GARASI_KECIL:  { bays: 2, floors: 0, wall: '#cbd5e1', roof: '#475569', accent: '#0ea5e9' },
+            GARASI_BESAR:  { bays: 3, floors: 0, wall: '#e2e8f0', roof: '#334155', accent: '#0284c7' },
+            POOL_KECIL:    { bays: 3, floors: 1, wall: '#fde68a', roof: '#b45309', accent: '#f59e0b' },
+            POOL_BESAR:    { bays: 4, floors: 1, wall: '#fed7aa', roof: '#9a3412', accent: '#ea580c' },
+            KANTOR_CABANG: { bays: 3, floors: 3, wall: '#bfdbfe', roof: '#1e3a8a', accent: '#3b82f6' },
+            KANTOR_PUSAT:  { bays: 4, floors: 5, wall: '#c7d2fe', roof: '#312e81', accent: '#6366f1' }
+        };
+        function buildBusDepotSVG(typeId, parked, cap, large) {
+            const L0 = BUS_DEPOT_LOOK[typeId] || BUS_DEPOT_LOOK.GARASI_KECIL;
+            const W = 150, H = 110;
+            const bayW = 20, bx = 12, by = 54, bh = 30;
+            const bw = L0.bays * (bayW + 4) + 4;
+            let s = `<svg viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg" class="depot-svg">
+              <defs><linearGradient id="gw${typeId}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${L0.wall}"/><stop offset="1" stop-color="#94a3b8"/></linearGradient>
+              <linearGradient id="gr${typeId}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${L0.roof}"/><stop offset="1" stop-color="#0f172a"/></linearGradient></defs>
+              <ellipse cx="75" cy="102" rx="68" ry="7" fill="rgba(0,0,0,.35)"/>
+              <rect x="2" y="88" width="146" height="18" rx="4" fill="#334155"/>
+              <g stroke="#fde047" stroke-width="1" stroke-dasharray="5 4" opacity=".75"><line x1="8" y1="97" x2="142" y2="97"/></g>`;
+            // kantor bertingkat
+            if (L0.floors > 0) {
+                const fh = 9, ow = 34, ox = bx + bw + 3, oy = by + bh - L0.floors * fh;
+                s += `<rect x="${ox}" y="${oy}" width="${ow}" height="${L0.floors * fh}" fill="url(#gw${typeId})" stroke="#475569" stroke-width="1"/>`;
+                for (let f = 0; f < L0.floors; f++) for (let k = 0; k < 3; k++)
+                    s += `<rect x="${ox + 4 + k * 10}" y="${oy + 2 + f * fh}" width="6" height="5" fill="${(f + k) % 3 === 0 ? '#fde047' : '#38bdf8'}" opacity=".9"/>`;
+                s += `<rect x="${ox - 2}" y="${oy - 4}" width="${ow + 4}" height="5" fill="url(#gr${typeId})"/>`;
+            }
+            // hanggar
+            s += `<rect x="${bx}" y="${by - 8}" width="${bw}" height="8" fill="url(#gr${typeId})"/>
+              <polygon points="${bx - 3},${by - 8} ${bx + bw / 2},${by - 20} ${bx + bw + 3},${by - 8}" fill="${L0.roof}" opacity=".95"/>
+              <rect x="${bx}" y="${by}" width="${bw}" height="${bh}" fill="url(#gw${typeId})" stroke="#475569" stroke-width="1"/>
+              <rect x="${bx + 4}" y="${by - 6}" width="${bw - 8}" height="6" rx="2" fill="${L0.accent}"/>`;
+            for (let k = 0; k < L0.bays; k++) {
+                const dx = bx + 4 + k * (bayW + 4);
+                const busy = k < parked;
+                s += `<rect x="${dx}" y="${by + 6}" width="${bayW}" height="${bh - 6}" fill="#1e293b" stroke="#0f172a"/>`;
+                for (let r = 0; r < 4; r++) s += `<line x1="${dx}" y1="${by + 9 + r * 5}" x2="${dx + bayW}" y2="${by + 9 + r * 5}" stroke="#475569" stroke-width=".8"/>`;
+                if (busy) s += `<rect x="${dx + 2}" y="${by + 16}" width="${bayW - 4}" height="9" rx="2" fill="${L0.accent}"/><rect x="${dx + 4}" y="${by + 18}" width="${bayW - 8}" height="3" fill="#e0f2fe"/>`;
+            }
+            // bus di halaman
+            const yard = Math.min(4, Math.max(0, parked - L0.bays));
+            for (let k = 0; k < yard; k++) {
+                s += `<g transform="translate(${96 + (k % 2) * 26},${66 + Math.floor(k / 2) * 11})"><rect width="22" height="8" rx="2" fill="#f8fafc" stroke="#64748b" stroke-width=".6"/><rect x="2" y="1.5" width="18" height="3" fill="#7dd3fc"/><rect x="0" y="5" width="22" height="2" fill="${L0.accent}"/></g>`;
+            }
+            // papan nama
+            s += `<rect x="${bx + bw / 2 - 16}" y="${by - 30}" width="32" height="9" rx="2" fill="#0f172a" stroke="${L0.accent}"/><text x="${bx + bw / 2}" y="${by - 23}" text-anchor="middle" font-size="6.5" font-weight="800" fill="#f8fafc" font-family="sans-serif">POOL BUS</text>`;
+            // pagar & lampu status
+            s += `<g stroke="#64748b" stroke-width=".8"><line x1="4" y1="86" x2="146" y2="86"/></g>
+              <circle cx="${W - 10}" cy="10" r="4" fill="${parked > 0 ? '#22c55e' : '#f59e0b'}" class="depot-led"/>`;
+            s += `</svg>`;
+            return s;
+        }
+        function buildTrainDepotSVG(parked, cap, level) {
+            const W = 160, H = 100;
+            let s = `<svg viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg" class="depot-svg">
+              <defs><linearGradient id="tdRoof" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#64748b"/><stop offset="1" stop-color="#1e293b"/></linearGradient>
+              <linearGradient id="tdWall" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#cbd5e1"/><stop offset="1" stop-color="#64748b"/></linearGradient></defs>
+              <ellipse cx="80" cy="92" rx="74" ry="6" fill="rgba(0,0,0,.35)"/>
+              <rect x="2" y="30" width="156" height="58" rx="5" fill="#57534e" opacity=".55"/>
+              <g stroke="#a8a29e" stroke-width="1.2">`;
+            for (let k = 0; k < 3; k++) {
+                const y = 44 + k * 14;
+                s += `<line x1="2" y1="${y}" x2="158" y2="${y}"/><line x1="2" y1="${y + 3}" x2="158" y2="${y + 3}"/>`;
+            }
+            s += `</g><g stroke="#292524" stroke-width="1" opacity=".6">`;
+            for (let x = 6; x < 156; x += 7) s += `<line x1="${x}" y1="42" x2="${x}" y2="${86}"/>`;
+            s += `</g>
+              <path d="M48 76 L48 40 Q48 24 66 24 L122 24 Q140 24 140 40 L140 76 Z" fill="url(#tdWall)" stroke="#334155" stroke-width="1.2"/>
+              <path d="M44 40 Q44 17 66 17 L122 17 Q144 17 144 40 L144 44 L44 44 Z" fill="url(#tdRoof)" stroke="#0f172a"/>`;
+            for (let x = 56; x < 140; x += 14) s += `<line x1="${x}" y1="19" x2="${x}" y2="44" stroke="#94a3b8" stroke-width=".8" opacity=".6"/>`;
+            for (let k = 0; k < 3; k++) {
+                const y = 47 + k * 14;
+                s += `<rect x="72" y="${y - 8}" width="40" height="13" rx="2" fill="#0f172a" stroke="#334155"/>`;
+                if (k < parked) s += `<rect x="66" y="${y - 6}" width="52" height="9" rx="2" fill="#f8fafc" stroke="#475569" stroke-width=".7"/><rect x="66" y="${y - 3}" width="52" height="3" fill="#ef4444"/><rect x="108" y="${y - 5}" width="8" height="4" fill="#7dd3fc"/>`;
+            }
+            s += `<rect x="52" y="8" width="52" height="11" rx="2" fill="#0f172a" stroke="#38bdf8"/><text x="78" y="16.5" text-anchor="middle" font-size="7.5" font-weight="800" fill="#e0f2fe" font-family="sans-serif">DIPO KA</text>
+              <rect x="10" y="22" width="14" height="30" fill="#94a3b8" stroke="#334155"/><rect x="8" y="19" width="18" height="4" fill="#475569"/>
+              <circle cx="150" cy="10" r="4" fill="${parked > 0 ? '#22c55e' : '#f59e0b'}" class="depot-led"/>
+              <text x="150" y="96" text-anchor="end" font-size="6" fill="#e2e8f0" font-family="sans-serif">Lv.${level || 1}</text>`;
+            s += `</svg>`;
+            return s;
+        }
+        function getBusDepotIcon(dep, zoom) {
+            const meta = getDepotTypeMeta(dep.typeId);
+            if (zoom < 12.5) return L.divIcon({ className: 'depot-map-marker', html: `<div class="depot-badge-pin" style="border-color:${meta.color};">${meta.icon}</div>`, iconSize: [28, 28], iconAnchor: [14, 14] });
+            const parked = (gameState.buses || []).filter(b => b.homeDepotId === dep.id && b.opState === 'AT_DEPOT').length;
+            const w = zoom >= 15 ? 108 : 70, h = Math.round(w * 110 / 150);
+            return L.divIcon({
+                className: 'depot-map-marker',
+                html: `<div class="depot-building" style="width:${w}px; height:${h}px; --dc:${meta.color};">${buildBusDepotSVG(dep.typeId, parked, meta.capacity)}<span class="depot-count">${parked}/${meta.capacity}</span></div>`,
+                iconSize: [w, h], iconAnchor: [w / 2, h * 0.8]
+            });
+        }
+        function getTrainDepotIcon(dep, zoom) {
+            if (zoom < 12.5) return L.divIcon({ className: '', html: `<div class="train-depot-pin">🏭 Dipo KA</div>`, iconSize: [58, 22], iconAnchor: [29, 11] });
+            const parked = (gameState.trains || []).filter(t => (t.homeDepotId === dep.id || (!t.homeDepotId && gameState.trainDepots[0] === dep)) && t.opState === 'AT_DEPOT').length;
+            const w = zoom >= 15 ? 124 : 80, h = Math.round(w * 100 / 160);
+            return L.divIcon({
+                className: '',
+                html: `<div class="depot-building train" style="width:${w}px; height:${h}px; --dc:#38bdf8;">${buildTrainDepotSVG(parked, dep.capacity, dep.level)}<span class="depot-count">${parked}/${dep.capacity}</span></div>`,
+                iconSize: [w, h], iconAnchor: [w / 2, h * 0.7]
+            });
+        }
+        function refreshAllDepotVisuals() {
+            if (!map) return;
+            const z = map.getZoom();
+            (gameState.depots || []).forEach(d => { if (d.marker) d.marker.setIcon(getBusDepotIcon(d, z)); });
+            (gameState.trainDepots || []).forEach(d => { if (d.marker) d.marker.setIcon(getTrainDepotIcon(d, z)); });
+        }
+
+        function ensureTrainDepotModal() {
+            if (document.getElementById('train-depot-modal')) return;
+            const d = document.createElement('div');
+            d.id = 'train-depot-modal'; d.className = 'modal-overlay';
+            d.innerHTML = `<div class="modal-box"><div class="modal-header"><strong style="font-size:14px; color:#38bdf8;" id="tdepot-title">🏭 Dipo KA</strong>
+                <button class="secondary" style="padding:3px 8px;" onclick="closeModal('train-depot-modal')">✕</button></div>
+                <div id="tdepot-body"></div></div>`;
+            document.body.appendChild(d);
+        }
+        function openTrainDepotInspector(depId) {
+            const dep = (gameState.trainDepots || []).find(d => d.id === depId);
+            if (!dep) return;
+            ensureTrainDepotModal();
+            gameState.inspectingTrainDepotId = depId;
+            document.getElementById('train-depot-modal').style.display = 'flex';
+            refreshTrainDepotInspector();
+        }
+        function trainDepotUpgradeCost(dep) { return Math.round(getEffectiveTrainDepotCost() * 0.6 * (dep.level || 1)); }
+        function refreshTrainDepotInspector() {
+            const dep = (gameState.trainDepots || []).find(d => d.id === gameState.inspectingTrainDepotId);
+            const modal = document.getElementById('train-depot-modal');
+            if (!dep || !modal || modal.style.display !== 'flex') return;
+            const trains = (gameState.trains || []).filter(t => t.homeDepotId === dep.id || (!t.homeDepotId && gameState.trainDepots[0] === dep));
+            const parked = trains.filter(t => t.opState === 'AT_DEPOT');
+            const lvl = dep.level || 1;
+            const up = trainDepotUpgradeCost(dep);
+            document.getElementById('tdepot-title').innerText = `🏭 ${dep.name}`;
+            document.getElementById('tdepot-body').innerHTML = `
+                <div class="depot-showroom">${buildTrainDepotSVG(parked.length, dep.capacity, lvl)}</div>
+                <div class="lini-stat-row"><span>Kapasitas</span><strong>${trains.length} / ${dep.capacity} rangkaian</strong></div>
+                <div class="lini-stat-row"><span>Sedang parkir / perawatan</span><strong>${parked.length}</strong></div>
+                <div class="lini-stat-row"><span>Sedang beroperasi</span><strong>${trains.length - parked.length}</strong></div>
+                <div class="lini-stat-row"><span>Sambungan rel</span><strong style="color:${dep.anchor ? '#4ade80' : '#f87171'};">${dep.anchor ? '✅ Tersambung ke jaringan rel' : '⚠️ Belum tersambung'}</strong></div>
+                <div class="lini-stat-row"><span>Level bangunan</span><strong>Lv.${lvl} / 5</strong></div>
+                <div style="margin:8px 0;">${trains.length ? trains.map(t => `<span class="active-fleet-chip" style="cursor:pointer;" onclick="closeModal('train-depot-modal'); openTrainInspector('${t.id}')">🚆 <b>${t.code}</b> • ${t.opState === 'AT_DEPOT' ? '🅿️' : '🟢'}</span>`).join(' ') : '<span style="font-size:10px; color:#94a3b8;">Belum ada kereta berbasis di depo ini.</span>'}</div>
+                <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                    <button class="success" style="flex:1;" ${lvl >= 5 ? 'disabled' : ''} onclick="upgradeTrainDepot('${dep.id}')">⬆️ Perluas +12 unit (${formatJtOrM(up)})</button>
+                    <button class="secondary" onclick="closeModal('train-depot-modal'); map.setView(gameState.trainDepots.find(d=>d.id==='${dep.id}').coords, Math.max(map.getZoom(), 16)); if (window.innerWidth <= 768) toggleSidebar(false);">🎯 Peta</button>
+                    <button class="danger" onclick="closeModal('train-depot-modal'); bulldozeTrainDepotById('${dep.id}')">🚜 Bongkar</button>
+                </div>`;
+        }
+        function upgradeTrainDepot(depId) {
+            const dep = (gameState.trainDepots || []).find(d => d.id === depId);
+            if (!dep || (dep.level || 1) >= 5) return;
+            const cost = trainDepotUpgradeCost(dep);
+            if (gameState.money < cost) { showToast(`Kas tidak cukup (butuh ${formatJtOrM(cost)})!`); return; }
+            gameState.money -= cost; gameState.financeToday.infraExpense += cost;
+            dep.level = (dep.level || 1) + 1; dep.capacity += 12;
+            if (dep.marker) dep.marker.setIcon(getTrainDepotIcon(dep, map.getZoom()));
+            updateHUD(); refreshTrainDepotInspector(); saveGameToLocalStorage(false);
+            showToast(`⬆️ ${dep.name} diperluas (kapasitas ${dep.capacity}).`);
+        }
+
+        // ==========================================
+        // DIAGRAM RUTE: transit & POI per perhentian
+        // ==========================================
+        function buildStopInfoChipsHTML(coords, excludeRouteId, excludeLineId) {
+            if (!map || !coords) return '';
+            const chips = [];
+            (gameState.routes || []).forEach(r => {
+                if (r.id === excludeRouteId) return;
+                const near = (r.nodes || []).some(n => n.type === 'STOP' && n.coords && map.distance(n.coords, coords) <= 250);
+                if (near) chips.push(`<span class="info-chip transit" style="--c:${r.signageColor || '#6366f1'};" onclick="event.stopPropagation(); closeModal('lini-detail-modal'); openLiniDetailModal('${r.id}')">🚌 ${r.signageText || r.name}</span>`);
+            });
+            (gameState.trainLines || []).forEach(l => {
+                if (l.id === excludeLineId) return;
+                const near = (l.nodes || []).some(n => n.type === 'STATION' && n.coords && map.distance(n.coords, coords) <= 350);
+                if (near) chips.push(`<span class="info-chip transit" style="--c:${l.signageColor || '#0ea5e9'};" onclick="event.stopPropagation(); closeModal('lini-detail-modal'); openTrainLineDetailModal('${l.id}')">🚆 ${l.signageText}</span>`);
+            });
+            const pois = getCombinedPoisAndPlayerStations()
+                .filter(p => !p.isPlayerStation && p.coords)
+                .map(p => ({ p, d: Math.round(map.distance(coords, p.coords)) }))
+                .filter(x => x.d <= WALKING_RADIUS_METERS)
+                .sort((a, b) => a.d - b.d).slice(0, 3);
+            pois.forEach(x => {
+                const cat = POI_CATEGORIES[x.p.cat] || {};
+                chips.push(`<span class="info-chip poi" title="${x.p.name} (${x.d} m)">${cat.icon || '📍'} ${x.p.name} <i>${x.d}m</i></span>`);
+            });
+            if (!chips.length) return '';
+            return `<div class="lini-stop-extra">${chips.join('')}</div>`;
+        }
+
         function registerTrainDepot(data) {
             if (!gameState.trainDepots) gameState.trainDepots = [];
             const existing = gameState.trainDepots.find(d => d.id === data.id);
             if (existing) return existing;
 
             const depId = data.id || ('tdepot_' + Date.now() + Math.floor(Math.random() * 900));
-            const marker = L.marker(data.coords, {
-                zIndexOffset: 330,
-                icon: L.divIcon({
-                    className: '',
-                    html: `<div class="train-depot-pin">🏭 Dipo KA</div>`,
-                    iconSize: [58, 22],
-                    iconAnchor: [29, 11]
-                })
-            }).addTo(map);
-            marker.bindTooltip(`<b>🏭 ${data.name}</b><br>Depo Perawatan & Parkir Rangkaian Kereta Api`);
-            marker.on('click', (e) => {
-                L.DomEvent.stopPropagation(e);
-                if (gameState.isBulldozeMode) {
-                    bulldozeTrainDepotById(depId);
-                }
-            });
             const depObj = {
                 id: depId,
                 name: data.name,
                 coords: [...data.coords],
                 capacity: data.capacity || 24,
-                marker
+                level: data.level || 1,
+                anchor: data.anchor ? [...data.anchor] : null,
+                bearingDeg: data.bearingDeg || 0,
+                marker: null
             };
+            const marker = L.marker(data.coords, { zIndexOffset: 330, icon: getTrainDepotIcon(depObj, map ? map.getZoom() : 14) }).addTo(map);
+            marker.bindTooltip(`<b>🏭 ${data.name}</b><br>Depo Perawatan & Parkir KA • Ketuk untuk kelola`);
+            marker.on('click', (e) => {
+                L.DomEvent.stopPropagation(e);
+                if (gameState.isBulldozeMode || (gameState.isRailBuilderActive && gameState.railBuilderTool === 'BULLDOZE')) {
+                    bulldozeTrainDepotById(depId);
+                } else {
+                    openTrainDepotInspector(depId);
+                }
+            });
+            depObj.marker = marker;
             gameState.trainDepots.push(depObj);
             return depObj;
         }
@@ -12418,6 +12814,7 @@ function computeModalShareBreakdown() {
                     opacity: 0.92
                 }).addTo(map);
                 line.on('click', (e) => {
+                    if (gameState.isRailBuilderActive || gameState.isBuildingRail || gameState.isBulldozeMode) return; // mode bangun: klik diteruskan ke peta
                     L.DomEvent.stopPropagation(e);
                     openTrainLineDetailModal(trainLine.id);
                 });
@@ -12441,6 +12838,13 @@ function computeModalShareBreakdown() {
             const brokenSegs = countBrokenDraftSegments();
             if (brokenSegs > 0) {
                 showToast(`⚠️ ${brokenSegs} ruas lini belum tersambung rel (garis merah putus-putus). Bangun rel penghubungnya dulu.`);
+                return;
+            }
+
+            const svcType = document.getElementById('train-line-type')?.value || 'KRL';
+            const needType = { HSR: 'HSR', MRT_LRT: 'MRT', TREM: 'TREM' }[svcType];
+            if (needType && !(gameState.railTracks || []).some(t => t.railType === needType)) {
+                showToast(`⚠️ Lini ${getRailType(needType).name} butuh jalur rel bertipe ${getRailType(needType).icon} ${getRailType(needType).name}. Bangun dulu lewat Bangun Rel → pilih tipe rel tersebut.`);
                 return;
             }
 
@@ -13339,6 +13743,7 @@ function computeModalShareBreakdown() {
                             ${transferPills}
                             ${coachBadge}
                         </div>
+                        ${buildStopInfoChipsHTML(node.coords, null, line.id)}
                     </div>
                 `;
             }).join('');
