@@ -1,0 +1,6 @@
+{
+  "appId": "com.nusantara.busmanager",
+  "appName": "Nusantara Bus Manager",
+  "webDir": "www",
+  "android": { "allowMixedContent": true }
+}
