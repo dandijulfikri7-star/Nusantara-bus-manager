@@ -1514,7 +1514,44 @@
         .lini-stop-node:hover { background: linear-gradient(90deg, rgba(56,189,248,.12), transparent); }
         .lini-stop-ring { box-shadow: 0 0 8px currentColor; }
         .badge { box-shadow: 0 1px 6px rgba(0,0,0,.4); }
-</style>
+
+        /* ===== HUD ATAS RINGKAS + BISA DITUTUP ===== */
+        #top-bar.hud2 { display:block; padding:0; min-height:0; }
+        .hud2 .hud-main { display:flex; align-items:center; gap:8px; padding:6px 8px 2px; }
+        .hud2 .hud-kv { display:flex; flex-direction:column; line-height:1.18; min-width:0; cursor:pointer; flex:1 1 auto; }
+        .hud2 .hud-kv .stat-val { font-size:12.5px; white-space:nowrap; }
+        .hud2 .hud-kv .stat-label { white-space:nowrap; }
+        .hud2 .speed-control-wrap { flex:0 0 auto; }
+        .hud2 #btn-speed { padding:6px 8px; }
+        .hud2 .hud-chev { flex:0 0 auto; width:32px; padding:6px 0; font-size:14px; line-height:1; }
+        .hud2 #speed-popover { left:auto; right:-40px; }
+        .hud2 .hud-detail { display:grid; grid-template-rows:0fr; transition:grid-template-rows .22s ease; }
+        .hud2.hud-open .hud-detail { grid-template-rows:1fr; }
+        .hud2 .hud-detail-inner { overflow:hidden; min-height:0; }
+        .hud2 .hud-detail-pad { display:flex; flex-wrap:wrap; gap:6px 8px; padding:6px 8px 4px; }
+        .hud2 .hud-detail-pad > .top-header-row { flex:1 1 100%; }
+        .hud2 .hud-detail-pad > .stats { flex:1 1 100%; }
+        .hud2 .hud-detail-pad > .controls { flex:1 1 100%; }
+        .hud2 .hud-handle { height:13px; display:flex; align-items:center; justify-content:center; cursor:pointer; touch-action:manipulation; }
+        .hud2 .hud-handle i { width:36px; height:4px; border-radius:3px; background:rgba(148,163,184,.55); }
+        .hud2 .hud-handle:hover i { background:#38bdf8; }
+        #hud-peek { display:none; position:fixed; top:0; left:50%; transform:translateX(-50%); z-index:1001;
+            align-items:center; gap:6px; padding:3px 12px 4px; border-radius:0 0 12px 12px;
+            background:rgba(15,23,42,.92); color:#4ade80; font-size:11px; font-weight:800; cursor:pointer;
+            border:1px solid #334155; border-top:none; box-shadow:0 3px 10px rgba(0,0,0,.5); backdrop-filter:blur(4px); }
+        #hud-peek .hud-peek-chev { color:#94a3b8; font-size:12px; }
+        body.hud-hidden #top-bar { display:none; }
+        body.hud-hidden #hud-peek { display:flex; }
+
+        /* ===== VISUAL 3D HALTE & ARMADA ===== */
+        .stop3d-marker { cursor:pointer; filter:drop-shadow(0 2px 3px rgba(15,23,42,.45)); }
+        .stop3d-wrap { position:relative; }
+        .stop3d-label { position:absolute; left:50%; top:94%; transform:translateX(-50%); white-space:nowrap; max-width:220px; overflow:hidden; text-overflow:ellipsis;
+            background:rgba(255,255,255,.93); color:#334155; padding:1px 6px; border-radius:3px; font-weight:700; pointer-events:none; box-shadow:0 1px 3px rgba(0,0,0,.25); }
+        .bus-top-wrap { position:relative; }
+        .bus-top-rot { position:absolute; left:50%; top:50%; transition:transform .12s linear; }
+        .bus-top-badge { position:absolute; left:50%; transform:translateX(-50%); margin-top:0 !important; pointer-events:none; }
+    </style>
 </head>
 <body>
 
@@ -1571,54 +1608,23 @@
         </div>
     </div>
 
-    <!-- Top Navigation HUD -->
-    <div id="top-bar">
-        <div class="top-header-row">
-            <div class="brand" onclick="openCompanyProfileModal()" title="Klik untuk edit Nama PO, Nama Pimpinan & Foto Profil">
-                <span id="hud-ceo-avatar" class="ceo-avatar-mini">👔</span>
-                <div style="display:flex; flex-direction:column; line-height:1.15;">
-                    <span id="hud-company-name" style="font-size:12px; color:#38bdf8;">PO Nusantara Trans</span>
-                    <span id="hud-ceo-name" style="font-size:9px; color:#cbd5e1; font-weight:500;">Dirut: Pimpinan PO • <b id="active-region-badge" style="color:#facc15;">Jawa Barat</b></span>
-                </div>
-            </div>
-            <!-- Pill Kalender Hari Besar & Pengali Demand (Dipindahkan ke sebelah kanan Nama PO) -->
-            <div id="holiday-hud-pill" onclick="openCalendarModal()" title="Klik untuk melihat Kalender Hari Besar & Dinamika Demand Jam Sibuk">
-                <span id="holiday-hud-icon">📅</span>
-                <div id="holiday-hud-text">
-                    <span class="demand-pill-main">Total Demand 1.00x</span>
-                    <span class="demand-pill-sub">Hari Kerja Biasa</span>
-                </div>
-            </div>
-        </div>
-        <div class="stats">
-            <div class="stat-item" onclick="switchTab('finance')" style="cursor:pointer;" title="Klik untuk buka Laporan Keuangan PO">
-                <span class="stat-label">Kas PO <b id="hud-mode-tag" style="color:#38bdf8;">[MUDAH]</b></span>
+    <!-- Top Navigation HUD (ringkas + bisa ditutup) -->
+    <div id="top-bar" class="hud2">
+        <div class="hud-main">
+            <div class="hud-kv" onclick="switchTab('finance')" title="Kas PO — klik untuk Laporan Keuangan">
+                <span class="stat-label">Kas PO</span>
                 <span class="stat-val money" id="hud-money">Rp 800 Jt</span>
             </div>
-            <div class="stat-item" onclick="switchTab('finance')" style="cursor:pointer;" title="Laba/Rugi Bersih Hari Ini">
+            <div class="hud-kv" onclick="switchTab('finance')" title="Laba/Rugi Bersih Hari Ini">
                 <span class="stat-label">Laba Hari Ini</span>
                 <span class="stat-val" id="hud-net-today" style="color:#4ade80;">+Rp 0</span>
             </div>
-            <div class="stat-item">
-                <span class="stat-label">Penumpang</span>
-                <span class="stat-val" id="hud-pax">0</span>
+            <div class="hud-kv" onclick="openCalendarModal()" title="Kalender Hari Besar & Demand">
+                <span class="stat-label" id="hud-date-short">Rab, 2 Des</span>
+                <span class="stat-val" id="hud-clock" style="color:#38bdf8;">06:00</span>
             </div>
-            <div class="stat-item">
-                <span class="stat-label">Subsidi Kota</span>
-                <span class="stat-val" id="hud-subsidy" style="color:#facc15;">0%</span>
-            </div>
-            <div class="stat-item">
-                <span class="stat-label">Armada</span>
-                <span class="stat-val" id="hud-fleet">0 Unit</span>
-            </div>
-            <div class="stat-item" style="cursor:pointer;" onclick="openCalendarModal()" title="Klik untuk lihat Kalender Hari Besar & Demand">
-                <span class="stat-label">Tanggal & Jam 📅</span>
-                <span class="stat-val" id="hud-time" style="color:#38bdf8;">Rab, 2 Des 2026 • 06:00</span>
-            </div>
-        </div>
-        <div class="controls">
             <div class="speed-control-wrap" id="speed-control-wrap">
-                <button class="secondary" onclick="toggleSpeedPopover(event)" id="btn-speed" title="Klik untuk mengatur kecepatan simulasi (+ / -)">▶️ 1x ▾</button>
+                <button class="secondary" onclick="toggleSpeedPopover(event)" id="btn-speed" title="Kecepatan simulasi">▶️ 1x ▾</button>
                 <div id="speed-popover" onclick="event.stopPropagation()">
                     <div class="speed-pop-header">
                         <span>⚡ Kecepatan Waktu</span>
@@ -1639,15 +1645,45 @@
                     </div>
                 </div>
             </div>
-            <button class="success" onclick="saveGameToLocalStorage(true)" title="Simpan progres permainan">💾 Save</button>
-            <button class="secondary" onclick="openSaveLoadModal()" title="Kelola Save Slot & Ekspor/Impor">📂</button>
-            <button onclick="resetCamera()">🎯</button>
-            <button class="secondary" onclick="toggleBulldozeMode()" id="btn-bulldoze" title="Mode Bulldoze: Klik halte, stasiun, rel, pool bus, atau depo KA di peta untuk menghapus">🚜 Hapus</button>
-            <button style="background:#0284c7;" onclick="openTutorialModal()" id="btn-tutorial" title="Panduan Gameplay & Cara Menggunakan Tools">📖 Tutorial</button>
-            <button class="secondary" onclick="togglePotentialHeat()" id="btn-potensi" title="Peta potensi penumpang berdasarkan jumlah penduduk tiap wilayah">🔥 Potensi</button>
-            <button class="secondary" onclick="toggleMapTheme()" id="btn-theme">🌗</button>
+            <button class="secondary hud-chev" id="hud-toggle-detail" onclick="toggleHudDetail()" title="Tampilkan / sembunyikan menu lengkap">⌄</button>
         </div>
+        <div class="hud-detail" id="hud-detail"><div class="hud-detail-inner"><div class="hud-detail-pad">
+            <div class="top-header-row">
+                <div class="brand" onclick="openCompanyProfileModal()" title="Klik untuk edit Nama PO, Nama Pimpinan & Foto Profil">
+                    <span id="hud-ceo-avatar" class="ceo-avatar-mini">👔</span>
+                    <div style="display:flex; flex-direction:column; line-height:1.15;">
+                        <span id="hud-company-name" style="font-size:12px; color:#38bdf8;">PO Nusantara Trans</span>
+                        <span id="hud-ceo-name" style="font-size:9px; color:#cbd5e1; font-weight:500;">Dirut: Pimpinan PO • <b id="active-region-badge" style="color:#facc15;">Jawa Barat</b></span>
+                    </div>
+                </div>
+                <div id="holiday-hud-pill" onclick="openCalendarModal()" title="Klik untuk melihat Kalender Hari Besar & Dinamika Demand Jam Sibuk">
+                    <span id="holiday-hud-icon">📅</span>
+                    <div id="holiday-hud-text">
+                        <span class="demand-pill-main">Total Demand 1.00x</span>
+                        <span class="demand-pill-sub">Hari Kerja Biasa</span>
+                    </div>
+                </div>
+            </div>
+            <div class="stats">
+                <div class="stat-item"><span class="stat-label">Penumpang</span><span class="stat-val" id="hud-pax">0</span></div>
+                <div class="stat-item"><span class="stat-label">Armada</span><span class="stat-val" id="hud-fleet">0 Unit</span></div>
+                <div class="stat-item"><span class="stat-label">Subsidi Kota</span><span class="stat-val" id="hud-subsidy" style="color:#facc15;">0%</span></div>
+                <div class="stat-item"><span class="stat-label">Mode</span><b id="hud-mode-tag" style="color:#38bdf8; font-size:11px;">[MUDAH]</b></div>
+                <div class="stat-item" style="cursor:pointer;" onclick="openCalendarModal()"><span class="stat-label">Tanggal & Jam 📅</span><span class="stat-val" id="hud-time" style="color:#38bdf8;">Rab, 2 Des 2026 • 06:00</span></div>
+            </div>
+            <div class="controls">
+                <button class="success" onclick="saveGameToLocalStorage(true)" title="Simpan progres permainan">💾 Save</button>
+                <button class="secondary" onclick="openSaveLoadModal()" title="Kelola Save Slot & Ekspor/Impor">📂</button>
+                <button onclick="resetCamera()">🎯</button>
+                <button class="secondary" onclick="toggleBulldozeMode()" id="btn-bulldoze" title="Mode Bulldoze: Klik halte, stasiun, rel, pool bus, atau depo KA di peta untuk menghapus">🚜 Hapus</button>
+                <button style="background:#0284c7;" onclick="openTutorialModal()" id="btn-tutorial" title="Panduan Gameplay & Cara Menggunakan Tools">📖 Tutorial</button>
+                <button class="secondary" onclick="togglePotentialHeat()" id="btn-potensi" title="Peta potensi penumpang berdasarkan jumlah penduduk tiap wilayah">🔥 Potensi</button>
+                <button class="secondary" onclick="toggleMapTheme()" id="btn-theme">🌗</button>
+            </div>
+        </div></div></div>
+        <div class="hud-handle" id="hud-handle" onclick="setHudState('hidden')" title="Tutup bar atas"><i></i></div>
     </div>
+    <div id="hud-peek" onclick="setHudState('compact')" title="Buka bar atas"><span id="hud-peek-text">Rp 0</span><span class="hud-peek-chev">⌄</span></div>
 
     <!-- Main Workspace -->
     <div id="main-container">
@@ -3073,6 +3109,424 @@
         // ==========================================
         // 1. 9 TIER TIPE PEMBERHENTIAN & KAPASITAS
         // ==========================================
+// ==========================================================
+// VISUAL 3D HALTE/TERMINAL + ARMADA BERLIVERY (v4.3)
+// Muncul saat zoom dekat; saat zoom jauh game memakai ikon lama (dinamis).
+// ==========================================================
+const STOP3D_MIN_ZOOM = 15;      // mulai tampil model 3D halte
+const VEH_DETAIL_MIN_ZOOM = 14;  // mulai tampil sprite armada berlivery
+
+// ---------- helper isometrik ----------
+function _isoP(x, y, z) { return [(x - y) * 0.866, (x + y) * 0.5 - z]; }
+function _pts(a) { return a.map(p => p[0].toFixed(1) + ',' + p[1].toFixed(1)).join(' '); }
+function _shade(hex, f) {
+    const h = hex.replace('#', '');
+    const n = h.length === 3 ? h.split('').map(c => c + c).join('') : h;
+    const v = [0, 2, 4].map(i => parseInt(n.substr(i, 2), 16));
+    const out = v.map(c => Math.max(0, Math.min(255, Math.round(f >= 1 ? c + (255 - c) * (f - 1) : c * f))));
+    return '#' + out.map(c => c.toString(16).padStart(2, '0')).join('');
+}
+// kotak 3D: x,y = sudut belakang; w (arah +x), d (arah +y), h tinggi, z dasar
+function isoBox(x, y, z, w, d, h, col, o = {}) {
+    const top = o.top || _shade(col, 1.25), left = o.left || _shade(col, 0.72), right = o.right || col;
+    const st = o.stroke === false ? '' : ` stroke="${o.stroke || 'rgba(15,23,42,.35)'}" stroke-width="0.5" stroke-linejoin="round"`;
+    const A = _isoP(x, y, z + h), B = _isoP(x + w, y, z + h), C = _isoP(x + w, y + d, z + h), D = _isoP(x, y + d, z + h);
+    const B0 = _isoP(x + w, y, z), C0 = _isoP(x + w, y + d, z), D0 = _isoP(x, y + d, z);
+    const op = o.op !== undefined ? ` opacity="${o.op}"` : '';
+    return `<g${op}><polygon points="${_pts([D, C, C0, D0])}" fill="${left}"${st}/>` +
+        `<polygon points="${_pts([B, C, C0, B0])}" fill="${right}"${st}/>` +
+        `<polygon points="${_pts([A, B, C, D])}" fill="${top}"${st}/></g>`;
+}
+// panel datar di atas tanah / pada tinggi z (garis marka, lantai)
+function isoFlat(x, y, z, w, d, col, o = {}) {
+    const A = _isoP(x, y, z), B = _isoP(x + w, y, z), C = _isoP(x + w, y + d, z), D = _isoP(x, y + d, z);
+    return `<polygon points="${_pts([A, B, C, D])}" fill="${col}"${o.stroke ? ` stroke="${o.stroke}" stroke-width="0.5"` : ''}${o.op !== undefined ? ` opacity="${o.op}"` : ''}/>`;
+}
+// bidang tegak menghadap kiri-bawah (y konstan) atau kanan-bawah (x konstan)
+function isoWallY(x, y, z, w, h, col, o = {}) {
+    const a = _isoP(x, y, z + h), b = _isoP(x + w, y, z + h), c = _isoP(x + w, y, z), d = _isoP(x, y, z);
+    return `<polygon points="${_pts([a, b, c, d])}" fill="${col}"${o.op !== undefined ? ` opacity="${o.op}"` : ''}${o.stroke ? ` stroke="${o.stroke}" stroke-width="0.5"` : ''}/>`;
+}
+function isoWallX(x, y, z, d, h, col, o = {}) {
+    const a = _isoP(x, y, z + h), b = _isoP(x, y + d, z + h), c = _isoP(x, y + d, z), dd = _isoP(x, y, z);
+    return `<polygon points="${_pts([a, b, c, dd])}" fill="${col}"${o.op !== undefined ? ` opacity="${o.op}"` : ''}${o.stroke ? ` stroke="${o.stroke}" stroke-width="0.5"` : ''}/>`;
+}
+function _isoPost(x, y, z, h, col = '#334155') { return isoBox(x, y, z, 1.3, 1.3, h, col, { stroke: false }); }
+
+// ---------- 9 model halte / terminal ----------
+// Setiap model digambar dengan titik pusat (0,0) di tanah. Mengembalikan { svg, scale } .
+const STOP3D_MODELS = {
+    // 0. Bus Stop: tiang rambu sederhana
+    0() {
+        let s = isoBox(-9, -9, 0, 18, 18, 1.2, '#cbd5e1', { top: '#e2e8f0' });
+        s += isoBox(-0.8, -0.8, 1.2, 1.6, 1.6, 26, '#475569', { stroke: false });
+        s += isoBox(-5, -1, 20, 10, 1.4, 8, '#0ea5e9', { top: '#38bdf8', left: '#0369a1' });
+        s += isoFlat(-3.5, -0.9, 28.1, 7, 0.6, '#ffffff');
+        return s;
+    },
+    // 1. Bus Stop dengan kursi
+    1() {
+        let s = isoBox(-14, -10, 0, 28, 20, 1.2, '#cbd5e1', { top: '#e2e8f0' });
+        s += isoBox(-10, -9, 1.2, 1.4, 1.4, 24, '#475569', { stroke: false });
+        s += isoBox(-13, -9.5, 18, 11, 1.4, 8, '#0ea5e9', { top: '#38bdf8', left: '#0369a1' });
+        s += isoBox(-6, 2, 1.2, 14, 4, 3.2, '#facc15', { top: '#fde68a', left: '#a16207' });
+        s += isoBox(-6, 2, 4.4, 14, 1, 4, '#ca8a04', { stroke: false });
+        s += isoBox(-6, 2.6, 0, 1.2, 3, 1.2, '#334155', { stroke: false });
+        s += isoBox(6, 2.6, 0, 1.2, 3, 1.2, '#334155', { stroke: false });
+        return s;
+    },
+    // 2. Halte pinggir jalan (atap putih, bangku kuning – seperti referensi)
+    2() {
+        let s = isoBox(-20, -12, 0, 40, 24, 1.4, '#cbd5e1', { top: '#e5e7eb' });
+        s += isoWallY(-14, -8, 1.4, 28, 16, '#7dd3fc', { op: 0.38, stroke: 'rgba(15,23,42,.35)' });
+        [[-14, -8], [13, -8], [-14, 8], [13, 8]].forEach(p => { s += _isoPost(p[0], p[1], 1.4, 17); });
+        s += isoBox(-12, 2, 1.4, 22, 4.5, 3.2, '#facc15', { top: '#fde68a', left: '#a16207' });
+        s += isoBox(-17, -10, 18, 36, 20, 2.2, '#f8fafc', { top: '#ffffff', left: '#cbd5e1', right: '#e2e8f0' });
+        s += isoBox(-17, -10, 17.6, 36, 1.2, 0.8, '#0284c7', { stroke: false });
+        return s;
+    },
+    // 3. Halte terintegrasi: halte + jembatan penyeberangan & tangga
+    3() {
+        let s = isoBox(-24, -14, 0, 48, 28, 1.4, '#cbd5e1', { top: '#e5e7eb' });
+        s += isoBox(-22, -6, 1.4, 4, 4, 20, '#6366f1', { top: '#a5b4fc', left: '#3730a3' });
+        s += isoBox(14, -6, 1.4, 4, 4, 20, '#6366f1', { top: '#a5b4fc', left: '#3730a3' });
+        s += isoBox(-22, -6, 21.4, 40, 4, 2, '#e0e7ff', { top: '#ffffff', left: '#a5b4fc', right: '#c7d2fe' });
+        s += isoBox(-22, -6, 23.4, 40, 0.8, 3, '#818cf8', { stroke: false, op: 0.7 });
+        // tangga
+        for (let i = 0; i < 5; i++) s += isoBox(-30 + i * 2, -6, 1.4, 2, 4, 4 + i * 4, '#a5b4fc', { stroke: false });
+        // halte kecil di bawah jembatan
+        [[-12, 3], [10, 3], [-12, 12], [10, 12]].forEach(p => { s += _isoPost(p[0], p[1], 1.4, 14); });
+        s += isoBox(-9, 8, 1.4, 17, 3.6, 3, '#facc15', { top: '#fde68a', left: '#a16207' });
+        s += isoBox(-14, 1, 15, 28, 14, 2, '#f8fafc', { top: '#ffffff', left: '#cbd5e1', right: '#e2e8f0' });
+        s += isoBox(-14, 1, 14.6, 28, 1, 0.8, '#6366f1', { stroke: false });
+        return s;
+    },
+    // 4. Halte modern tertutup AC + gate
+    4() {
+        let s = isoBox(-24, -14, 0, 48, 28, 1.4, '#cbd5e1', { top: '#e5e7eb' });
+        s += isoBox(-18, -8, 1.4, 34, 16, 15, '#bae6fd', { top: '#e0f2fe', left: '#7dd3fc', right: '#93c5fd', op: 0.95 });
+        s += isoWallY(-18, 8, 1.4, 34, 15, '#38bdf8', { op: 0.25 });
+        s += isoWallY(-14, 8.1, 1.4, 6, 11, '#0f172a');   // pintu
+        s += isoWallY(-3, 8.1, 1.4, 6, 11, '#0f172a');
+        s += isoWallY(8, 8.1, 1.4, 6, 11, '#0f172a');
+        s += isoBox(-20, -10, 16.4, 38, 20, 2.4, '#8b5cf6', { top: '#c4b5fd', left: '#5b21b6', right: '#7c3aed' });
+        s += isoBox(14, -2, 6, 1.4, 8, 5, '#f97316', { stroke: false });   // layar jadwal
+        s += isoBox(-20, 10.5, 1.4, 3, 2.6, 5.5, '#475569', { stroke: false }); // gate tap
+        s += isoBox(-15, 10.5, 1.4, 3, 2.6, 5.5, '#475569', { stroke: false });
+        return s;
+    },
+    // 5. Terminal kecil
+    5() {
+        let s = isoBox(-34, -22, 0, 68, 44, 1.2, '#64748b', { top: '#94a3b8', left: '#334155' });
+        for (let i = 0; i < 4; i++) s += isoFlat(-30 + i * 14, 4, 1.25, 1.2, 14, '#f8fafc', { op: 0.85 });
+        s += isoBox(-32, -20, 1.2, 30, 14, 13, '#fef3c7', { top: '#fffbeb', left: '#d6b676', right: '#fde68a' });
+        s += isoBox(-34, -22, 14.2, 34, 18, 2.4, '#10b981', { top: '#6ee7b7', left: '#047857', right: '#059669' });
+        s += isoWallY(-28, -6, 1.2, 8, 8, '#0f172a'); s += isoWallY(-17, -6, 1.2, 8, 8, '#0f172a');
+        // kanopi peron
+        [[2, -2], [30, -2], [2, 12], [30, 12]].forEach(p => { s += _isoPost(p[0], p[1], 1.2, 13); });
+        s += isoBox(0, -4, 14.2, 34, 18, 1.8, '#f8fafc', { top: '#ffffff', left: '#cbd5e1', right: '#e2e8f0' });
+        s += isoBox(0, -4, 14, 34, 1, 0.8, '#10b981', { stroke: false });
+        return s;
+    },
+    // 6. Terminal kecamatan
+    6() {
+        let s = isoBox(-40, -26, 0, 80, 52, 1.2, '#64748b', { top: '#94a3b8', left: '#334155' });
+        for (let i = 0; i < 5; i++) s += isoFlat(-34 + i * 14, 6, 1.25, 1.2, 16, '#f8fafc', { op: 0.85 });
+        s += isoBox(-38, -24, 1.2, 40, 16, 16, '#fef9c3', { top: '#fefce8', left: '#c8b96a', right: '#fde68a' });
+        s += isoBox(-40, -26, 17.2, 44, 20, 2.6, '#16a34a', { top: '#86efac', left: '#14532d', right: '#15803d' });
+        s += isoBox(-33, -19, 19.8, 30, 8, 3.4, '#bbf7d0', { stroke: false, op: 0.9 });
+        for (let i = 0; i < 4; i++) s += isoWallY(-34 + i * 9, -8, 1.2, 6, 10, '#0f172a');
+        [[4, 0], [36, 0], [4, 16], [36, 16]].forEach(p => { s += _isoPost(p[0], p[1], 1.2, 15); });
+        s += isoBox(2, -2, 16.2, 40, 20, 2, '#f8fafc', { top: '#ffffff', left: '#cbd5e1', right: '#e2e8f0' });
+        s += isoBox(2, -2, 16, 40, 1, 0.8, '#16a34a', { stroke: false });
+        // tiang bendera
+        s += isoBox(-41, -3, 0, 1.2, 1.2, 36, '#e2e8f0', { stroke: false });
+        s += isoBox(-40, -3, 31, 0.8, 7, 4.5, '#dc2626', { stroke: false });
+        s += isoBox(-40, -3, 29, 0.8, 7, 2, '#f8fafc', { stroke: false });
+        return s;
+    },
+    // 7. Terminal kota (aula besar + menara jam)
+    7() {
+        let s = isoBox(-46, -30, 0, 92, 60, 1.2, '#475569', { top: '#7c8aa0', left: '#1e293b' });
+        for (let i = 0; i < 6; i++) s += isoFlat(-40 + i * 14, 8, 1.25, 1.3, 18, '#f8fafc', { op: 0.85 });
+        s += isoBox(-44, -28, 1.2, 52, 22, 20, '#fde68a', { top: '#fef3c7', left: '#b99a3e', right: '#fcd34d' });
+        s += isoBox(-46, -30, 21.2, 56, 26, 3.2, '#f59e0b', { top: '#fcd34d', left: '#92400e', right: '#d97706' });
+        for (let i = 0; i < 5; i++) s += isoWallY(-40 + i * 10, -6, 1.2, 7, 13, '#0f172a');
+        s += isoBox(-44, -28, 24.4, 56, 1, 1, '#7c2d12', { stroke: false, op: 0.0 });
+        // menara jam
+        s += isoBox(-28, -20, 24.4, 9, 9, 22, '#fef3c7', { top: '#fffbeb', left: '#c8a64a', right: '#fde68a' });
+        s += isoBox(-29.5, -21.5, 46.4, 12, 12, 2.6, '#f59e0b', { top: '#fcd34d', left: '#92400e', right: '#d97706' });
+        s += `<circle cx="${_isoP(-19, -11, 36)[0].toFixed(1)}" cy="${_isoP(-19, -11, 36)[1].toFixed(1)}" r="3" fill="#ffffff" stroke="#0f172a" stroke-width="0.7"/>`;
+        // dua kanopi peron
+        [[12, 0], [44, 0], [12, 20], [44, 20]].forEach(p => { s += _isoPost(p[0], p[1], 1.2, 16); });
+        s += isoBox(10, -2, 17.2, 38, 24, 2, '#f8fafc', { top: '#ffffff', left: '#cbd5e1', right: '#e2e8f0' });
+        s += isoBox(10, -2, 17, 38, 1, 0.8, '#f59e0b', { stroke: false });
+        return s;
+    },
+    // 8. Terminal BRT: stasiun bertingkat kaca + jalur layang
+    8() {
+        let s = isoBox(-50, -32, 0, 100, 64, 1.2, '#475569', { top: '#7c8aa0', left: '#1e293b' });
+        s += isoBox(-48, -30, 1.2, 62, 28, 16, '#fbcfe8', { top: '#fdf2f8', left: '#c084a6', right: '#f9a8d4' });
+        s += isoWallY(-48, -2, 1.2, 62, 16, '#7dd3fc', { op: 0.42, stroke: 'rgba(15,23,42,.3)' });
+        for (let i = 0; i < 6; i++) s += isoWallY(-46 + i * 10.4, -1.9, 1.2, 0.8, 16, '#be185d', { op: 0.6 });
+        s += isoBox(-46, -28, 17.2, 56, 22, 12, '#f9a8d4', { top: '#fdf2f8', left: '#9d4e7a', right: '#f472b6' });
+        s += isoWallY(-46, -6, 17.2, 56, 12, '#7dd3fc', { op: 0.42, stroke: 'rgba(15,23,42,.3)' });
+        s += isoBox(-48, -30, 29.2, 60, 26, 2.6, '#ec4899', { top: '#f9a8d4', left: '#831843', right: '#be185d' });
+        // jalur BRT layang
+        s += isoBox(-50, 6, 8, 100, 14, 1.8, '#e2e8f0', { top: '#f8fafc', left: '#94a3b8', right: '#cbd5e1' });
+        for (let i = 0; i < 6; i++) s += isoBox(-44 + i * 17, 9, 0, 3, 8, 8, '#94a3b8', { stroke: false });
+        s += isoBox(-50, 6, 9.8, 100, 0.8, 3, '#f472b6', { stroke: false, op: 0.7 });
+        s += isoBox(-50, 19.2, 9.8, 100, 0.8, 3, '#f472b6', { stroke: false, op: 0.7 });
+        // kanopi peron BRT
+        s += isoBox(-30, 5, 15, 60, 16, 1.6, '#f8fafc', { top: '#ffffff', left: '#cbd5e1', right: '#e2e8f0' });
+        [[-30, 6], [27, 6], [-30, 18], [27, 18]].forEach(p => { s += _isoPost(p[0], p[1], 9.8, 5.2); });
+        return s;
+    }
+};
+// ukuran dasar (px lebar ikon saat zoom 15) tiap tingkat
+const STOP3D_BASE_PX = [34, 40, 54, 66, 72, 98, 110, 124, 138];
+const STOP3D_FIT = [1.25, 1.2, 1.1, 1.0, 1.0, 0.9, 0.82, 0.74, 0.7]; // skala isi viewBox
+
+function buildStop3DSVG(tierLevel, isFull, tierColor) {
+    const lv = Math.max(0, Math.min(8, tierLevel | 0));
+    const fit = STOP3D_FIT[lv];
+    const isTerminal = lv >= 5;
+    const pinCol = tierColor || '#16a34a';
+    const model = STOP3D_MODELS[lv]();
+    const glyph = isTerminal ? 'T' : 'H';
+    const ring = isFull ? '#ef4444' : '#ffffff';
+    const shadow = isTerminal ? '' : `<ellipse cx="0" cy="${(8 * fit).toFixed(1)}" rx="${(34 * fit).toFixed(1)}" ry="${(12 * fit).toFixed(1)}" fill="rgba(15,23,42,.28)"/>`;
+    const pin = `<g transform="translate(60,17)">
+        <path d="M0 27 C-4 20 -14 15 -14 3 A14 14 0 1 1 14 3 C14 15 4 20 0 27 Z" fill="${ring}"/>
+        <circle cx="0" cy="0" r="11.2" fill="${pinCol}"/>
+        <text x="0" y="5.2" text-anchor="middle" font-family="Arial,sans-serif" font-weight="900" font-size="15" fill="${isTerminal ? '#ffffff' : '#fde047'}">${glyph}</text>
+        ${isFull ? '<circle cx="12" cy="-10" r="6.5" fill="#ef4444" stroke="#fff" stroke-width="1.5"/><text x="12" y="-6.6" text-anchor="middle" font-family="Arial" font-weight="900" font-size="10" fill="#fff">!</text>' : ''}
+    </g>`;
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="100%" height="100%" style="overflow:visible">
+        <g transform="translate(60,84) scale(${fit})">${shadow}${model}</g>${pin}</svg>`;
+}
+
+function buildStop3DIcon(tierLevel, isFull, zoom, name, tierColor) {
+    const lv = Math.max(0, Math.min(8, tierLevel | 0));
+    const k = Math.pow(1.36, Math.min(zoom, 19.5) - STOP3D_MIN_ZOOM);
+    const W = Math.round(STOP3D_BASE_PX[lv] * k);
+    const label = (zoom >= 16.6 && name)
+        ? `<div class="stop3d-label" style="font-size:${Math.max(9, Math.min(12, 8 + (zoom - 16)))}px">${String(name).replace(/</g, '&lt;').slice(0, 34)}</div>` : '';
+    return L.divIcon({
+        className: 'stop3d-marker',
+        html: `<div class="stop3d-wrap" style="width:${W}px;height:${W}px">${buildStop3DSVG(lv, isFull, tierColor)}${label}</div>`,
+        iconSize: [W, W],
+        iconAnchor: [W / 2, W * 0.7]
+    });
+}
+
+// ---------- LIVERY ARMADA ----------
+// body = warna dasar, s1/s2/s3 = pita livery (dari atas ke bawah pada sisi bodi), pat = pola atap
+const VEHICLE_LIVERIES = {
+    jaklingko:           { body: '#f8fafc', s1: '#0284c7', s2: '#f97316', s3: '#0284c7', pat: 'stripe' },
+    trans_beken:         { body: '#ffffff', s1: '#0ea5e9', s2: '#f59e0b', s3: '#10b981', pat: 'swoosh' },
+    trans_wibawa_mukti:  { body: '#f8fafc', s1: '#1e3a8a', s2: '#dc2626', s3: '#eab308', pat: 'stripe' },
+    transjakarta:        { body: '#ffffff', s1: '#0ea5e9', s2: '#0369a1', s3: '#0369a1', pat: 'swoosh', roof: '#e0f2fe' },
+    budiman:             { body: '#cbd5e1', s1: '#dc2626', s2: '#0284c7', s3: '#1e293b', pat: 'swoosh', roof: '#e2e8f0' },
+    primajasa:           { body: '#ffffff', s1: '#dc2626', s2: '#f97316', s3: '#facc15', pat: 'stripe' },
+    sinarjaya:           { body: '#ffffff', s1: '#ec4899', s2: '#f97316', s3: '#2563eb', pat: 'rainbow' },
+    metro_jabar:         { body: '#1d4ed8', s1: '#facc15', s2: '#16a34a', s3: '#16a34a', pat: 'stripe' },
+    trans_jogja:         { body: '#15803d', s1: '#facc15', s2: '#166534', s3: '#166534', pat: 'stripe' },
+    trans_semarang:      { body: '#991b1b', s1: '#f8fafc', s2: '#1e3a8a', s3: '#1e3a8a', pat: 'stripe' },
+    suroboyo_bus:        { body: '#dc2626', s1: '#f8fafc', s2: '#0f172a', s3: '#0f172a', pat: 'stripe' },
+    damri_bandara:       { body: '#1e3a8a', s1: '#38bdf8', s2: '#facc15', s3: '#facc15', pat: 'swoosh' },
+    karunia_bakti:       { body: '#f8fafc', s1: '#ea580c', s2: '#15803d', s3: '#15803d', pat: 'swoosh' },
+    doa_ibu:             { body: '#fef08a', s1: '#16a34a', s2: '#dc2626', s3: '#dc2626', pat: 'stripe' },
+    gapuraning:          { body: '#ffffff', s1: '#0d9488', s2: '#f97316', s3: '#f97316', pat: 'swoosh' },
+    rosalia_indah:       { body: '#f8fafc', s1: '#ea580c', s2: '#1e3a8a', s3: '#1e3a8a', pat: 'swoosh' },
+    po_haryanto:         { body: '#1e293b', s1: '#f59e0b', s2: '#38bdf8', s3: '#38bdf8', pat: 'swoosh', roof: '#334155' },
+    sugeng_rahayu:       { body: '#ffffff', s1: '#dc2626', s2: '#2563eb', s3: '#2563eb', pat: 'swoosh' },
+    harapan_jaya:        { body: '#ffffff', s1: '#ea580c', s2: '#0284c7', s3: '#0284c7', pat: 'swoosh' },
+    medium_jabar:        { body: '#16a34a', s1: '#facc15', s2: '#14532d', s3: '#14532d', pat: 'stripe' }
+};
+
+// jenis bentuk: panjang viewBox (tinggi tetap 40) + panjang px dasar saat zoom 14
+function vehicleKind(model) {
+    const id = (model && model.id) || '', cap = (model && model.capacity) || 45, cat = model && model.category;
+    if (cat === 'MIKROTRANS' || cap <= 18) return { kind: 'mikro', L: 64, px: 22 };
+    if (id === 'akdp_jabar' || cap <= 38) return { kind: 'medium', L: 86, px: 28 };
+    if (id === 'tj_maxi') return { kind: 'artic', L: 168, px: 52 };
+    if (id === 'sinarjaya_dd') return { kind: 'dd', L: 128, px: 40 };
+    if (cat === 'AKAP') return { kind: 'akap', L: 124, px: 38 };
+    return { kind: 'std', L: 112, px: 34 };
+}
+
+let _vehUid = 0;
+function buildBusTopSVG(model, routeColor) {
+    const lv = VEHICLE_LIVERIES[model.livery] || { body: '#f8fafc', s1: routeColor || '#0284c7', s2: '#334155', s3: '#334155', pat: 'stripe' };
+    const vk = vehicleKind(model), LEN = vk.L, kind = vk.kind;
+    const body = lv.body, roof = lv.roof || _shade(lv.body, 1.08), edge = _shade(lv.body, 0.55);
+    const uid = 'v' + (++_vehUid);
+    const bx = 2, by = 4, bw = LEN - 4, bh = 26;     // permukaan atap (tampak atas)
+    const wallY = by + bh, wallH = kind === 'dd' ? 9 : 7;
+    let s = '';
+    // bayangan
+    s += `<rect x="${bx + 2}" y="${by + 6}" width="${bw}" height="${bh + wallH}" rx="9" fill="rgba(15,23,42,.35)"/>`;
+    // dinding sisi (livery terbaca dari sini): 3 pita
+    const wh = wallH / 3;
+    s += `<g clip-path="url(#${uid}c)">` +
+        `<rect x="${bx}" y="${wallY - 4}" width="${bw}" height="${wh + 4}" fill="${lv.s1}"/>` +
+        `<rect x="${bx}" y="${wallY + wh}" width="${bw}" height="${wh}" fill="${lv.s2}"/>` +
+        `<rect x="${bx}" y="${wallY + wh * 2}" width="${bw}" height="${wh}" fill="${lv.s3}"/></g>`;
+    s += `<clipPath id="${uid}c"><rect x="${bx}" y="${by}" width="${bw}" height="${bh + wallH}" rx="9"/></clipPath>`;
+    // roda yang mengintip
+    const wheels = kind === 'mikro' ? [0.22, 0.74] : (kind === 'artic' ? [0.12, 0.3, 0.58, 0.84] : (kind === 'dd' || kind === 'akap' ? [0.14, 0.26, 0.76] : [0.16, 0.76]));
+    wheels.forEach(f => { s += `<rect x="${(bx + bw * f - 4.5).toFixed(1)}" y="${wallY + wallH - 4.2}" width="9" height="5.4" rx="2" fill="#0f172a"/>`; });
+    // atap
+    s += `<rect x="${bx}" y="${by}" width="${bw}" height="${bh}" rx="9" fill="${roof}" stroke="${edge}" stroke-width="1.1"/>`;
+    // pola livery di atap
+    const cx0 = bx + 6, cx1 = bx + bw - 22;
+    if (lv.pat === 'stripe') {
+        s += `<rect x="${cx0}" y="${by + 4}" width="${cx1 - cx0}" height="2.4" rx="1.2" fill="${lv.s1}"/>` +
+            `<rect x="${cx0}" y="${by + bh - 6.4}" width="${cx1 - cx0}" height="2.4" rx="1.2" fill="${lv.s2}"/>`;
+    } else if (lv.pat === 'swoosh') {
+        s += `<path d="M${cx0} ${by + bh - 3} L${cx0} ${by + bh - 8} Q${(cx0 + cx1) / 2} ${by + 3} ${cx1} ${by + 3} L${cx1} ${by + 8} Q${(cx0 + cx1) / 2} ${by + 10} ${cx0 + 14} ${by + bh - 3} Z" fill="${lv.s1}"/>` +
+            `<path d="M${cx0 + 14} ${by + bh - 3} Q${(cx0 + cx1) / 2} ${by + 10} ${cx1} ${by + 8} L${cx1} ${by + 12} Q${(cx0 + cx1) / 2 + 6} ${by + 14} ${cx0 + 26} ${by + bh - 3} Z" fill="${lv.s2}"/>`;
+    } else if (lv.pat === 'rainbow') {
+        [lv.s1, lv.s2, lv.s3].forEach((c, i) => { s += `<polygon points="${cx0 + i * 8},${by + bh - 2} ${cx0 + 14 + i * 8},${by + 2} ${cx0 + 22 + i * 8},${by + 2} ${cx0 + 8 + i * 8},${by + bh - 2}" fill="${c}"/>`; });
+    }
+    // unit AC / ventilasi atap
+    const acCol = _shade(roof, 0.86);
+    if (kind === 'mikro') {
+        s += `<rect x="${bx + 16}" y="${by + 9}" width="16" height="8" rx="2" fill="${acCol}" stroke="${edge}" stroke-width=".5"/>`;
+    } else if (kind === 'artic') {
+        const j = bx + bw * 0.5;
+        [[bx + 14, 22], [bx + 44, 22], [j + 18, 22], [j + 48, 22]].forEach(a => { s += `<rect x="${a[0]}" y="${by + 9}" width="${a[1]}" height="8" rx="2" fill="${acCol}" stroke="${edge}" stroke-width=".5"/>`; });
+        // sambungan akordeon
+        s += `<rect x="${j - 6}" y="${by - 0.5}" width="12" height="${bh + 1}" rx="3" fill="#1e293b"/>` +
+            `<g stroke="#475569" stroke-width="0.8">${[0, 3, 6, 9].map(d => `<line x1="${j - 4.5 + d}" y1="${by + 1}" x2="${j - 4.5 + d}" y2="${by + bh - 1}"/>`).join('')}</g>`;
+    } else if (kind === 'dd') {
+        s += `<rect x="${bx + 14}" y="${by + 6}" width="${bw - 52}" height="${bh - 12}" rx="3" fill="${_shade(roof, 0.93)}" stroke="${edge}" stroke-width=".5"/>`;
+        s += `<rect x="${bx + 20}" y="${by + 9}" width="22" height="8" rx="2" fill="${acCol}"/>`;
+        s += `<rect x="${bx + 52}" y="${by + 9}" width="22" height="8" rx="2" fill="${acCol}"/>`;
+    } else {
+        const n = kind === 'medium' ? 1 : 2;
+        for (let i = 0; i < n; i++) s += `<rect x="${bx + 16 + i * 34}" y="${by + 9}" width="${kind === 'medium' ? 22 : 24}" height="8" rx="2" fill="${acCol}" stroke="${edge}" stroke-width=".5"/>`;
+    }
+    // kaca depan (kanan) + kaca belakang
+    const fx = bx + bw - 15;
+    s += `<path d="M${fx} ${by + 3} L${bx + bw - 3} ${by + 6} Q${bx + bw - 1} ${by + bh / 2} ${bx + bw - 3} ${by + bh - 6} L${fx} ${by + bh - 3} Q${fx + 3} ${by + bh / 2} ${fx} ${by + 3} Z" fill="#1e293b" stroke="#0f172a" stroke-width=".6"/>`;
+    s += `<path d="M${fx + 2} ${by + 6} L${fx + 7} ${by + 7.5} L${fx + 7} ${by + 11} Z" fill="rgba(255,255,255,.35)"/>`;
+    s += `<rect x="${bx + 1.2}" y="${by + 5}" width="3" height="${bh - 10}" rx="1.2" fill="#334155"/>`;
+    // lampu depan / belakang + spion
+    s += `<rect x="${bx + bw - 2.6}" y="${by + 3}" width="2.6" height="4" rx="1" fill="#fef08a"/><rect x="${bx + bw - 2.6}" y="${by + bh - 7}" width="2.6" height="4" rx="1" fill="#fef08a"/>`;
+    s += `<rect x="${bx}" y="${by + 3}" width="2" height="4" rx="1" fill="#ef4444"/><rect x="${bx}" y="${by + bh - 7}" width="2" height="4" rx="1" fill="#ef4444"/>`;
+    s += `<rect x="${fx - 3}" y="${by - 2.2}" width="4" height="2.4" rx="1" fill="#0f172a"/><rect x="${fx - 3}" y="${by + bh - 0.2}" width="4" height="2.4" rx="1" fill="#0f172a"/>`;
+    return { svg: s, L: LEN, h: by + bh + wallH + 2, kind };
+}
+
+// ikon bus dengan rotasi mengikuti arah jalan
+function buildBusDetailIcon(bus, isOperating, zoom) {
+    const model = bus.model, route = bus.route;
+    const sigBg = (route && route.signageColor) ? route.signageColor : '#0284c7';
+    const paxCount = (bus.onboardPax || []).reduce((s, p) => s + p.count, 0);
+    const vk = vehicleKind(model);
+    const k = Math.pow(1.3, Math.min(zoom, 19.5) - VEH_DETAIL_MIN_ZOOM);
+    const lenPx = Math.round(vk.px * k);
+    const spr = buildBusTopSVG(model, sigBg);
+    const hPx = Math.round(lenPx * spr.h / spr.L);
+    const S = Math.round(lenPx * 1.18) + 2;   // kotak persegi agar tak terpotong saat berputar
+    const heading = bus.headingDeg || 0;
+    const opOpacity = isOperating ? 1 : 0.6;
+    const stateColor = bus.opState === 'OPERATING' ? '#4ade80' : (bus.opState === 'AT_DEPOT' ? '#facc15' : '#38bdf8');
+    const badgeTxt = bus.opState === 'OPERATING' ? `👥 ${paxCount}/${model.capacity}` : (bus.opState === 'AT_DEPOT' ? '💤 Pool' : (bus.opState === 'DISPATCH_TO_START' ? '🚀' : '🏠'));
+    const showBadge = zoom >= 15.2;
+    const sigTxt = (route && route.signageText && zoom >= 16) ? `<span style="background:${sigBg};color:${route.signageTextColor || '#fff'};font-size:8px;font-weight:800;padding:0 3px;border-radius:3px;margin-right:2px;">${route.signageText}</span>` : '';
+    // pita warna trayek di atap bagian depan (tanda tujuan)
+    const sign = `<rect x="${spr.L - 31}" y="8.5" width="9" height="${spr.kind === 'mikro' ? 17 : 17}" rx="1.5" fill="${sigBg}" stroke="rgba(15,23,42,.55)" stroke-width=".6"/>`;
+    return L.divIcon({
+        className: 'bus-map-marker bus-top-marker',
+        html: `<div class="bus-top-wrap" style="width:${S}px;height:${S}px;opacity:${opOpacity}">
+            <div class="bus-top-rot" style="width:${lenPx}px;height:${hPx}px;margin:-${(hPx / 2).toFixed(1)}px 0 0 -${(lenPx / 2).toFixed(1)}px;transform:rotate(${heading.toFixed(1)}deg)">
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${spr.L} ${spr.h}" width="${lenPx}" height="${hPx}" style="overflow:visible">${spr.svg}${sign}</svg>
+            </div>
+            ${showBadge ? `<div class="bus-pax-badge bus-top-badge" style="top:${Math.round(S / 2 + hPx / 2 * 0.9)}px;color:${stateColor};">${sigTxt}${badgeTxt}</div>` : ''}
+        </div>`,
+        iconSize: [S, S],
+        iconAnchor: [S / 2, S / 2]
+    });
+}
+
+// ---------- KERETA (rangkaian gerbong tampak atas) ----------
+const TRAIN_LIVERIES = {
+    krl_commuter: { body: '#e2e8f0', s1: '#dc2626', s2: '#facc15', cab: '#dc2626' },
+    lrt_inka:     { body: '#f8fafc', s1: '#dc2626', s2: '#1e3a8a', cab: '#1e3a8a' },
+    ka_lokal:     { body: '#e2e8f0', s1: '#f97316', s2: '#1e3a8a', cab: '#f97316' },
+    ka_kai_eks:   { body: '#ffffff', s1: '#f97316', s2: '#1e3a8a', cab: '#1e3a8a' },
+    whoosh_kcic:  { body: '#ffffff', s1: '#dc2626', s2: '#0f172a', cab: '#dc2626' }
+};
+function buildTrainDetailIcon(trainObj, line, zoom) {
+    const model = trainObj.model || {};
+    const lv = TRAIN_LIVERIES[model.livery] || { body: '#e2e8f0', s1: (line && line.signageColor) || '#0ea5e9', s2: '#1e3a8a', cab: '#1e3a8a' };
+    const n = Math.max(2, Math.min(16, trainObj.coachCount || model.defaultCoaches || 8));
+    const k = Math.pow(1.28, Math.min(zoom, 19.5) - VEH_DETAIL_MIN_ZOOM);
+    const cw = 14, gap = 1.4, H = 18, wall = 4;
+    const TL = n * cw + (n - 1) * gap + 8;
+    const lenPx = Math.round((18 + n * 3.8) * k), hPx = Math.round(lenPx * (H + wall + 2) / TL);
+    const S = Math.round(lenPx * 1.15) + 2;
+    const heading = trainObj.headingDeg || 0;
+    const latShift = trainObj.overtakeOffsetPx || 0;
+    const sigCol = (line && line.signageColor) || lv.s1;
+    const alert = trainObj.signalState === 'RED_HOLD' ? '#ef4444' : (trainObj.isOvertaking ? '#4ade80' : null);
+    let s = `<rect x="2" y="4" width="${TL - 2}" height="${H + wall}" rx="4" fill="rgba(15,23,42,.35)"/>`;
+    for (let i = 0; i < n; i++) {
+        const x = 2 + i * (cw + gap) + (i === 0 ? 0 : 0);
+        const first = i === n - 1, last = i === 0;
+        const w = cw + (first ? 6 : 0);
+        const rx = first ? 7 : 2;
+        s += `<rect x="${x}" y="${H + 1}" width="${w}" height="${wall}" rx="1" fill="${lv.s2}"/>`;
+        s += `<rect x="${x}" y="${H + 1}" width="${w}" height="1.5" fill="${lv.s1}"/>`;
+        s += `<rect x="${x}" y="2" width="${w}" height="${H - 1}" rx="${rx}" fill="${lv.body}" stroke="#64748b" stroke-width=".7"/>`;
+        s += `<rect x="${x + 2}" y="4.4" width="${w - 4 - (first ? 6 : 0)}" height="2.2" rx="1" fill="${lv.s1}"/>`;
+        s += `<rect x="${x + 2}" y="${H - 5.5}" width="${w - 4 - (first ? 6 : 0)}" height="2.2" rx="1" fill="${lv.s2}"/>`;
+        s += `<rect x="${x + 3}" y="9" width="${cw - 6}" height="3.6" rx="1.2" fill="#94a3b8"/>`;   // AC atap
+        if (first) s += `<path d="M${x + w - 6} 5 L${x + w - 1.4} 7.2 Q${x + w} ${H / 2 + 2} ${x + w - 1.4} ${H - 3.5} L${x + w - 6} ${H - 1.6} Z" fill="#1e293b"/>` +
+            `<rect x="${x + w - 1.6}" y="5.4" width="1.8" height="2.6" rx=".8" fill="#fef08a"/><rect x="${x + w - 1.6}" y="${H - 6.2}" width="1.8" height="2.6" rx=".8" fill="#fef08a"/>`;
+        if (last) s += `<rect x="${x}" y="5.4" width="1.8" height="2.6" rx=".8" fill="#ef4444"/><rect x="${x}" y="${H - 6.2}" width="1.8" height="2.6" rx=".8" fill="#ef4444"/>`;
+    }
+    s += `<rect x="${TL - 11}" y="${H / 2 - 1.8}" width="7" height="3.6" rx="1" fill="${sigCol}" stroke="rgba(15,23,42,.5)" stroke-width=".5"/>`;
+    return L.divIcon({
+        className: 'train-map-marker',
+        html: `<div class="bus-top-wrap" style="width:${S}px;height:${S}px">
+            <div class="bus-top-rot" style="width:${lenPx}px;height:${hPx}px;margin:-${(hPx / 2).toFixed(1)}px 0 0 -${(lenPx / 2).toFixed(1)}px;transform:rotate(${heading.toFixed(1)}deg) translateY(${latShift}px);${alert ? `filter:drop-shadow(0 0 3px ${alert});` : ''}">
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${TL} ${H + wall + 2}" width="${lenPx}" height="${hPx}" style="overflow:visible">${s}</svg>
+            </div></div>`,
+        iconSize: [S, S],
+        iconAnchor: [S / 2, S / 2]
+    });
+}
+
+
+        // ==========================================
+        // HUD ATAS: 3 status (ringkas / lengkap / tertutup)
+        // ==========================================
+        let hudState = 'compact';
+        function setHudState(st) {
+            hudState = st;
+            document.body.classList.toggle('hud-hidden', st === 'hidden');
+            const bar = document.getElementById('top-bar');
+            if (bar) bar.classList.toggle('hud-open', st === 'detail');
+            const b = document.getElementById('hud-toggle-detail');
+            if (b) b.textContent = st === 'detail' ? '⌃' : '⌄';
+            const pop = document.getElementById('speed-popover');
+            if (pop) pop.classList.remove('open');
+            try { localStorage.setItem('ttn_hud_state', st); } catch (e) {}
+            [60, 260, 450].forEach(t => setTimeout(() => { try { if (typeof map !== 'undefined' && map && map.invalidateSize) map.invalidateSize(); } catch (e) {} }, t));
+        }
+        function toggleHudDetail() { setHudState(hudState === 'detail' ? 'compact' : 'detail'); }
+        (function initHudState() {
+            let st = 'compact';
+            try { st = localStorage.getItem('ttn_hud_state') || 'compact'; } catch (e) {}
+            if (!['compact', 'detail', 'hidden'].includes(st)) st = 'compact';
+            const run = () => setHudState(st);
+            if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', run); else run();
+        })();
+
         const STOP_TIERS = [
             { level: 0, name: 'Bus Stop', capacity: 25, buildCost: 0, upgradeCost: 2500000, icon: '🚏', color: '#38bdf8', desc: 'Tiang rambu pemberhentian sederhana tanpa atap.' },
             { level: 1, name: 'Bus Stop dengan Kursi', capacity: 45, buildCost: 2500000, upgradeCost: 6000000, icon: '🪑', color: '#0ea5e9', desc: 'Dilengkapi bangku tunggu penumpang & papan info rute.' },
@@ -6250,10 +6704,11 @@
         // ==========================================
         // 8. MANAJEMEN HALTE, KONEKSI POI PEJALAN KAKI & SPAWN PENUMPANG
         // ==========================================
-        function getStopLeafletIcon(tierLevel, isFull) {
+        function getStopLeafletIcon(tierLevel, isFull, stopName) {
             const tier = STOP_TIERS[tierLevel] || STOP_TIERS[0];
             const zoom = map ? map.getZoom() : 12;
             const borderCol = isFull ? '#ef4444' : '#ffffff';
+            if (zoom >= STOP3D_MIN_ZOOM) return buildStop3DIcon(tierLevel, isFull, zoom, stopName, tier.color);
 
             if (tierLevel === 0) {
                 const sz = zoom <= 10 ? 7 : (zoom <= 13 ? 10 : 14);
@@ -6297,7 +6752,7 @@
 
         function refreshAllStopsVisual() {
             gameState.stops.forEach(s => {
-                s.marker.setIcon(getStopLeafletIcon(s.tierLevel, s.isFull));
+                s.marker.setIcon(getStopLeafletIcon(s.tierLevel, s.isFull, s.name));
             });
         }
 
@@ -6327,7 +6782,7 @@
 
             const tierLevel = data.tierLevel !== undefined ? data.tierLevel : 0;
             const tier = STOP_TIERS[tierLevel];
-            const icon = getStopLeafletIcon(tierLevel, false);
+            const icon = getStopLeafletIcon(tierLevel, false, data.name);
 
             const marker = L.marker(data.coords, { icon, zIndexOffset: 200 + tierLevel * 10 }).addTo(map);
             const poiTag = linkedPois.length > 0 ? `<br><span style="color:#4ade80;">🚶 Terhubung: ${linkedPois[0].name} (${linkedPois[0].distMeters}m)</span>` : '';
@@ -6372,7 +6827,7 @@
             const isFull = totalWaiting >= tier.capacity;
             if (stopObj.isFull !== isFull) {
                 stopObj.isFull = isFull;
-                stopObj.marker.setIcon(getStopLeafletIcon(stopObj.tierLevel, isFull));
+                stopObj.marker.setIcon(getStopLeafletIcon(stopObj.tierLevel, isFull, stopObj.name));
             }
             const fullTag = isFull ? ' <span style="color:#f87171;">[PENUH - UPGRADE!]</span>' : '';
             const poiTag = (stopObj.linkedPois && stopObj.linkedPois.length > 0)
@@ -9170,31 +9625,8 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
             const heading = bus.headingDeg || 0;
             const opOpacity = isOperating ? 1 : 0.55;
 
-            // Zoom >= 14: Tampilan bus detail penuh dengan livery & badge penumpang
-            if (zoom >= 14) {
-                const stateMap = {
-                    'AT_DEPOT': '💤 Istirahat Pool',
-                    'DISPATCH_TO_START': '🚀 Ke Titik Awal',
-                    'RETURNING_TO_DEPOT': '🏠 Pulang Pool',
-                    'OPERATING': `👥 ${paxCount}/${capacity}`
-                };
-                const badgeText = stateMap[bus.opState] || (isOperating ? `👥 ${paxCount}/${capacity}` : `💤 Pool`);
-                const badgeColor = bus.opState === 'OPERATING' ? '#4ade80' : (bus.opState === 'AT_DEPOT' ? '#facc15' : '#38bdf8');
-                const sigHtml = route && route.signageText
-                    ? `<span style="background:${sigBg}; color:${route.signageTextColor || '#fff'}; font-size:8px; font-weight:800; padding:0 3px; border-radius:3px; margin-right:2px;">${route.signageText}</span>`
-                    : '';
-                return L.divIcon({
-                    className: 'bus-map-marker',
-                    html: `
-                        <div style="display:flex; flex-direction:column; align-items:center; opacity:${opOpacity};">
-                            <div style="transform: scale(0.75);">${getBusSVG(model.livery)}</div>
-                            <div class="bus-pax-badge" style="color:${badgeColor};">${sigHtml}${badgeText}</div>
-                        </div>
-                    `,
-                    iconSize: [56, 36],
-                    iconAnchor: [28, 18]
-                });
-            }
+            // Zoom >= 14: sprite bus tampak atas berlivery khas tiap jenis armada (berputar mengikuti jalan)
+            if (zoom >= VEH_DETAIL_MIN_ZOOM) return buildBusDetailIcon(bus, isOperating, zoom);
 
             // Zoom 11 - 13: Kotak kendaraan proporsional berputar mengikuti arah jalan (panjang bervariasi sesuai jenis bus)
             if (zoom >= 11) {
@@ -9997,7 +10429,7 @@ function computeModalShareBreakdown() {
                     const nextPos = dhPath[Math.min(dhPath.length - 1, idx + 1)];
                     bus.headingDeg = computeSegmentBearingDeg(dhPath[prevDhIdx], nextPos);
                     bus.marker.setLatLng(curPos);
-                    if (map && map.getZoom() >= 11 && map.getZoom() < 14) {
+                    if (map && map.getZoom() >= 11) {
                         bus.marker.setIcon(buildBusLeafletDivIcon(bus, false));
                     }
 
@@ -10037,7 +10469,7 @@ function computeModalShareBreakdown() {
                     const nextPos = dhPath[Math.min(dhPath.length - 1, idx + 1)];
                     bus.headingDeg = computeSegmentBearingDeg(dhPath[prevDhIdx], nextPos);
                     bus.marker.setLatLng(curPos);
-                    if (map && map.getZoom() >= 11 && map.getZoom() < 14) {
+                    if (map && map.getZoom() >= 11) {
                         bus.marker.setIcon(buildBusLeafletDivIcon(bus, false));
                     }
 
@@ -10128,7 +10560,7 @@ function computeModalShareBreakdown() {
                 const headingChanged = Math.abs((bus.headingDeg || 0) - newHeading) > 8;
                 bus.headingDeg = newHeading;
                 bus.marker.setLatLng(currentPos);
-                if (headingChanged && map && map.getZoom() >= 11 && map.getZoom() < 14) {
+                if (headingChanged && map && map.getZoom() >= 11) {
                     bus.marker.setIcon(buildBusLeafletDivIcon(bus, true));
                 }
                 checkBusAtStops(bus, currentPos);
@@ -10228,6 +10660,9 @@ function computeModalShareBreakdown() {
             const hrs = Math.floor(gameState.gameMinutes / 60).toString().padStart(2, '0');
             const mins = Math.floor(gameState.gameMinutes % 60).toString().padStart(2, '0');
             document.getElementById('hud-time').innerText = `${HARI_ID[d.getDay()]}, ${d.getDate()} ${BULAN_ID[d.getMonth()]} ${d.getFullYear()} • ${hrs}:${mins}`;
+            const _clk = document.getElementById('hud-clock'); if (_clk) _clk.innerText = `${hrs}:${mins}`;
+            const _ds = document.getElementById('hud-date-short'); if (_ds) _ds.innerText = `${HARI_ID[d.getDay()]}, ${d.getDate()} ${BULAN_ID[d.getMonth()]}`;
+            const _pk = document.getElementById('hud-peek-text'); if (_pk) _pk.innerText = `${moneyEl.innerText} • ${hrs}:${mins}`;
 
             // Perbarui Pill Hari Besar & Waktu Seharian (Pagi/Siang/Sore/Malam/Dini Hari) di Header Kanan Atas
             const hInfo = getActiveHolidayAndMultiplier();
@@ -11796,7 +12231,7 @@ function computeModalShareBreakdown() {
         function refreshAllStopsVisual() {
             const zoom = map ? map.getZoom() : 12;
             gameState.stops.forEach(s => {
-                s.marker.setIcon(getStopLeafletIcon(s.tierLevel, s.isFull));
+                s.marker.setIcon(getStopLeafletIcon(s.tierLevel, s.isFull, s.name));
             });
             (gameState.trainStations || []).forEach(st => {
                 if (st.marker) st.marker.setIcon(buildTrainStationDivIcon(st, zoom, false));
@@ -12895,6 +13330,7 @@ function computeModalShareBreakdown() {
         // ==========================================
         function buildTrainDivIcon(trainObj, line) {
             const zoom = map ? map.getZoom() : 12;
+            if (zoom >= VEH_DETAIL_MIN_ZOOM) return buildTrainDetailIcon(trainObj, line, zoom);
             const col = (line && line.signageColor) ? line.signageColor : '#0ea5e9';
             const heading = trainObj.headingDeg || 0;
             const coachCount = Math.max(2, Math.min(16, trainObj.coachCount || trainObj.model?.defaultCoaches || 8));
