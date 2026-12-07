@@ -8263,8 +8263,29 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
             }
         }
 
-        function appendNodeToDraftDirect(type, coords, name, existingStopId, demand, tierLevel = 0, nearbyPois = []) {
-            gameState.draftNodes.push({ type, coords, name, stopId: existingStopId, demand, tierLevel, nearbyPois });
+        // ===== HALTE SEBERANG JALAN (arah balik) =====
+        const OPP_SIDE_M = 25; // jarak halte seberang dari halte asal (meter)
+        function hdgDeg(a, b) {
+            const r = Math.PI / 180, dl = (b[1] - a[1]) * r;
+            const y = Math.sin(dl) * Math.cos(b[0] * r);
+            const x = Math.cos(a[0] * r) * Math.sin(b[0] * r) - Math.sin(a[0] * r) * Math.cos(b[0] * r) * Math.cos(dl);
+            return (Math.atan2(y, x) / r + 360) % 360;
+        }
+        function fwdHeadingAt(nodes, i) {
+            const a = nodes[Math.max(0, i - 1)], b = nodes[Math.min(nodes.length - 1, i + 1)];
+            if (!a || !b || a === b) return null;
+            return hdgDeg(a.coords, b.coords);
+        }
+        // Sisi kanan arah berangkat = sisi kiri arah pulang (lalu lintas Indonesia lajur kiri)
+        function oppositeSideCoords(coords, fwdHeading) {
+            if (fwdHeading == null) return [...coords];
+            const h = (fwdHeading + 90) * Math.PI / 180;
+            return [coords[0] + OPP_SIDE_M * Math.cos(h) / 111320,
+                    coords[1] + OPP_SIDE_M * Math.sin(h) / (111320 * Math.cos(coords[0] * Math.PI / 180))];
+        }
+
+        function appendNodeToDraftDirect(type, coords, name, existingStopId, demand, tierLevel = 0, nearbyPois = [], oppSide = false) {
+            gameState.draftNodes.push({ type, coords, name, stopId: existingStopId, demand, tierLevel, nearbyPois, oppSide });
             redrawDraftMap();
             renderDraftNodesList();
             updateNewRouteFleetEstimate();
@@ -8280,16 +8301,18 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                 );
                 if (alreadySelectedStop) {
                     promptConfirmRevisitStop(alreadySelectedStop.name, () => {
+                        const oi = gameState.draftNodes.indexOf(alreadySelectedStop);
                         appendNodeToDraftDirect(
                             'STOP',
-                            [...alreadySelectedStop.coords],
+                            oppositeSideCoords(alreadySelectedStop.coords, fwdHeadingAt(gameState.draftNodes, oi)),
                             alreadySelectedStop.name,
-                            alreadySelectedStop.stopId,
+                            undefined,
                             alreadySelectedStop.demand,
                             alreadySelectedStop.tierLevel || 0,
-                            alreadySelectedStop.nearbyPois || []
+                            alreadySelectedStop.nearbyPois || [],
+                            true
                         );
-                        showToast(`✅ Titik "${alreadySelectedStop.name}" ditambahkan kembali ke jalur!`);
+                        showToast(`✅ Halte "${alreadySelectedStop.name}" arah seberang jalan ditambahkan!`);
                     });
                     return;
                 }
@@ -8339,11 +8362,14 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
             const returnLeg = [];
             for (let i = gameState.draftNodes.length - 2; i >= 0; i--) {
                 const src = gameState.draftNodes[i];
+                const isStop = src.type === 'STOP';
                 returnLeg.push({
                     type: src.type,
-                    coords: [...src.coords],
+                    coords: oppositeSideCoords(src.coords, fwdHeadingAt(gameState.draftNodes, i)),
                     name: src.name,
-                    stopId: src.stopId,
+                    stopId: isStop ? undefined : src.stopId,
+                    oppSide: isStop,
+                    tierLevel: src.tierLevel || 0,
                     demand: src.demand,
                     nearbyPois: src.nearbyPois || []
                 });
@@ -8353,7 +8379,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
             redrawDraftMap();
             renderDraftNodesList();
             updateNewRouteFleetEstimate();
-            showToast('🔄 Halte arah kembali (PP) otomatis ditambahkan!');
+            showToast('🔄 Halte arah kembali otomatis ditambahkan di seberang jalan (nama sama)!');
         }
 
         function buildPatternedNodeSequence(rawNodes, pattern) {
@@ -8715,7 +8741,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
 
             const finalizedNodes = expandedDraftNodes.map(node => {
                 if (node.type === 'STOP') {
-                    const sameCoordStop = gameState.stops.find(s => map.distance(s.coords, node.coords) < 25);
+                    const sameCoordStop = gameState.stops.find(s => map.distance(s.coords, node.coords) < (node.oppSide ? 3 : 25));
                     const stopObj = sameCoordStop || createOrRegisterStop({
                         id: node.stopId,
                         name: node.name,
@@ -9258,8 +9284,9 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                 );
                 if (alreadyInRoute) {
                     promptConfirmRevisitStop(alreadyInRoute.name, () => {
-                        applyInsertNodeIntoEditedRoute(route, 'STOP', [...alreadyInRoute.coords], alreadyInRoute.name, alreadyInRoute.stopId, alreadyInRoute.demand, true);
-                        showToast(`✅ Titik "${alreadyInRoute.name}" ditambahkan kembali ke urutan akhir rute!`);
+                        const oi = route.nodes.indexOf(alreadyInRoute);
+                        applyInsertNodeIntoEditedRoute(route, 'STOP', oppositeSideCoords(alreadyInRoute.coords, fwdHeadingAt(route.nodes, oi)), alreadyInRoute.name, undefined, alreadyInRoute.demand, true);
+                        showToast(`✅ Halte "${alreadyInRoute.name}" arah seberang jalan ditambahkan ke akhir rute!`);
                     });
                     return;
                 }
