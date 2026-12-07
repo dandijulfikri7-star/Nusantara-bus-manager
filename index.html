@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>Nusantara Bus Manager & Kereta Api - Pulau Jawa v17.0 (Jaringan Rel Se-Jawa, Stasiun Multi-Peron, Fisika Susul KA, Perlintasan Elevasi 0 & Tutorial)</title>
+    <title>Nusantara Bus Manager & Kereta Api - Pulau Jawa v17.1 (Jaringan Rel Se-Jawa, Stasiun Multi-Peron, Fisika Susul KA, Perlintasan Elevasi 0 & Tutorial)</title>
     <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" />
     <style>
         .lf-marker { cursor: pointer; }
@@ -513,6 +513,39 @@
             box-shadow: 0 0 6px #4ade80;
             pointer-events: none;
         }
+
+
+        /* ===== v17.1: bubble naik/turun & penumpang transit ===== */
+        .pax-fx { position: relative; width: 1px; height: 1px; pointer-events: none; }
+        .pax-b { position: absolute; left: 0; top: 0; min-width: 15px; height: 15px; padding: 0 4px; border-radius: 9px;
+            font: 800 9px/15px system-ui, sans-serif; text-align: center; color: #fff; white-space: nowrap; box-sizing: border-box;
+            box-shadow: 0 1px 4px rgba(0,0,0,.45); opacity: 0; pointer-events: none;
+            animation: paxIn 1.5s ease-out forwards; animation-delay: var(--d, 0s); }
+        .pax-b.up { background: #16a34a; border: 1.5px solid #bbf7d0; }
+        .pax-b.down { background: #2563eb; border: 1.5px solid #bfdbfe; animation-name: paxOut; }
+        .pax-b.ppl { min-width: 14px; width: 14px; height: 14px; padding: 0; font-size: 9px; line-height: 12px; }
+        @keyframes paxIn {
+            0%   { transform: translate(var(--x, 0px), 16px) scale(.5); opacity: 0; }
+            20%  { opacity: 1; }
+            100% { transform: translate(0px, -8px) scale(.55); opacity: 0; }
+        }
+        @keyframes paxOut {
+            0%   { transform: translate(0px, -8px) scale(.55); opacity: 0; }
+            25%  { opacity: 1; }
+            100% { transform: translate(var(--x, 0px), 20px) scale(1); opacity: 0; }
+        }
+        .pax-walker { position: relative; width: 12px; height: 18px; pointer-events: none; }
+        .pax-walker i { position: absolute; left: 3px; top: 0; width: 7px; height: 7px; border-radius: 50%;
+            background: var(--c, #f59e0b); border: 1.5px solid #fff; box-shadow: 0 0 5px var(--c, #f59e0b); }
+        .pax-walker b { position: absolute; left: 2px; top: 8px; width: 9px; height: 9px; border-radius: 4px 4px 2px 2px;
+            background: var(--c, #f59e0b); border: 1.5px solid #fff; transform-origin: 50% 0; animation: paxBob .38s ease-in-out infinite alternate; }
+        .pax-walker em { position: absolute; left: 11px; top: -5px; font-style: normal; font: 800 8px/10px system-ui, sans-serif; color: #fff;
+            background: rgba(15,23,42,.88); border-radius: 6px; padding: 0 3px; }
+        @keyframes paxBob { from { transform: rotate(-9deg) translateY(0); } to { transform: rotate(9deg) translateY(-1.5px); } }
+        #btn-routelines.on { background: #f59e0b !important; color: #0f172a !important; }
+        .pax-pend-pin { width: 20px; height: 20px; border-radius: 50%; background: #f59e0b; color: #0f172a; border: 2px solid #fff;
+            font: 800 11px/16px system-ui, sans-serif; text-align: center; box-shadow: 0 0 8px rgba(245,158,11,.9); }
+        .pax-pend-pin.cp { background: #a78bfa; }
 
         /* Modal Share Breakdown Bars */
         .modal-share-bar {
@@ -1690,6 +1723,7 @@
                 <button class="secondary" onclick="toggleBulldozeMode()" id="btn-bulldoze" title="Mode Bulldoze: Klik halte, stasiun, rel, pool bus, atau depo KA di peta untuk menghapus">🚜 Hapus</button>
                 <button style="background:#0284c7;" onclick="openTutorialModal()" id="btn-tutorial" title="Panduan Gameplay & Cara Menggunakan Tools">📖 Tutorial</button>
                 <button class="secondary" onclick="togglePotentialHeat()" id="btn-potensi" title="Peta potensi penumpang berdasarkan jumlah penduduk tiap wilayah">🔥 Potensi</button>
+                <button class="secondary" onclick="toggleRouteLines()" id="btn-routelines" title="Sembunyikan / tampilkan garis rute di peta agar bus terlihat jelas">〰️ Garis Rute</button>
                 <button class="secondary" onclick="toggleMapTheme()" id="btn-theme">🌗</button>
             </div>
         </div></div></div>
@@ -5230,6 +5264,7 @@ function buildTrainDetailIcon(trainObj, line, zoom) {
             draftNodes: [],
             editingRouteId: null,
             insertingToEditRouteMode: null,
+            multiAddEdit: null,
             inspectingStopId: null,
             inspectingBusId: null,
             followingBusId: null,
@@ -5356,6 +5391,16 @@ function buildTrainDetailIcon(trainObj, line, zoom) {
         }
 
         function undoLastDraftNode() {
+            if (gameState.multiAddEdit) {
+                if (gameState.multiAddEdit.pending.length) {
+                    gameState.multiAddEdit.pending.pop();
+                    redrawMultiAddMarkers();
+                    updateMultiAddBanner();
+                } else {
+                    showToast('Belum ada titik baru untuk dibatalkan.');
+                }
+                return;
+            }
             if (editingMapRouteId) {
                 const route = gameState.routes.find(r => r.id === editingMapRouteId);
                 if (route && route.nodes.length > 2) {
@@ -5377,6 +5422,7 @@ function buildTrainDetailIcon(trainObj, line, zoom) {
         }
 
         async function confirmFloatingRouteAction() {
+            if (gameState.multiAddEdit) { finishMultiAddEdit(true); return; }
             if (editingMapRouteId) {
                 const route = gameState.routes.find(r => r.id === editingMapRouteId);
                 if (route) {
@@ -5399,6 +5445,7 @@ function buildTrainDetailIcon(trainObj, line, zoom) {
         }
 
         function cancelFloatingRouteAction() {
+            if (gameState.multiAddEdit) { finishMultiAddEdit(false); return; }
             if (editingMapRouteId) {
                 editingMapRouteId = null;
                 clearDraftLayers();
@@ -5502,6 +5549,7 @@ function buildTrainDetailIcon(trainObj, line, zoom) {
             const _pc = document.getElementById('potensi-chip'); if (_pc) _pc.style.display = 'none';
             const _pb = document.getElementById('btn-potensi'); if (_pb) _pb.classList.remove('on');
             applyMapThemeFilter();
+            applyRouteLineVisibility();
             setTimeout(() => map.invalidateSize(), 200);
 
             map.on('dragstart', () => {
@@ -6101,6 +6149,7 @@ function buildTrainDetailIcon(trainObj, line, zoom) {
             // Pulihkan Trayek
             (data.routes || []).forEach(r => {
                 const permanentLine = L.polyline(r.pathCoords, { color: r.signageColor || '#0284c7', weight: 5, opacity: 0.9 }).addTo(map);
+                if (routeLinesHidden) map.removeLayer(permanentLine);
                 const routeObj = {
                     ...r,
                     polyline: permanentLine,
@@ -6108,7 +6157,7 @@ function buildTrainDetailIcon(trainObj, line, zoom) {
                 };
                 permanentLine.on('click', (e) => {
                     if (gameState.isRailBuilderActive) return; // mode bangun rel: biarkan klik diteruskan ke peta
-                L.DomEvent.stopPropagation(e);
+                    if (!gameState.insertingToEditRouteMode) L.DomEvent.stopPropagation(e);
                     if (!gameState.isBuildingRoute && !gameState.insertingToEditRouteMode) {
                         openRouteEditor(routeObj.id);
                     }
@@ -7991,8 +8040,11 @@ function buildTrainDetailIcon(trainObj, line, zoom) {
                 } else if (gameState.insertingToEditRouteMode) {
                     const isStop = gameState.insertingToEditRouteMode === 'STOP';
                     if (isStop) {
-                        const detectedName = await fetchIndonesianAreaName(coords[0], coords[1]);
-                        handleInsertNodeIntoEditedRoute(coords, detectedName, null, 65);
+                        const item = handleInsertNodeIntoEditedRoute(coords, getInstantLocalAreaName(coords[0], coords[1]), null, 65);
+                        if (item) {
+                            const detectedName = await fetchIndonesianAreaName(coords[0], coords[1]);
+                            if (detectedName && gameState.multiAddEdit && gameState.multiAddEdit.pending.includes(item)) item.name = detectedName;
+                        }
                     } else {
                         handleInsertNodeIntoEditedRoute(coords, `Cekpoin Jalan`, null, 0);
                     }
@@ -8792,6 +8844,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
 
             const { pathCoords, distanceKm } = await fetchOSRMRoadPath(finalizedNodes);
             const permanentLine = L.polyline(pathCoords, { color: signageColor, weight: 5, opacity: 0.9 }).addTo(map);
+            if (routeLinesHidden) map.removeLayer(permanentLine);
 
             const stopsOnly = finalizedNodes.filter(n => n.type === 'STOP');
             const avgDemand = stopsOnly.reduce((acc, s) => acc + s.demand, 0) / stopsOnly.length;
@@ -8827,7 +8880,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
 
             permanentLine.on('click', (e) => {
                 if (gameState.isRailBuilderActive) return; // mode bangun rel: biarkan klik diteruskan ke peta
-                L.DomEvent.stopPropagation(e);
+                if (!gameState.insertingToEditRouteMode) L.DomEvent.stopPropagation(e);
                 if (!gameState.isBuildingRoute && !gameState.insertingToEditRouteMode) {
                     openRouteEditor(newRoute.id);
                 }
@@ -9266,17 +9319,21 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
         }
 
         function insertNodeOnMapFromEdit(nodeType) {
+            const route = gameState.routes.find(r => r.id === gameState.editingRouteId);
+            if (!route) return;
             gameState.insertingToEditRouteMode = nodeType;
+            gameState.multiAddEdit = { routeId: route.id, nodeType, pending: [] };
             document.getElementById('route-modal').style.display = 'none';
             if (window.innerWidth <= 768) toggleSidebar(false);
             const banner = document.getElementById('action-banner');
-            banner.style.display = 'block';
-            banner.innerText = nodeType === 'STOP' 
-                ? 'Tap halte / jalan di peta untuk menambahkan titik ke rute (klik halte lama untuk rute balik manual)...'
-                : 'Tap ruas jalan/tol di peta untuk menyisipkan CEKPOIN JALAN...';
+            banner.style.display = 'none';
+            updateMultiAddBanner();
+            showToast(nodeType === 'STOP'
+                ? '📍 Tap peta / halte untuk menambah halte sebanyak apa pun, lalu tekan ✓ bila selesai.'
+                : '📍 Tap ruas jalan untuk menambah cekpoin sebanyak apa pun, lalu tekan ✓ bila selesai.');
         }
 
-        function applyInsertNodeIntoEditedRoute(route, mode, coords, name, existingStopId, demand, appendToEnd = false, nodeCoords = null) {
+        function applyInsertNodeIntoEditedRoute(route, mode, coords, name, existingStopId, demand, appendToEnd = false, nodeCoords = null, reopen = true) {
             if (mode === 'STOP') {
                 const stopObj = createOrRegisterStop({
                     id: existingStopId,
@@ -9296,17 +9353,21 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                 const insertPos = Math.max(1, route.nodes.length - 1);
                 route.nodes.splice(insertPos, 0, { type: 'CHECKPOINT', name: `Cekpoin #${route.nodes.filter(n=>n.type==='CHECKPOINT').length + 1}`, coords });
             }
-            openRouteEditor(route.id);
+            if (reopen) openRouteEditor(route.id);
         }
 
+        // Menambahkan titik ke daftar tunggu (belum dipasang ke rute sebelum ✓ ditekan). Mengembalikan item agar nama bisa diperbarui.
         function handleInsertNodeIntoEditedRoute(coords, name, existingStopId, demand) {
-            const route = gameState.routes.find(r => r.id === gameState.editingRouteId);
-            const mode = gameState.insertingToEditRouteMode;
-            gameState.insertingToEditRouteMode = null;
-            document.getElementById('action-banner').style.display = 'none';
-            if (!route) return;
+            const ma = gameState.multiAddEdit;
+            const route = ma ? gameState.routes.find(r => r.id === ma.routeId) : null;
+            if (!ma || !route) return null;
+            const mode = ma.nodeType;
 
             if (mode === 'STOP') {
+                const sameAsPending = ma.pending.find(it => it.mode === 'STOP' && (
+                    (existingStopId && it.existingStopId === existingStopId) || map.distance(it.coords, coords) < 40));
+                if (sameAsPending) { showToast('Titik ini sudah kamu tambahkan barusan.'); return null; }
+
                 const alreadyInRoute = route.nodes.find(n =>
                     n.type === 'STOP' && (
                         (existingStopId && n.stopId && existingStopId === n.stopId) ||
@@ -9318,15 +9379,23 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                         const oi = route.nodes.indexOf(alreadyInRoute);
                         const bs = gameState.stops.find(x => x.id === alreadyInRoute.stopId);
                         const oc = bs ? attachOppPlatform(bs, bs.oppCoords || oppositeSideCoords(bs.coords, fwdHeadingAt(route.nodes, oi))) : alreadyInRoute.coords;
-                        applyInsertNodeIntoEditedRoute(route, 'STOP', [...alreadyInRoute.coords], alreadyInRoute.name, alreadyInRoute.stopId, alreadyInRoute.demand, true, oc);
-                        showToast(`✅ Halte "${alreadyInRoute.name}" (peron seberang) ditambahkan ke akhir rute!`);
+                        if (!gameState.multiAddEdit) return;
+                        gameState.multiAddEdit.pending.push({ mode: 'STOP', coords: [...alreadyInRoute.coords], name: alreadyInRoute.name, existingStopId: alreadyInRoute.stopId, demand: alreadyInRoute.demand, appendToEnd: true, nodeCoords: oc });
+                        redrawMultiAddMarkers();
+                        updateMultiAddBanner();
+                        showToast(`✅ Halte "${alreadyInRoute.name}" (peron seberang) masuk daftar tambah.`);
                     });
-                    return;
+                    return null;
                 }
             }
 
-            applyInsertNodeIntoEditedRoute(route, mode, coords, name, existingStopId, demand, false);
+            const item = { mode, coords: [...coords], name, existingStopId: existingStopId || null, demand, appendToEnd: false, nodeCoords: null };
+            ma.pending.push(item);
+            redrawMultiAddMarkers();
+            updateMultiAddBanner();
+            return item;
         }
+
         function quickAddBusToEditedRoute() {
             const route = gameState.routes.find(r => r.id === gameState.editingRouteId);
             if (!route) return;
@@ -10616,6 +10685,19 @@ function computeModalShareBreakdown() {
                     }
                 }
 
+                // Berhenti sebentar di halte sampai penumpang turun/naik
+                if (bus.dwellTicks > 0) {
+                    bus.dwellTicks--;
+                    const idleFuelD = 0.008 * bus.model.fuelCostPerKm * opexMult * fuelDiscountMult;
+                    gameState.money -= idleFuelD;
+                    bus.fuelSpentToday += idleFuelD;
+                    gameState.financeToday.fuelExpense += idleFuelD;
+                    if (bus.dwellTicks === 0 && bus.marker) {
+                        bus.marker.setTooltipContent(`<b>🚌 ${bus.code}</b> (${bus.model.name})<br>Trayek: ${bus.route.name}`);
+                    }
+                    return;
+                }
+
                 const condFactor = 0.4 + (bus.condition / 100) * 0.6;
                 const stepMove = Math.max(1, Math.round((bus.model.speedKmh / 25) * condFactor));
 
@@ -10651,10 +10733,215 @@ function computeModalShareBreakdown() {
                     bus.marker.setIcon(buildBusLeafletDivIcon(bus, true));
                 }
                 checkBusAtStops(bus, currentPos);
+                updateBusPendingDwell(bus, currentPos, path);
             });
 
             // Simulasi pergerakan Kereta Api (KRL, KA Lokal, KA Jarak Jauh, Whoosh)
             simulateTrainTick(opexMult, fuelDiscountMult);
+        }
+
+
+        // ==========================================
+        // v17.1 — SEMBUNYIKAN GARIS RUTE
+        // ==========================================
+        let routeLinesHidden = false;
+        try { routeLinesHidden = localStorage.getItem('nusantara_hide_route_lines') === '1'; } catch (e) {}
+
+        function applyRouteLineVisibility() {
+            if (!map) return;
+            const lines = [];
+            (gameState.routes || []).forEach(r => { if (r.polyline) lines.push(r.polyline); });
+            (gameState.trainLines || []).forEach(t => (t.segmentLayers || []).forEach(l => lines.push(l)));
+            lines.forEach(l => {
+                const has = map.hasLayer(l);
+                if (routeLinesHidden && has) map.removeLayer(l);
+                else if (!routeLinesHidden && !has) l.addTo(map);
+            });
+            const btn = document.getElementById('btn-routelines');
+            if (btn) {
+                btn.classList.toggle('on', routeLinesHidden);
+                btn.innerText = routeLinesHidden ? '〰️ Rute: Hilang' : '〰️ Garis Rute';
+            }
+        }
+
+        function toggleRouteLines() {
+            routeLinesHidden = !routeLinesHidden;
+            try { localStorage.setItem('nusantara_hide_route_lines', routeLinesHidden ? '1' : '0'); } catch (e) {}
+            applyRouteLineVisibility();
+            showToast(routeLinesHidden ? '〰️ Garis rute disembunyikan. Tekan lagi untuk menampilkan.' : '〰️ Garis rute ditampilkan kembali.');
+        }
+
+        // ==========================================
+        // v17.1 — BUBBLE NAIK/TURUN & PENUMPANG TRANSIT ANTAR HALTE/STASIUN
+        // ==========================================
+        const PAX_FX_MIN_ZOOM = 15;
+        let activePaxFx = 0;
+        let activePaxWalkers = 0;
+
+        function paxFxVisible(coords) {
+            if (!map || !coords) return false;
+            if (map.getZoom() < PAX_FX_MIN_ZOOM) return false;
+            try { return map.getBounds().contains(coords); } catch (e) { return false; }
+        }
+
+        function spawnPaxBubbles(coords, boarded, alighted) {
+            if (!paxFxVisible(coords) || activePaxFx >= 18) return;
+            let html = '';
+            let k = 0;
+            const add = (cls, txt, x, d) => { html += `<span class="pax-b ${cls}" style="--x:${x}px; --d:${d}s;">${txt}</span>`; };
+            if (alighted > 0) {
+                const n = Math.min(3, alighted);
+                for (let i = 0; i < n; i++) add('down ppl', '🧍', -8 - i * 9 + (i % 2) * 4, (i * 0.18).toFixed(2));
+                add('down', '−' + alighted, -26, (n * 0.18).toFixed(2));
+                k++;
+            }
+            if (boarded > 0) {
+                const n = Math.min(3, boarded);
+                for (let i = 0; i < n; i++) add('up ppl', '🧍', 10 + i * 9 - (i % 2) * 4, (0.25 + i * 0.18).toFixed(2));
+                add('up', '+' + boarded, 20, (0.25 + n * 0.18).toFixed(2));
+                k++;
+            }
+            if (!k) return;
+            activePaxFx++;
+            const m = L.marker(coords, {
+                interactive: false, zIndexOffset: 900,
+                icon: L.divIcon({ className: '', html: `<div class="pax-fx">${html}</div>`, iconSize: [1, 1], iconAnchor: [0, 0] })
+            }).addTo(map);
+            setTimeout(() => { try { if (map.hasLayer(m)) map.removeLayer(m); } catch (e) {} activePaxFx = Math.max(0, activePaxFx - 1); }, 2400);
+        }
+
+        function runPaxWalker(from, to, color, count, delayMs) {
+            if (!paxFxVisible(from) && !paxFxVisible(to)) return;
+            if (activePaxWalkers >= 10) return;
+            activePaxWalkers++;
+            const dur = Math.max(2200, Math.min(4200, map.distance(from, to) * 18));
+            const trail = L.polyline([from, to], { color, weight: 2, opacity: 0.6, dashArray: '3, 5', interactive: false }).addTo(map);
+            const wk = L.marker(from, {
+                interactive: false, zIndexOffset: 880,
+                icon: L.divIcon({ className: '', html: `<div class="pax-walker" style="--c:${color};"><i></i><b></b>${count > 1 ? `<em>×${count}</em>` : ''}</div>`, iconSize: [12, 18], iconAnchor: [6, 18] })
+            });
+            let t0 = null;
+            const startAt = performance.now() + (delayMs || 0);
+            const step = (now) => {
+                if (now < startAt) { requestAnimationFrame(step); return; }
+                if (t0 === null) { t0 = now; try { wk.addTo(map); } catch (e) {} }
+                const t = Math.min(1, (now - t0) / dur);
+                const e = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+                try { wk.setLatLng([from[0] + (to[0] - from[0]) * e, from[1] + (to[1] - from[1]) * e]); } catch (er) {}
+                if (t < 1) { requestAnimationFrame(step); return; }
+                try { if (map.hasLayer(wk)) map.removeLayer(wk); if (map.hasLayer(trail)) map.removeLayer(trail); } catch (er) {}
+                activePaxWalkers = Math.max(0, activePaxWalkers - 1);
+            };
+            requestAnimationFrame(step);
+        }
+
+        function findNearbyTransferNodes(stopObj) {
+            const out = [];
+            (gameState.stops || []).forEach(o => {
+                if (o.id === stopObj.id) return;
+                const d = map.distance(stopObj.coords, o.coords);
+                if (d <= WALKING_RADIUS_METERS && d > 8) out.push({ coords: o.coords, dist: d, isStation: false });
+            });
+            (gameState.trainStations || []).forEach(st => {
+                const d = map.distance(stopObj.coords, st.coords);
+                if (d <= WALKING_RADIUS_METERS && d > 8) out.push({ coords: st.coords, dist: d, isStation: true });
+            });
+            out.sort((a, b) => (b.isStation - a.isStation) || (a.dist - b.dist));
+            return out;
+        }
+
+        function onBusDwellStart(bus, stopObj, boarded, alighted) {
+            if (!stopObj || !map) return;
+            const c = stopObj.coords;
+            if (!paxFxVisible(c)) return;
+            spawnPaxBubbles(c, boarded, alighted);
+            const nodes = findNearbyTransferNodes(stopObj);
+            if (!nodes.length) return;
+            if (alighted > 0) {
+                const tgt = nodes[0];
+                runPaxWalker(c, tgt.coords, tgt.isStation ? '#a78bfa' : '#f59e0b', Math.max(1, Math.ceil(alighted / 3)), 250);
+                if (alighted > 6 && nodes[1]) runPaxWalker(c, nodes[1].coords, nodes[1].isStation ? '#a78bfa' : '#f59e0b', Math.max(1, Math.ceil(alighted / 6)), 700);
+            }
+            if (boarded > 0) {
+                const src = nodes[nodes.length > 1 ? 1 : 0];
+                runPaxWalker(src.coords, c, '#22d3ee', Math.max(1, Math.ceil(boarded / 3)), 0);
+            }
+        }
+
+        // Bus berhenti sebentar di halte sampai penumpang turun/naik
+        function updateBusPendingDwell(bus, currentPos, path) {
+            const pd = bus.pendingDwell;
+            if (!pd) return;
+            const d = map.distance(currentPos, pd.coords);
+            if (!pd.best || d < pd.best.d) pd.best = { d, idx: bus.pathIdx };
+            const wrapped = bus.pathIdx < pd.best.idx;
+            if (d < 25 || d > pd.best.d + 8 || wrapped) {
+                if (!wrapped && path[pd.best.idx]) {
+                    bus.pathIdx = pd.best.idx;
+                    bus.marker.setLatLng(path[bus.pathIdx]);
+                }
+                const total = pd.boarded + pd.alighted;
+                bus.dwellTicks = Math.min(22, 7 + Math.ceil(total / 5));
+                const stopObj = gameState.stops.find(s => s.id === pd.stopId);
+                bus.pendingDwell = null;
+                try {
+                    bus.marker.setTooltipContent(`<b>🚌 ${bus.code}</b> (${bus.model.name})<br>🚏 Berhenti di ${stopObj ? stopObj.name : 'halte'}: ${pd.alighted} turun, ${pd.boarded} naik`);
+                } catch (e) {}
+                onBusDwellStart(bus, stopObj, pd.boarded, pd.alighted);
+            }
+        }
+
+        // ---- Edit halte rute: tambah banyak titik lalu konfirmasi ✓ ----
+        let multiAddMarkers = [];
+
+        function clearMultiAddMarkers() {
+            multiAddMarkers.forEach(m => { try { if (map.hasLayer(m)) map.removeLayer(m); } catch (e) {} });
+            multiAddMarkers = [];
+        }
+
+        function redrawMultiAddMarkers() {
+            clearMultiAddMarkers();
+            const ma = gameState.multiAddEdit;
+            if (!ma) return;
+            ma.pending.forEach((it, i) => {
+                const m = L.marker(it.nodeCoords || it.coords, {
+                    interactive: false, zIndexOffset: 700,
+                    icon: L.divIcon({ className: '', html: `<div class="pax-pend-pin ${it.mode === 'STOP' ? '' : 'cp'}">${i + 1}</div>`, iconSize: [20, 20], iconAnchor: [10, 10] })
+                }).addTo(map);
+                multiAddMarkers.push(m);
+            });
+        }
+
+        function updateMultiAddBanner() {
+            const ma = gameState.multiAddEdit;
+            if (!ma) return;
+            const stops = ma.pending.filter(i => i.mode === 'STOP').length;
+            const cps = ma.pending.length - stops;
+            setFloatingRouteUI(true, `Tambah titik: ${stops} halte${cps ? ` + ${cps} cekpoin` : ''} baru • tekan ✓ bila selesai`);
+            const buildBtn = document.getElementById('btn-banner-build');
+            if (buildBtn) { buildBtn.innerText = 'Selesai ✓'; buildBtn.disabled = false; }
+        }
+
+        function finishMultiAddEdit(apply) {
+            const ma = gameState.multiAddEdit;
+            gameState.multiAddEdit = null;
+            gameState.insertingToEditRouteMode = null;
+            clearMultiAddMarkers();
+            setFloatingRouteUI(false);
+            const banner = document.getElementById('action-banner');
+            if (banner) banner.style.display = 'none';
+            if (!ma) return;
+            const route = gameState.routes.find(r => r.id === ma.routeId);
+            if (!route) return;
+            let added = 0;
+            if (apply) {
+                ma.pending.forEach(it => {
+                    applyInsertNodeIntoEditedRoute(route, it.mode, it.coords, it.name, it.existingStopId, it.demand, !!it.appendToEnd, it.nodeCoords || null, false);
+                    added++;
+                });
+            }
+            openRouteEditor(route.id);
+            if (added) showToast(`✅ ${added} titik ditambahkan ke rute. Tekan "Simpan Perubahan" untuk menghitung ulang jalur.`);
         }
 
         function checkBusAtStops(bus, currentPos) {
@@ -10664,7 +10951,8 @@ function computeModalShareBreakdown() {
                 const distMeters = map.distance(currentPos, node.coords);
                 if (distMeters < 450 && bus.lastVisitedStopId !== node.stopId) {
                     bus.lastVisitedStopId = node.stopId;
-                    processBusStopBoardingAndAlighting(bus, node.stopId);
+                    const res = processBusStopBoardingAndAlighting(bus, node.stopId) || { boarded: 0, alighted: 0 };
+                    bus.pendingDwell = { stopId: node.stopId, coords: node.coords, boarded: res.boarded, alighted: res.alighted, best: null };
                     break;
                 }
             }
@@ -10679,9 +10967,12 @@ function computeModalShareBreakdown() {
             if (!stopObj) return;
 
             const isTerminus = (stopId === routeStops[routeStops.length - 1].stopId);
+            let alightedCount = 0, boardedCount = 0;
             if (isTerminus) {
+                alightedCount = bus.onboardPax.reduce((sm, p) => sm + p.count, 0);
                 bus.onboardPax = [];
             } else {
+                alightedCount = bus.onboardPax.filter(p => p.destStopId === stopId).reduce((sm, p) => sm + p.count, 0);
                 bus.onboardPax = bus.onboardPax.filter(p => p.destStopId !== stopId);
             }
 
@@ -10696,6 +10987,7 @@ function computeModalShareBreakdown() {
                     if (boardingCount > 0) {
                         entry.count -= boardingCount;
                         availableSeats -= boardingCount;
+                        boardedCount += boardingCount;
 
                         const existingGroup = bus.onboardPax.find(p => p.destStopId === entry.destStopId);
                         if (existingGroup) existingGroup.count += boardingCount;
@@ -10720,6 +11012,7 @@ function computeModalShareBreakdown() {
             refreshStopMarkerVisual(stopObj);
             const isOp = isWithinOperatingHours(gameState.gameMinutes, bus.route.startTime, bus.route.endTime);
             bus.marker.setIcon(buildBusLeafletDivIcon(bus, isOp));
+            return { boarded: boardedCount, alighted: alightedCount };
         }
 
         function updateHUD() {
@@ -10874,7 +11167,7 @@ function computeModalShareBreakdown() {
         // ==========================================
         // 15. SUBWAY BUILDER RAIL CONSTRUCTION STUDIO, JARINGAN REL SE-JAWA AKURAT,
         //     BIAYA ADAPTIF TINGKAT KESULITAN, STASIUN MULTI-PERON (2-6 PERON),
-        //     FISIKA SUSUL KA & SINYAL BLOK ANTI-TABRAKAN, PERLINTASAN ELEVASI 0 & TUTORIAL (v17.0)
+        //     FISIKA SUSUL KA & SINYAL BLOK ANTI-TABRAKAN, PERLINTASAN ELEVASI 0 & TUTORIAL (v17.1)
         // ==========================================
         let railTrackLayers = [];
         let draftRailPolyline = null;
@@ -13342,6 +13635,7 @@ function computeModalShareBreakdown() {
                 });
                 line.bindTooltip(`<b>🚆 [${trainLine.signageText}] ${trainLine.name}</b><br>Klik garis lini untuk Info Rute & Edit Stasiun`);
                 trainLine.segmentLayers.push(line);
+                if (routeLinesHidden) map.removeLayer(line);
             }
         }
 
