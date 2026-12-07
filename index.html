@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>Nusantara Bus Manager & Kereta Api - Pulau Jawa v17.1 (Jaringan Rel Se-Jawa, Stasiun Multi-Peron, Fisika Susul KA, Perlintasan Elevasi 0 & Tutorial)</title>
+    <title>Nusantara Bus Manager & Kereta Api - Pulau Jawa v17.2 (Jaringan Rel Se-Jawa, Stasiun Multi-Peron, Fisika Susul KA, Perlintasan Elevasi 0 & Tutorial)</title>
     <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" />
     <style>
         .lf-marker { cursor: pointer; }
@@ -515,7 +515,7 @@
         }
 
 
-        /* ===== v17.1: bubble naik/turun & penumpang transit ===== */
+        /* ===== v17.2: bubble naik/turun & penumpang transit ===== */
         .pax-fx { position: relative; width: 1px; height: 1px; pointer-events: none; }
         .pax-b { position: absolute; left: 0; top: 0; min-width: 15px; height: 15px; padding: 0 4px; border-radius: 9px;
             font: 800 9px/15px system-ui, sans-serif; text-align: center; color: #fff; white-space: nowrap; box-sizing: border-box;
@@ -1492,6 +1492,10 @@
         .rail-type-chip[data-rtype="HSR"].active { background: linear-gradient(135deg,#ef4444,#991b1b); color:#fff; border-color:#fecaca; box-shadow:0 0 10px rgba(239,68,68,.6); }
         .rail-type-chip[data-rtype="MRT"].active { background: linear-gradient(135deg,#14b8a6,#0f766e); color:#fff; border-color:#99f6e4; box-shadow:0 0 10px rgba(20,184,166,.6); }
         .rail-type-chip[data-rtype="TREM"].active { background: linear-gradient(135deg,#f59e0b,#b45309); color:#fff; border-color:#fde68a; box-shadow:0 0 10px rgba(245,158,11,.6); }
+        .rail-lane-bar { display: flex; gap: 4px; margin: 2px 0 2px; }
+        .rail-lane-chip { flex: 1 1 0; padding: 5px 4px; font-size: 10px; font-weight: 800; border-radius: 9px; border: 1px solid rgba(148,163,184,.35);
+            background: linear-gradient(180deg, #1e293b, #0f172a); color: #cbd5e1; cursor: pointer; white-space: nowrap; }
+        .rail-lane-chip.active { background: linear-gradient(135deg,#0ea5e9,#0369a1); color:#fff; border-color:#bae6fd; box-shadow:0 0 10px rgba(14,165,233,.55); }
         .rail-type-hint { font-size: 9px; color: #94a3b8; margin: 2px 0 4px; line-height: 1.3; }
         .rail-elev-chip:disabled { cursor: not-allowed; }
 
@@ -1823,6 +1827,13 @@
                         <button type="button" class="rail-type-chip" data-rtype="MRT" onclick="setRailBuildType('MRT')">🚇 MRT/LRT</button>
                         <button type="button" class="rail-type-chip" data-rtype="TREM" onclick="setRailBuildType('TREM')">🚋 Trem</button>
                     </div>
+                    <div style="font-size:9px; color:#94a3b8; margin-top:2px;">Jumlah jalur rel yang dibangun:</div>
+                    <div id="rail-lane-bar" class="rail-lane-bar">
+                        <button type="button" class="rail-lane-chip active" data-lanes="1" onclick="setRailLanes(1)">➖ Single</button>
+                        <button type="button" class="rail-lane-chip" data-lanes="2" onclick="setRailLanes(2)">⏸ DT (2)</button>
+                        <button type="button" class="rail-lane-chip" data-lanes="4" onclick="setRailLanes(4)">☰ DDT (4)</button>
+                    </div>
+                    <div id="rail-lane-hint" class="rail-type-hint">Single: 1 jalur dipakai dua arah (persilangan hanya di stasiun). Biaya ×1.</div>
                     <div id="rail-type-hint" class="rail-type-hint">🚆 Rel kereta api konvensional (KRL, KA Lokal, KA Antar Kota). (×1 biaya)</div>
 
                     <div class="rail-tool-grid">
@@ -2154,6 +2165,20 @@
                                 <label>Tarif Tiket KA (Rp)</label>
                                 <input type="number" id="train-line-fare" value="4000" step="500">
                             </div>
+                        </div>
+                        <div style="margin-top:6px; background:#131b2e; border:1px solid #334155; border-radius:8px; padding:6px;">
+                            <label style="margin-top:0;">💰 Skema Tarif KA</label>
+                            <select id="train-fare-mode" style="margin-bottom:4px;">
+                                <option value="KM" selected>Berdasarkan Kilometer</option>
+                                <option value="FLAT">Tarif Tetap (flat)</option>
+                            </select>
+                            <div class="form-row-2">
+                                <div><label style="margin-top:0;">Tarif dasar (Rp)</label><input type="number" id="train-fare-base" value="3000" step="500"></div>
+                                <div><label style="margin-top:0;">Km tercakup dasar</label><input type="number" id="train-fare-free" value="25" step="1" min="0"></div>
+                            </div>
+                            <label>Tambahan per km berikutnya (Rp/km)</label>
+                            <input type="number" id="train-fare-perkm" value="120" step="10" min="0">
+                            <div style="font-size:9px; color:#94a3b8; margin-top:3px;">Tarif = dasar + (jarak − km tercakup) × Rp/km. Jarak dihitung dari stasiun naik ke stasiun tujuan. Mode flat memakai kolom Tarif di atas.</div>
                         </div>
 
                         <div class="form-row-2">
@@ -5237,6 +5262,7 @@ function buildTrainDetailIcon(trainObj, line, zoom) {
             isBuildingRail: false,
             railClickMode: 'STATION',
             railElevation: 0,
+            railLanes: 1,
             railBuildType: 'KA',
             railSnapMode: 'REAL_RAIL', // 'REAL_RAIL' | 'PARALLEL_RAIL' | 'ROAD_ALIGN' | 'FREEHAND'
             draftRailNodes: [],
@@ -5973,7 +5999,8 @@ function buildTrainDetailIcon(trainObj, line, zoom) {
                     coords: tk.coords,
                     elevation: tk.elevation || 0,
                     distanceKm: tk.distanceKm || 0,
-                    railType: tk.railType || 'KA'
+                    railType: tk.railType || 'KA',
+                    lanes: tk.lanes || 1
                 })),
                 trainStations: (gameState.trainStations || []).map(st => ({
                     id: st.id,
@@ -6006,6 +6033,10 @@ function buildTrainDetailIcon(trainObj, line, zoom) {
                     serviceType: tl.serviceType,
                     pattern: tl.pattern || 'PP',
                     fare: tl.fare,
+                    fareMode: tl.fareMode || 'FLAT',
+                    fareBase: tl.fareBase,
+                    fareFreeKm: tl.fareFreeKm,
+                    farePerKm: tl.farePerKm,
                     startTime: tl.startTime,
                     endTime: tl.endTime,
                     headway: tl.headway,
@@ -10742,7 +10773,7 @@ function computeModalShareBreakdown() {
 
 
         // ==========================================
-        // v17.1 — SEMBUNYIKAN GARIS RUTE
+        // v17.2 — SEMBUNYIKAN GARIS RUTE
         // ==========================================
         let routeLinesHidden = false;
         try { routeLinesHidden = localStorage.getItem('nusantara_hide_route_lines') === '1'; } catch (e) {}
@@ -10772,7 +10803,7 @@ function computeModalShareBreakdown() {
         }
 
         // ==========================================
-        // v17.1 — BUBBLE NAIK/TURUN & PENUMPANG TRANSIT ANTAR HALTE/STASIUN
+        // v17.2 — BUBBLE NAIK/TURUN & PENUMPANG TRANSIT ANTAR HALTE/STASIUN
         // ==========================================
         const PAX_FX_MIN_ZOOM = 15;
         let activePaxFx = 0;
@@ -11167,7 +11198,7 @@ function computeModalShareBreakdown() {
         // ==========================================
         // 15. SUBWAY BUILDER RAIL CONSTRUCTION STUDIO, JARINGAN REL SE-JAWA AKURAT,
         //     BIAYA ADAPTIF TINGKAT KESULITAN, STASIUN MULTI-PERON (2-6 PERON),
-        //     FISIKA SUSUL KA & SINYAL BLOK ANTI-TABRAKAN, PERLINTASAN ELEVASI 0 & TUTORIAL (v17.1)
+        //     FISIKA SUSUL KA & SINYAL BLOK ANTI-TABRAKAN, PERLINTASAN ELEVASI 0 & TUTORIAL (v17.2)
         // ==========================================
         let railTrackLayers = [];
         let draftRailPolyline = null;
@@ -12277,13 +12308,15 @@ function computeModalShareBreakdown() {
             const crossings = elev === 0 ? Math.max(0, Math.floor(distKm * 1.6)) : 0;
             const crossingCost = crossings * Math.round(350000 * getRailDifficultyMult());
             const rtype = getRailType(gameState.railBuildType || 'KA');
-            const segCost = Math.round((distKm * costPerKm + crossingCost) * rtype.costMult);
-            const segMaint = Math.round(distKm * 45000 * meta.maintMult * rtype.maintMult * getModeConfig().opexMult);
+            const laneCfg = getRailLaneCfg(gameState.railLanes || 1);
+            const segCost = Math.round((distKm * costPerKm + crossingCost) * rtype.costMult * laneCfg.costMult);
+            const segMaint = Math.round(distKm * 45000 * meta.maintMult * rtype.maintMult * laneCfg.maintMult * getModeConfig().opexMult);
 
             const segObj = {
                 id: 'bp_seg_' + Date.now() + Math.floor(Math.random() * 900),
                 coords: [...activeRailStrokeCoords],
                 railType: gameState.railBuildType || 'KA',
+                lanes: gameState.railLanes || 1,
                 elevation: elev,
                 distanceKm: distKm,
                 cost: segCost,
@@ -12450,7 +12483,8 @@ function computeModalShareBreakdown() {
                     coords: seg.coords,
                     elevation: seg.elevation,
                     distanceKm: seg.distanceKm,
-                    railType: seg.railType || 'KA'
+                    railType: seg.railType || 'KA',
+                    lanes: seg.lanes || 1
                 };
                 drawBuiltRailTrackOnMap(trackObj);
                 gameState.railTracks.push(trackObj);
@@ -12484,19 +12518,25 @@ function computeModalShareBreakdown() {
             if (!map) return;
             const rt = getRailType(trackObj.railType);
             const style = getRailPolylineStyle('#38bdf8', trackObj.elevation || 0);
-            const sleeper = L.polyline(trackObj.coords, {
-                color: '#0f172a',
-                weight: style.weight + 3,
-                opacity: 0.9,
-                dashArray: style.dashArray
-            }).addTo(map);
-            const rail = L.polyline(trackObj.coords, {
-                color: rt.color,
-                weight: trackObj.railType === 'TREM' ? Math.max(3, style.weight - 1.5) : style.weight,
-                opacity: 0.95,
-                dashArray: trackObj.elevation < 0 ? '7, 6' : (trackObj.railType === 'HSR' ? null : '4, 4')
-            }).addTo(map);
-            trackObj.layers = [sleeper, rail];
+            const lanes = trackObj.lanes || 1;
+            const thin = lanes > 1 ? 0.62 : 1;
+            trackObj.layers = [];
+            railLaneOffsets(lanes).forEach(off => {
+                const cc = off ? offsetPolylineMeters(trackObj.coords, off) : trackObj.coords;
+                const sleeper = L.polyline(cc, {
+                    color: '#0f172a',
+                    weight: (style.weight + 3) * thin,
+                    opacity: 0.9,
+                    dashArray: style.dashArray
+                }).addTo(map);
+                const rail = L.polyline(cc, {
+                    color: rt.color,
+                    weight: (trackObj.railType === 'TREM' ? Math.max(3, style.weight - 1.5) : style.weight) * thin,
+                    opacity: 0.95,
+                    dashArray: trackObj.elevation < 0 ? '7, 6' : (trackObj.railType === 'HSR' ? null : '4, 4')
+                }).addTo(map);
+                trackObj.layers.push(sleeper, rail);
+            });
         }
 
         function handleBulldozeRailAtCoords(rawCoords) {
@@ -13288,6 +13328,256 @@ function computeModalShareBreakdown() {
             TREM: { name: 'Trem',          icon: '🚋', color: '#f59e0b', glow: '#fde68a', costMult: 0.45, maintMult: 0.6, elevs: [0], snap: 'ROAD_ALIGN', hint: 'Menempel di jalan raya (permukaan tanah). Murah, berbagi jalan dengan lalu lintas.' }
         };
 
+
+        // ==========================================
+        // v17.2 — JALUR GANDA (SINGLE / DT / DDT), PETAK BLOK & TARIF PER KM
+        // ==========================================
+        const RAIL_LANES = {
+            1: { name: 'Single', costMult: 1.0,  maintMult: 1.0, hint: 'Single: 1 jalur dipakai dua arah (persilangan hanya di stasiun). Biaya ×1.' },
+            2: { name: 'DT',     costMult: 1.85, maintMult: 1.8, hint: 'Double Track: 1 jalur per arah, kereta berpapasan tanpa menunggu. Biaya ×1.85.' },
+            4: { name: 'DDT',    costMult: 3.4,  maintMult: 3.3, hint: 'Double-Double Track: 4 jalur (2 per arah), kereta bisa saling menyusul. Biaya ×3.4.' }
+        };
+        function getRailLaneCfg(n) { return RAIL_LANES[n] || RAIL_LANES[1]; }
+
+        function setRailLanes(n) {
+            n = RAIL_LANES[n] ? n : 1;
+            gameState.railLanes = n;
+            document.querySelectorAll('#rail-lane-bar .rail-lane-chip').forEach(b => b.classList.toggle('active', Number(b.dataset.lanes) === n));
+            const h = document.getElementById('rail-lane-hint');
+            if (h) h.innerText = RAIL_LANES[n].hint;
+        }
+
+        function offsetPolylineMeters(coords, m) {
+            if (!m || !coords || coords.length < 2) return coords;
+            const n = coords.length, out = [];
+            for (let i = 0; i < n; i++) {
+                const prev = coords[Math.max(0, i - 1)], next = coords[Math.min(n - 1, i + 1)];
+                const kx = 111320 * Math.cos(coords[i][0] * Math.PI / 180), ky = 110540;
+                const dx = (next[1] - prev[1]) * kx, dy = (next[0] - prev[0]) * ky;
+                const l = Math.hypot(dx, dy) || 1;
+                out.push([coords[i][0] + (dx / l) * m / ky, coords[i][1] + (-dy / l) * m / kx]);
+            }
+            return out;
+        }
+        function railLaneOffsets(lanes) {
+            if (lanes >= 4) return [-9, -3, 3, 9];
+            if (lanes === 2) return [-3, 3];
+            return [0];
+        }
+        // geser posisi ke KIRI arah gerak (kereta Indonesia berjalan di jalur kiri)
+        function offsetLeftOfHeading(pos, headingDeg, meters) {
+            if (!meters) return pos;
+            const b = (headingDeg || 0) * Math.PI / 180;
+            const kx = 111320 * Math.cos(pos[0] * Math.PI / 180), ky = 110540;
+            return [pos[0] + Math.sin(b) * meters / ky, pos[1] + (-Math.cos(b)) * meters / kx];
+        }
+
+        // --- jumlah jalur di suatu titik (cache) ---
+        let railNetSig = '';
+        let railLaneCache = new Map();
+        function refreshRailNetSignature() {
+            const tks = gameState.railTracks || [];
+            let sum = 0;
+            for (let i = 0; i < tks.length; i++) sum += (tks[i].coords ? tks[i].coords.length : 0) + (tks[i].lanes || 1);
+            const sig = tks.length + ':' + sum + ':' + (gameState.trainStations || []).length;
+            if (sig !== railNetSig) { railNetSig = sig; railLaneCache = new Map(); }
+        }
+        function getRailLanesAt(pos) {
+            const key = Math.round(pos[0] * 8000) + '_' + Math.round(pos[1] * 8000);
+            if (railLaneCache.has(key)) return railLaneCache.get(key);
+            let best = 0;
+            const kx = 111320 * Math.cos(pos[0] * Math.PI / 180), ky = 110540;
+            (gameState.railTracks || []).forEach(tk => {
+                const c = tk.coords || [];
+                const lanes = tk.lanes || 1;
+                if (lanes <= best) return;
+                for (let i = 0; i < c.length - 1; i++) {
+                    const ax = (c[i][1] - pos[1]) * kx, ay = (c[i][0] - pos[0]) * ky;
+                    const bx = (c[i + 1][1] - pos[1]) * kx, by = (c[i + 1][0] - pos[0]) * ky;
+                    if (Math.min(ax, bx) > 25 || Math.max(ax, bx) < -25 || Math.min(ay, by) > 25 || Math.max(ay, by) < -25) continue;
+                    const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
+                    const t = l2 ? Math.max(0, Math.min(1, (-ax * dx - ay * dy) / l2)) : 0;
+                    if (Math.hypot(ax + t * dx, ay + t * dy) <= 22) { best = lanes; break; }
+                }
+            });
+            const res = best || 1;
+            railLaneCache.set(key, res);
+            return res;
+        }
+
+        // --- petak blok antar stasiun ---
+        function ensureLinePetak(line) {
+            const path = line.pathCoords || [];
+            const sts = gameState.trainStations || [];
+            const sig = path.length + '|' + sts.length + '|' + railNetSig;
+            if (line._pk && line._pk.sig === sig) return line._pk;
+            const pk = { sig, petaks: [], owner: new Int16Array(path.length).fill(-1) };
+            line._pk = pk;
+            if (path.length < 4 || sts.length < 2) return pk;
+            const bounds = [];
+            sts.forEach(st => {
+                let inRun = false, bestD = 1e9, bestI = -1;
+                for (let i = 0; i < path.length; i++) {
+                    if (Math.abs(path[i][0] - st.coords[0]) > 0.0016 || Math.abs(path[i][1] - st.coords[1]) > 0.0016) {
+                        if (inRun) { bounds.push({ idx: bestI, st }); inRun = false; bestD = 1e9; }
+                        continue;
+                    }
+                    const d = map.distance(path[i], st.coords);
+                    if (d <= 140) { inRun = true; if (d < bestD) { bestD = d; bestI = i; } }
+                    else if (inRun) { bounds.push({ idx: bestI, st }); inRun = false; bestD = 1e9; }
+                }
+                if (inRun) bounds.push({ idx: bestI, st });
+            });
+            bounds.sort((a, b) => a.idx - b.idx);
+            const uniq = [];
+            bounds.forEach(b => { if (!uniq.length || b.idx - uniq[uniq.length - 1].idx > 3) uniq.push(b); });
+            if (uniq.length < 2) return pk;
+            uniq.forEach(b => {
+                let lo = b.idx, hi = b.idx, acc = 0;
+                while (lo > 0 && acc < 120) { acc += map.distance(path[lo], path[lo - 1]); lo--; }
+                acc = 0;
+                while (hi < path.length - 1 && acc < 120) { acc += map.distance(path[hi], path[hi + 1]); hi++; }
+                b.lo = lo; b.hi = hi;
+            });
+            for (let i = 0; i < uniq.length - 1; i++) {
+                const A = uniq[i], B = uniq[i + 1];
+                const from = A.hi + 1, to = B.lo - 1;
+                if (from > to) continue;
+                let lanes = 99;
+                for (let k = from; k <= to; k += 12) lanes = Math.min(lanes, getRailLanesAt(path[k]));
+                lanes = Math.min(lanes, getRailLanesAt(path[to]));
+                const pet = {
+                    from, to,
+                    key: [A.st.id, B.st.id].sort().join('~'),
+                    lanes: lanes === 99 ? 1 : lanes,
+                    bigStation: (A.st.platforms || 2) >= 3 || (B.st.platforms || 2) >= 3
+                };
+                const pi = pk.petaks.push(pet) - 1;
+                for (let k = from; k <= to; k++) pk.owner[k] = pi;
+            }
+            return pk;
+        }
+
+        let pkOcc = new Map();
+        function trainDirOnLine(tr, line, idx) {
+            if (line.pattern === 'LOOP') return 1;
+            const half = Math.max(2, Math.ceil((line.pathCoords || []).length / 2));
+            return (idx === undefined ? tr.pathIdx : idx) < half ? 1 : -1;
+        }
+        function trainTier(tr) { let h = 0; const id = tr.lineId || ''; for (let i = 0; i < id.length; i++) h += id.charCodeAt(i); return h % 2; }
+        function pkOccRemove(tr) {
+            if (!tr._pkKey) return;
+            const arr = pkOcc.get(tr._pkKey);
+            if (arr) { const i = arr.findIndex(o => o.id === tr.id); if (i >= 0) arr.splice(i, 1); }
+            tr._pkKey = null;
+        }
+        function pkOccAdd(tr, pet, dir) {
+            pkOccRemove(tr);
+            if (!pet) return;
+            if (!pkOcc.has(pet.key)) pkOcc.set(pet.key, []);
+            pkOcc.get(pet.key).push({ id: tr.id, dir, tier: trainTier(tr) });
+            tr._pkKey = pet.key;
+        }
+        function petakAllows(pet, tr, dir) {
+            const list = (pkOcc.get(pet.key) || []).filter(o => o.id !== tr.id);
+            if (!list.length) return true;
+            if (pet.lanes <= 1) return false;
+            const tier = trainTier(tr);
+            const same = list.filter(o => o.dir === dir && (pet.lanes < 4 || o.tier === tier));
+            return same.length < (pet.bigStation ? 2 : 1);
+        }
+        function rebuildPetakOccupancy() {
+            pkOcc = new Map();
+            (gameState.trains || []).forEach(tr => {
+                tr._pkKey = null;
+                if (tr.opState !== 'OPERATING') return;
+                const line = (gameState.trainLines || []).find(l => l.id === tr.lineId);
+                if (!line || !line.pathCoords) return;
+                const pk = ensureLinePetak(line);
+                const ow = pk.owner[Math.min(pk.owner.length - 1, Math.max(0, tr.pathIdx || 0))];
+                if (ow >= 0) pkOccAdd(tr, pk.petaks[ow], trainDirOnLine(tr, line));
+            });
+        }
+
+        // --- tarif kereta per kilometer ---
+        function readTrainFareScheme(p, fallback) {
+            const g = (id) => document.getElementById(id);
+            const mode = g(p + '-mode') ? g(p + '-mode').value : ((fallback && fallback.fareMode) || 'FLAT');
+            const num = (id, d) => { const v = parseFloat(g(id) && g(id).value); return isNaN(v) ? d : Math.max(0, v); };
+            return {
+                fareMode: mode === 'KM' ? 'KM' : 'FLAT',
+                fareBase: num(p + '-base', (fallback && fallback.fareBase) || 3000),
+                fareFreeKm: num(p + '-free', fallback && fallback.fareFreeKm !== undefined ? fallback.fareFreeKm : 25),
+                farePerKm: num(p + '-perkm', fallback && fallback.farePerKm !== undefined ? fallback.farePerKm : 120)
+            };
+        }
+        function trainFareFieldsHtml(p, line) {
+            const mode = line.fareMode || 'FLAT';
+            const base = line.fareBase !== undefined ? line.fareBase : line.fare;
+            const free = line.fareFreeKm !== undefined ? line.fareFreeKm : 25;
+            const per = line.farePerKm !== undefined ? line.farePerKm : 120;
+            return `<div style="margin:4px 0 8px; background:#131b2e; border:1px solid #334155; border-radius:8px; padding:6px;">
+                <label style="margin-top:0;">💰 Skema Tarif KA</label>
+                <select id="${p}-mode" style="margin-bottom:4px;">
+                    <option value="KM" ${mode === 'KM' ? 'selected' : ''}>Berdasarkan Kilometer</option>
+                    <option value="FLAT" ${mode === 'FLAT' ? 'selected' : ''}>Tarif Tetap (flat) — pakai kolom Tarif</option>
+                </select>
+                <div class="form-row-2">
+                    <div><label style="margin-top:0;">Tarif dasar (Rp)</label><input type="number" id="${p}-base" value="${base}" step="500"></div>
+                    <div><label style="margin-top:0;">Km tercakup dasar</label><input type="number" id="${p}-free" value="${free}" step="1" min="0"></div>
+                </div>
+                <label>Tambahan per km berikutnya (Rp/km)</label>
+                <input type="number" id="${p}-perkm" value="${per}" step="10" min="0">
+            </div>`;
+        }
+        function trainFareFor(line, km) {
+            if (!line || line.fareMode !== 'KM') return (line && line.fare) || 0;
+            const extra = Math.max(0, (km || 0) - (line.fareFreeKm || 0));
+            return Math.max(500, Math.round(((line.fareBase || 0) + extra * (line.farePerKm || 0)) / 100) * 100);
+        }
+        function trainRepresentativeFare(line) {
+            if (line.fareMode !== 'KM') return line.fare;
+            const total = parseFloat(line.distanceKm) || 10;
+            return trainFareFor(line, total * (line.pattern === 'LOOP' ? 0.4 : 0.5) * 0.7);
+        }
+        function trainFareLabel(line) {
+            if (line.fareMode === 'KM') {
+                return `Rp ${Math.round(line.fareBase || 0).toLocaleString('id-ID')} (${line.fareFreeKm || 0} km pertama) + Rp ${Math.round(line.farePerKm || 0).toLocaleString('id-ID')}/km`;
+            }
+            return `Rp ${(line.fare || 0).toLocaleString('id-ID')}`;
+        }
+        function trainLineCum(line) {
+            const path = line.pathCoords || [];
+            if (line._cum && line._cum.length === path.length) return line._cum;
+            const cum = new Array(path.length).fill(0);
+            for (let i = 1; i < path.length; i++) cum[i] = cum[i - 1] + map.distance(path[i - 1], path[i]) / 1000;
+            line._cum = cum;
+            line._stIdxCache = {};
+            return cum;
+        }
+        function trainKmBetweenStations(line, idA, idB) {
+            const path = line.pathCoords || [];
+            if (path.length < 2 || !idA || !idB) return 0;
+            const cum = trainLineCum(line);
+            const half = line.pattern === 'LOOP' ? path.length : Math.max(2, Math.ceil(path.length / 2));
+            const idxOf = (id) => {
+                if (line._stIdxCache[id] !== undefined) return line._stIdxCache[id];
+                const st = (gameState.trainStations || []).find(x => x.id === id);
+                let bi = 0, bd = 1e12;
+                if (st) for (let i = 0; i < half; i++) {
+                    const dy = path[i][0] - st.coords[0], dx = path[i][1] - st.coords[1];
+                    const d = dy * dy + dx * dx;
+                    if (d < bd) { bd = d; bi = i; }
+                }
+                line._stIdxCache[id] = bi;
+                return bi;
+            };
+            const a = idxOf(idA), b = idxOf(idB);
+            let d = cum[b] - cum[a];
+            if (line.pattern === 'LOOP' && d < 0) d += cum[path.length - 1];
+            return Math.abs(d);
+        }
+
         function getRailType(id) { return RAIL_TYPES[id] || RAIL_TYPES.KA; }
 
         function setRailBuildType(typeId) {
@@ -13301,6 +13591,7 @@ function computeModalShareBreakdown() {
                 b.disabled = !ok; b.style.opacity = ok ? '' : '0.28';
             });
             if (typeof setRailSnapMode === 'function' && gameState.isRailBuilderActive) setRailSnapMode(t.snap);
+            setRailLanes(gameState.railLanes || 1);
             const hint = document.getElementById('rail-type-hint');
             if (hint) hint.innerText = `${t.icon} ${t.hint} (×${t.costMult} biaya)`;
         }
@@ -13682,6 +13973,7 @@ function computeModalShareBreakdown() {
                 serviceType: document.getElementById('train-line-type')?.value || 'KRL',
                 pattern: linePattern,
                 fare: Math.max(1000, parseInt(document.getElementById('train-line-fare')?.value) || 4000),
+                ...readTrainFareScheme('train-fare'),
                 startTime: document.getElementById('train-start-time')?.value || '04:30',
                 endTime: document.getElementById('train-end-time')?.value || '23:30',
                 headway: Math.max(2, parseInt(document.getElementById('train-headway')?.value) || 12),
@@ -13694,6 +13986,7 @@ function computeModalShareBreakdown() {
                 paxToday: 0
             };
 
+            if (trainLine.fareMode === 'KM') trainLine.fare = trainRepresentativeFare(trainLine);
             drawTrainLineSegmentsOnMap(trainLine);
             gameState.trainLines.push(trainLine);
 
@@ -14088,6 +14381,8 @@ function computeModalShareBreakdown() {
             const bandInfo = getTimeBandByMinutes(gameState.gameMinutes);
             const demandMult = (holidayInfo.mult || 1) * (bandInfo.demandMult || 1) * getModeConfig().demandMult;
             spawnTrainStationPassengers(demandMult);
+            refreshRailNetSignature();
+            rebuildPetakOccupancy();
 
             // Hitung jumlah kereta yang sedang berhenti (docked) di setiap stasiun saat tick ini
             const stationOccupancy = new Map();
@@ -14210,6 +14505,8 @@ function computeModalShareBreakdown() {
 
                         const otherElev = getTrainCurrentElevation(other);
                         if (Math.abs(myElev - otherElev) > 0) continue;
+                        // Jalur ganda: kereta arah berlawanan ada di jalur lain -> tidak saling menghalangi
+                        if (trainDirOnLine(other, otherLine) !== trainDirOnLine(tr, line) && getRailLanesAt(curPos) >= 2) continue;
 
                         // Cek apakah kereta lain berada di depan arah gerak kereta ini
                         const bearingToOther = computeSegmentBearingDeg(curPos, otherPos);
@@ -14238,6 +14535,30 @@ function computeModalShareBreakdown() {
                 }
 
                 const stepPts = Math.max(1, Math.round((tr.model.speedKmh / 35) * speedFactor));
+
+                // Petak blok: kereta hanya boleh masuk petak (antar stasiun) bila kosong / jalurnya bebas
+                {
+                    const pkx = ensureLinePetak(line);
+                    if (pkx.petaks.length) {
+                        const tentIdx = (tr.pathIdx + stepPts) % line.pathCoords.length;
+                        const tOw = pkx.owner[tentIdx], cOw = pkx.owner[Math.min(pkx.owner.length - 1, tr.pathIdx)];
+                        if (tOw >= 0 && tOw !== cOw) {
+                            const petT = pkx.petaks[tOw];
+                            const dirT = trainDirOnLine(tr, line, tentIdx);
+                            if (!petakAllows(petT, tr, dirT)) {
+                                tr.signalState = 'RED_HOLD';
+                                if (tr.marker) {
+                                    tr.marker.setIcon(buildTrainDivIcon(tr, line));
+                                    tr.marker.setTooltipContent(`<b>🚆 ${tr.code} • ${tr.model.name} (${tr.coachCount || 8} Grb)</b><br>🔴 Menunggu petak blok di depan kosong (${petT.lanes >= 4 ? 'DDT' : petT.lanes === 2 ? 'DT' : 'Single'})`);
+                                }
+                                return;
+                            }
+                            pkOccAdd(tr, petT, dirT);
+                        } else if (tOw < 0) {
+                            pkOccRemove(tr);
+                        }
+                    }
+                }
                 const prevIdx = tr.pathIdx;
                 tr.pathIdx = (tr.pathIdx + stepPts) % line.pathCoords.length;
                 const newPos = line.pathCoords[tr.pathIdx];
@@ -14254,7 +14575,9 @@ function computeModalShareBreakdown() {
                     ? '⚡ Menyusul di Jalur Ekspres'
                     : (tr.signalState === 'YELLOW_CAUTION' ? '🟡 Sinyal Kuning (Jaga Jarak)' : '🟢 Berjalan Normal');
                 if (tr.marker) {
-                    tr.marker.setLatLng(newPos);
+                    const laneHere = getRailLanesAt(newPos);
+                    const laneOffM = laneHere >= 4 ? (trainTier(tr) ? 9 : 3) : (laneHere === 2 ? 3 : 0);
+                    tr.marker.setLatLng(laneOffM ? offsetLeftOfHeading(newPos, tr.headingDeg, laneOffM) : newPos);
                     tr.marker.setIcon(buildTrainDivIcon(tr, line));
                     tr.marker.setTooltipContent(`<b>🚆 ${tr.code} • ${tr.model.name} (${tr.coachCount || 8} Grb)</b><br>${statusBadgeText} • Pnp: ${tr.onboardPax}/${tr.capacity || tr.model.capacity}`);
                 }
@@ -14297,6 +14620,7 @@ function computeModalShareBreakdown() {
                         const trainCap = tr.capacity || tr.model.capacity;
                         let space = Math.max(0, trainCap - trainPaxTotal(tr));
                         let boarding = 0;
+                        let boardRev = 0;
                         if (stObj && stObj.waitList) {
                             const upcoming = new Set(trainUpcomingStations(tr, line));
                             let boardLimit = Math.ceil(space * platformRatio);
@@ -14304,6 +14628,7 @@ function computeModalShareBreakdown() {
                                 if (boardLimit <= 0 || w.lineId !== line.id || w.count <= 0 || !upcoming.has(w.destId)) return;
                                 const take = Math.min(boardLimit, w.count);
                                 w.count -= take; boardLimit -= take; boarding += take;
+                                boardRev += take * trainFareFor(line, trainKmBetweenStations(line, stObj.id, w.destId));
                                 tr.paxByDest[w.destId] = (tr.paxByDest[w.destId] || 0) + take;
                                 stObj.destToday = stObj.destToday || {};
                                 stObj.destToday[w.destId] = (stObj.destToday[w.destId] || 0) + take;
@@ -14314,7 +14639,7 @@ function computeModalShareBreakdown() {
                         tr.onboardPax = trainPaxTotal(tr);
 
                         if (boarding > 0) {
-                            const rev = boarding * line.fare;
+                            const rev = Math.round(boardRev);
                             gameState.money += rev;
                             gameState.passengers += boarding;
                             gameState.paxToday = (gameState.paxToday || 0) + boarding;
@@ -14490,10 +14815,14 @@ function computeModalShareBreakdown() {
             if (codeEl && codeEl.value.trim()) line.signageText = codeEl.value.trim();
             if (colEl) line.signageColor = colEl.value;
             if (fareEl) line.fare = Math.max(1000, parseInt(fareEl.value) || line.fare);
+            Object.assign(line, readTrainFareScheme('tinfo-fare', line));
             if (hwEl) line.headway = Math.max(2, parseInt(hwEl.value) || line.headway);
 
             line.pathCoords = buildFullRailRouteCoordinates(line.nodes, line.pattern || 'PP');
             const totalKm = getLinePathKm(line);
+            line.distanceKm = Math.max(1.2, totalKm).toFixed(1);
+            line._cum = null; line._pk = null;
+            if (line.fareMode === 'KM') line.fare = trainRepresentativeFare(line);
             line.distanceKm = Math.max(1.2, totalKm).toFixed(1);
             drawTrainLineSegmentsOnMap(line);
 
@@ -14608,6 +14937,7 @@ function computeModalShareBreakdown() {
                                 <input type="number" id="tinfo-edit-fare" value="${line.fare}" step="500">
                             </div>
                         </div>
+                        ${trainFareFieldsHtml('tinfo-fare', line)}
                         <div class="form-row-2" style="margin-bottom:6px;">
                             <div>
                                 <label style="margin-top:0;">Kode Lini</label>
@@ -14661,7 +14991,7 @@ function computeModalShareBreakdown() {
                             <span class="lini-circle-badge" style="background:${sigBg}; color:#fff;">${sigText}</span>
                             <div style="min-width:0;">
                                 <strong style="font-size:13.5px; color:#f8fafc; display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${line.name}</strong>
-                                <span style="font-size:10px; color:#94a3b8;">${line.serviceType} • ${line.startTime} - ${line.endTime} WIB • Tarif Rp ${line.fare.toLocaleString('id-ID')}</span>
+                                <span style="font-size:10px; color:#94a3b8;">${line.serviceType} • ${line.startTime} - ${line.endTime} WIB • Tarif ${trainFareLabel(line)}</span>
                             </div>
                         </div>
                         <div style="display:flex; gap:5px; flex-shrink:0;">
