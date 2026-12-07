@@ -1445,6 +1445,11 @@
         .route-status-banner #route-banner-text { white-space: normal !important; font-size: 10.5px; line-height: 1.2; }
         #action-banner::after { content: ' ▾ daftar'; opacity: .75; font-weight: 600; }
         .modal-overlay .modal-box { max-height: 88dvh; }
+
+        .train-station-label-tag { max-width: 150px; overflow: hidden; text-overflow: ellipsis; font-size: 8.5px; padding: 0 4px; opacity: .9; top: -15px; }
+        .train-station-label-tag.compact { max-width: 78px; font-size: 8px; opacity: .8; background: rgba(15,23,42,.72); }
+        .gmaps-poi-label { max-width: 96px; overflow: hidden; text-overflow: ellipsis; font-size: 8px; opacity: .85; }
+        .gmaps-poi-wrap:not(.poi-zoom-mid):not(.poi-zoom-far) .gmaps-poi-label { }
 </style>
 </head>
 <body>
@@ -5027,7 +5032,7 @@
                     iconAnchor: [5, 5]
                 });
             }
-            if (zoom <= 13) {
+            if (zoom <= 15.5) {
                 return L.divIcon({
                     className: '',
                     html: `<div class="gmaps-poi-wrap poi-zoom-mid"><div class="gmaps-poi-pin" style="background:${catMeta.pinColor};"><span>${catMeta.icon}</span></div></div>`,
@@ -9730,16 +9735,41 @@ function computeModalShareBreakdown() {
             }
         }
 
+        // Gerak deadhead berbasis JARAK (interpolasi di dalam ruas) agar bus tidak macet di ruas panjang
+        function advanceDeadhead(bus, path, stepKm) {
+            let total = 0;
+            const segs = [];
+            for (let i = 0; i < path.length - 1; i++) {
+                const d = map.distance(path[i], path[i + 1]) / 1000;
+                segs.push(d); total += d;
+            }
+            bus.deadheadTravelKm = (bus.deadheadTravelKm || 0) + stepKm;
+            if (total <= 0.0005 || bus.deadheadTravelKm >= total) {
+                bus.deadheadProgress = 1;
+                return { pos: path[path.length - 1], idx: path.length - 1, done: true };
+            }
+            let rem = bus.deadheadTravelKm, i = 0;
+            while (i < segs.length - 1 && rem > segs[i]) { rem -= segs[i]; i++; }
+            const t = segs[i] > 0 ? Math.min(1, rem / segs[i]) : 1;
+            const a = path[i], b = path[i + 1];
+            bus.deadheadProgress = bus.deadheadTravelKm / total;
+            return { pos: [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], idx: i, done: false };
+        }
+
         function assignDeadheadRoadPath(bus, fromCoords, toCoords) {
             bus.deadheadFrom = [...fromCoords];
             bus.deadheadTo = [...toCoords];
             bus.deadheadPath = [fromCoords, toCoords];
             bus.deadheadPathIdx = 0;
             bus.deadheadProgress = 0;
+            bus.deadheadTravelKm = 0;
             fetchDeadheadRoadCoords(fromCoords, toCoords).then(roadCoords => {
                 if (bus.opState === 'DISPATCH_TO_START' || bus.opState === 'RETURNING_TO_DEPOT') {
                     bus.deadheadPath = roadCoords;
-                    bus.deadheadPathIdx = Math.min(roadCoords.length - 1, Math.floor(bus.deadheadProgress * (roadCoords.length - 1)));
+                    let tot = 0;
+                    for (let i = 0; i < roadCoords.length - 1; i++) tot += map.distance(roadCoords[i], roadCoords[i + 1]) / 1000;
+                    bus.deadheadTravelKm = (bus.deadheadProgress || 0) * tot;
+                    bus.deadheadPathIdx = Math.min(roadCoords.length - 1, Math.floor((bus.deadheadProgress || 0) * (roadCoords.length - 1)));
                 }
             });
         }
@@ -9881,20 +9911,10 @@ function computeModalShareBreakdown() {
                     setBusVisibilityInDepot(bus, false);
                     const dhPath = (bus.deadheadPath && bus.deadheadPath.length >= 2) ? bus.deadheadPath : [bus.deadheadFrom || homeDepot.coords, path[0]];
                     const stepKm = (bus.model.speedKmh / 60) * 0.25;
-                    let remainKm = stepKm;
-                    let idx = bus.deadheadPathIdx || 0;
-                    while (remainKm > 0 && idx < dhPath.length - 1) {
-                        const segKm = Math.max(0.01, map.distance(dhPath[idx], dhPath[idx + 1]) / 1000);
-                        if (remainKm >= segKm) {
-                            remainKm -= segKm;
-                            idx++;
-                        } else {
-                            break;
-                        }
-                    }
+                    const adv = advanceDeadhead(bus, dhPath, stepKm);
+                    const idx = adv.idx;
                     const prevDhIdx = bus.deadheadPathIdx || 0;
                     bus.deadheadPathIdx = idx;
-                    bus.deadheadProgress = idx / Math.max(1, dhPath.length - 1);
                     const movedKm = stepKm;
                     const fuelExp = movedKm * bus.model.fuelCostPerKm * opexMult * fuelDiscountMult;
                     gameState.money -= fuelExp;
@@ -9902,7 +9922,7 @@ function computeModalShareBreakdown() {
                     bus.route.fuelToday = (bus.route.fuelToday || 0) + fuelExp;
                     gameState.financeToday.fuelExpense += fuelExp;
 
-                    const curPos = dhPath[Math.min(dhPath.length - 1, idx)];
+                    const curPos = adv.pos;
                     const nextPos = dhPath[Math.min(dhPath.length - 1, idx + 1)];
                     bus.headingDeg = computeSegmentBearingDeg(dhPath[prevDhIdx], nextPos);
                     bus.marker.setLatLng(curPos);
@@ -9910,7 +9930,7 @@ function computeModalShareBreakdown() {
                         bus.marker.setIcon(buildBusLeafletDivIcon(bus, false));
                     }
 
-                    if (idx >= dhPath.length - 1) {
+                    if (adv.done) {
                         bus.opState = 'OPERATING';
                         bus.pathIdx = computeScheduledPathIdx(bus);
                         bus.direction = 1;
@@ -9931,20 +9951,10 @@ function computeModalShareBreakdown() {
                     setBusVisibilityInDepot(bus, false);
                     const dhPath = (bus.deadheadPath && bus.deadheadPath.length >= 2) ? bus.deadheadPath : [bus.deadheadFrom || path[bus.pathIdx], homeDepot.coords];
                     const stepKm = (bus.model.speedKmh / 60) * 0.25;
-                    let remainKm = stepKm;
-                    let idx = bus.deadheadPathIdx || 0;
-                    while (remainKm > 0 && idx < dhPath.length - 1) {
-                        const segKm = Math.max(0.01, map.distance(dhPath[idx], dhPath[idx + 1]) / 1000);
-                        if (remainKm >= segKm) {
-                            remainKm -= segKm;
-                            idx++;
-                        } else {
-                            break;
-                        }
-                    }
+                    const adv = advanceDeadhead(bus, dhPath, stepKm);
+                    const idx = adv.idx;
                     const prevDhIdx = bus.deadheadPathIdx || 0;
                     bus.deadheadPathIdx = idx;
-                    bus.deadheadProgress = idx / Math.max(1, dhPath.length - 1);
                     const movedKm = stepKm;
                     const fuelExp = movedKm * bus.model.fuelCostPerKm * opexMult * fuelDiscountMult;
                     gameState.money -= fuelExp;
@@ -9952,7 +9962,7 @@ function computeModalShareBreakdown() {
                     bus.route.fuelToday = (bus.route.fuelToday || 0) + fuelExp;
                     gameState.financeToday.fuelExpense += fuelExp;
 
-                    const curPos = dhPath[Math.min(dhPath.length - 1, idx)];
+                    const curPos = adv.pos;
                     const nextPos = dhPath[Math.min(dhPath.length - 1, idx + 1)];
                     bus.headingDeg = computeSegmentBearingDeg(dhPath[prevDhIdx], nextPos);
                     bus.marker.setLatLng(curPos);
@@ -9960,7 +9970,7 @@ function computeModalShareBreakdown() {
                         bus.marker.setIcon(buildBusLeafletDivIcon(bus, false));
                     }
 
-                    if (idx >= dhPath.length - 1) {
+                    if (adv.done) {
                         bus.opState = 'AT_DEPOT';
                         bus.onboardPax = [];
                         bus.marker.setLatLng(homeDepot.coords);
@@ -11212,7 +11222,8 @@ function computeModalShareBreakdown() {
                 const prevMeta = lastSnapMeta;
                 lastSnapMeta = snapMeta;
                 const myTok = railTraceToken;
-                const pendMarker = L.circleMarker(snapMeta.coords, { radius: 8, color: '#f59e0b', weight: 3, fillColor: '#fde047', fillOpacity: 0.6, interactive: false }).addTo(map);
+                let pendMarker = null;
+                try { pendMarker = L.circle(snapMeta.coords, { radius: 14, color: '#f59e0b', weight: 3, fillColor: '#fde047', fillOpacity: 0.6, interactive: false }).addTo(map); } catch (e) { pendMarker = null; }
                 if (gameState.railSnapMode === 'REAL_RAIL') showToast('🧲 Mencari jalur rel asli…');
                 railTraceQueue = railTraceQueue.then(async () => {
                     try {
@@ -11222,7 +11233,7 @@ function computeModalShareBreakdown() {
                         activeRailStrokeCoords.push(...tracedPts);
                         redrawActiveRailStroke();
                     } catch (err) { console.warn('trace rel', err); }
-                    finally { if (map && map.hasLayer(pendMarker)) map.removeLayer(pendMarker); }
+                    finally { try { if (pendMarker && map.hasLayer(pendMarker)) map.removeLayer(pendMarker); } catch (e) {} }
                 });
             }
             redrawActiveRailStroke();
@@ -11660,13 +11671,18 @@ function computeModalShareBreakdown() {
             const heightPx = Math.round((8 + plats * 2.2) * zoomFactor);
             const deg = station.bearingDeg || 0;
             const platBadge = plats >= 3 ? ` <span style="color:#4ade80;">[${plats}P]</span>` : '';
+            // Label dinamis: tersembunyi di zoom jauh, nama dipersingkat; tampil lengkap di zoom dekat
+            const shortName = String(station.name || '').replace(/^Stasiun\s+/i, '');
+            const labelHtml = zoom >= 15.5
+                ? `<div class="train-station-label-tag">${station.name}${platBadge}</div>`
+                : (zoom >= 14 ? `<div class="train-station-label-tag compact">${shortName}</div>` : '');
 
             return L.divIcon({
                 className: '',
                 html: `
                     <div class="train-station-capsule-wrap" style="width:${lengthPx}px; height:${heightPx}px;">
                         <div class="train-station-capsule ${isBlueprint ? 'blueprint' : ''}" style="width:${lengthPx}px; height:${heightPx}px; transform:rotate(${deg.toFixed(1)}deg); ${plats >= 3 && !isBlueprint ? 'border-color:#16a34a; border-width:2.5px;' : ''}"></div>
-                        <div class="train-station-label-tag">${station.name}${platBadge}</div>
+                        ${labelHtml}
                     </div>
                 `,
                 iconSize: [lengthPx, heightPx],
