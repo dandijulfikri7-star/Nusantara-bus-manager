@@ -10,7 +10,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 20 }
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with: { distribution: temurin, java-version: 17 }
       - run: mkdir -p www && cp index.html www/index.html
       - run: npm install
@@ -19,11 +19,9 @@ jobs:
         run: |
           RES=android/app/src/main/res
           rm -rf $RES/mipmap-anydpi-v26
-          for d in mdpi:48 hdpi:72 xhdpi:96 xxhdpi:144 xxxhdpi:192; do
-            dir=$RES/mipmap-${d%%:*}
-            size=${d##*:}
+          for dir in $RES/mipmap-*; do
             for n in ic_launcher ic_launcher_round ic_launcher_foreground; do
-              convert icon-512.png -resize ${size}x${size} $dir/$n.png
+              cp icon-512.png $dir/$n.png
             done
           done
       - name: Tanda tangan tetap + naikkan versionCode
@@ -39,3 +37,4 @@ jobs:
         with:
           name: KCNusantara-Transport-Tycoon-APK
           path: android/app/build/outputs/apk/debug/app-debug.apk
+          
