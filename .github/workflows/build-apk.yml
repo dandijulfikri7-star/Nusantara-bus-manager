@@ -26,6 +26,11 @@ jobs:
               convert icon-512.png -resize ${size}x${size} $dir/$n.png
             done
           done
+      - name: Tanda tangan tetap + naikkan versionCode
+        run: |
+          mkdir -p ~/.android
+          cp debug.keystore ~/.android/debug.keystore
+          sed -i "s/versionCode [0-9]*/versionCode ${{ github.run_number }}/" android/app/build.gradle
       - run: npx cap sync android
       - name: Build debug APK
         working-directory: android
@@ -34,4 +39,3 @@ jobs:
         with:
           name: KCNusantara-Transport-Tycoon-APK
           path: android/app/build/outputs/apk/debug/app-debug.apk
-          
