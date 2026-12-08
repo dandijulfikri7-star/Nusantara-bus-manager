@@ -1611,6 +1611,20 @@
 #exit-modal .xb-lab b{display:block;font-weight:800}
 #xb-sub{font-size:12px;color:#cbd5e1;text-align:center;line-height:1.45}
 #xb-sub .xb-acts{display:flex;gap:6px;flex-wrap:wrap;justify-content:center;margin-top:8px}
+
+/* === v18: PANEL BANGUN RINGKAS & BISA DIGESER === */
+.drag-grip { display:inline-flex; align-items:center; justify-content:center; width:18px; min-width:18px; height:22px; margin-right:4px; border-radius:6px; background:rgba(148,163,184,.18); color:#94a3b8; font-size:13px; line-height:1; cursor:grab; touch-action:none; user-select:none; -webkit-user-select:none; flex-shrink:0; }
+.drag-grip:active { cursor:grabbing; background:rgba(56,189,248,.35); color:#fff; }
+.is-dragging { opacity:.88; }
+.route-status-banner { flex-direction:column !important; align-items:stretch !important; gap:4px !important; right:auto !important; width:max-content !important; max-width:calc(100% - 118px) !important; padding:4px 7px !important; border-radius:11px !important; }
+.route-status-banner > div:first-child { max-width:100%; overflow:hidden; }
+.route-status-banner #route-banner-text { white-space:nowrap !important; overflow:hidden; text-overflow:ellipsis; font-size:10px !important; max-width:44vw; }
+.route-status-banner .banner-pill-group { flex-wrap:nowrap !important; justify-content:flex-start !important; gap:4px; }
+.route-status-banner .b-pill { padding:3px 7px; font-size:10px; white-space:nowrap; }
+.route-status-banner.mini #route-banner-text, .route-status-banner.mini .banner-pill-group { display:none !important; }
+.floating-route-actions { flex-direction:row; align-items:center; gap:4px !important; padding:4px !important; border-radius:10px !important; }
+.floating-route-actions .f-act-btn { width:34px; height:34px; }
+#rail-builder-hud .rail-hud-row:first-child .rail-status-pill { touch-action:none; }
 </style>
 </head>
 <body>
@@ -1756,6 +1770,7 @@
 
         <!-- Floating Action Bar (Confirm / Undo / Cancel) -->
         <div class="floating-route-actions" id="floating-route-actions">
+            <span class="drag-grip" title="Geser panel ini (ketuk dua kali untuk reset)">⠿</span>
             <button class="f-act-btn confirm" id="btn-float-confirm" title="Bangun / Simpan Rute" onclick="confirmFloatingRouteAction()">✓</button>
             <button class="f-act-btn undo" id="btn-float-undo" title="Hapus Titik Terakhir (Undo)" onclick="undoLastDraftNode()">↩</button>
             <button class="f-act-btn cancel" id="btn-float-cancel" title="Batal" onclick="cancelFloatingRouteAction()">✕</button>
@@ -1764,6 +1779,7 @@
         <!-- Banner Status Interaktif -->
         <div class="route-status-banner" id="route-status-banner">
             <div style="display:flex; align-items:center; min-width:0;">
+                <span class="drag-grip" title="Geser panel ini • ketuk dua kali untuk reset • ketuk titik biru untuk ciutkan">⠿</span>
                 <span class="status-pulse-dot" id="route-banner-dot"></span>
                 <span id="route-banner-text" style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">Gambar lini baru: 0 titik</span>
             </div>
@@ -1775,11 +1791,21 @@
             </div>
         </div>
 
+        <!-- Toolbar mini (geser halte / penghubung) — bisa digeser -->
+        <div class="route-status-banner" id="mini-tool-bar">
+            <div style="display:flex; align-items:center; min-width:0;">
+                <span class="drag-grip" title="Geser panel ini • ketuk dua kali untuk reset">⠿</span>
+                <span id="mini-tool-text" style="font-size:10px; line-height:1.25; white-space:normal; max-width:62vw;"></span>
+            </div>
+            <div class="banner-pill-group" id="mini-tool-pills" style="flex-wrap:wrap !important;"></div>
+        </div>
+
         <!-- SUBWAY BUILDER FLOATING RAIL CONSTRUCTION HUD (v16.4) -->
         <div id="rail-builder-hud">
             <div class="rail-hud-row">
                 <div class="rail-status-pill" style="flex:1; min-width:180px;">
                     <div style="display:flex; align-items:center; gap:5px; min-width:0;">
+                        <span class="drag-grip" title="Geser panel alat bangun">⠿</span>
                         <span id="rail-hud-mode-badge" style="background:#0284c7; color:#fff; padding:2px 6px; border-radius:5px; font-weight:800; font-size:10px; white-space:nowrap;">🛤️ Memasang rel</span>
                         <span id="rail-hud-plan-summary" style="font-size:9.5px; color:#cbd5e1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">Ketuk garis rel abu/cyan di peta untuk menempel</span>
                     </div>
@@ -2408,6 +2434,12 @@
                 <button class="success" onclick="saveStopNameEdit()">Simpan</button>
             </div>
 
+            <div style="display:flex; gap:6px; margin-bottom:10px;">
+                <button class="secondary" style="flex:1; font-size:11px;" onclick="startStopMove(gameState.inspectingStopId)">✋ Geser Titik Halte</button>
+                <button class="secondary" style="flex:1; font-size:11px;" onclick="startConnectorFrom(gameState.inspectingStopId)">🔗 Buat Penghubung</button>
+            </div>
+            <div id="stop-connectors-box" class="card" style="margin-bottom:10px; background:#131b2e; border-color:#a78bfa; display:none;"></div>
+
             <div id="stop-linked-poi-box" class="card" style="margin-bottom:10px; background:#131b2e; border-color:#38bdf8; display:none;"></div>
 
             <div class="card" style="margin-bottom:10px; background:#131b2e; border-color:#f59e0b;">
@@ -3024,7 +3056,7 @@
     }
     _paintProps() {
       const o = this.options, d = dashArr(o.dashArray, o.weight);
-      return { 'line-color': o.color, 'line-width': o.weight, 'line-opacity': o.opacity };
+      return { 'line-color': o.color, 'line-width': o.weight, 'line-opacity': o.opacity, 'line-offset': o.offset || 0 };
     }
     _install() {
       const gl = this._gl(); if (!gl || gl.getLayer(this._id)) return;
@@ -5585,6 +5617,8 @@ function buildTrainDetailIcon(trainObj, line, zoom) {
                 map.remove();
             }
             map = L.map('map', { zoomControl: true, maxZoom: 19 }).setView(centerCoords, zoomLevel);
+            gameState.connectors = []; connLayers = []; Object.keys(connWalkers).forEach(k => delete connWalkers[k]);
+            stopMoveState = null; connState = null; _laneSig = '';
             const javaBounds = L.latLngBounds([-9.2, 104.4], [-2.4, 115.8]);
             map.setMaxBounds(javaBounds);
             addTrainsWorldCityControl();
@@ -6012,6 +6046,7 @@ function buildTrainDetailIcon(trainObj, line, zoom) {
                     onboardPax: b.onboardPax || []
                 })),
                 airSea: serializeAirSea(),
+                connectors: serializeConnectors(),
                 railTracks: (gameState.railTracks || []).map(tk => ({
                     id: tk.id,
                     coords: tk.coords,
@@ -6273,6 +6308,8 @@ function buildTrainDetailIcon(trainObj, line, zoom) {
             renderStopsSidebarList();
             restoreRailSystemFromSavedData(data);
             restoreAirSea(data.airSea);
+            restoreConnectors(data.connectors);
+            _laneSig = ''; setTimeout(() => maybeUpdateRouteLanes(true), 800);
             evaluateCitySubsidy();
             updateHUD();
             if (!gameLoopStarted) startGameLoop();
@@ -6937,6 +6974,10 @@ function buildTrainDetailIcon(trainObj, line, zoom) {
                 L.DomEvent.stopPropagation(e);
                 if (gameState.isBulldozeMode) {
                     bulldozeStopById(stopObj.id, false);
+                } else if (connState) {
+                    handleConnectorPick(stopObj.id, 'main');
+                } else if (stopMoveState) {
+                    // sedang geser halte: abaikan ketukan
                 } else if (gameState.isBuildingRoute) {
                     addNodeToDraft('STOP', stopObj.coords, stopObj.name, stopObj.id, stopObj.demand);
                 } else if (gameState.insertingToEditRouteMode) {
@@ -8405,6 +8446,8 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                 m.on('click', (e) => {
                     L.DomEvent.stopPropagation(e);
                     if (gameState.isBulldozeMode) bulldozeStopById(stop.id, false);
+                    else if (connState) handleConnectorPick(stop.id, 'opp');
+                    else if (stopMoveState) { }
                     else if (gameState.isBuildingRoute) addNodeToDraft('STOP', stop.coords, stop.name, stop.id, stop.demand);
                     else if (gameState.insertingToEditRouteMode) handleInsertNodeIntoEditedRoute(stop.coords, stop.name, stop.id, stop.demand);
                     else openStopInspector(stop.id);
@@ -8944,6 +8987,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
             permanentLine.bindTooltip(`<b>${name}</b> (${type})<br>Klik garis rute untuk edit jam operasional, headway, & rute`);
 
             gameState.routes.push(newRoute);
+            setTimeout(() => maybeUpdateRouteLanes(true), 50);
             spawnWaitingPassengersAtStops(20);
 
             clearDraftLayers();
@@ -10284,6 +10328,7 @@ function computeModalShareBreakdown() {
                 updateHUD();
 
                 animateWalkingTransitPassengers();
+                animateConnectors();
 
                 if (gameState.followingBusId) {
                     const followedBus = gameState.buses.find(b => b.id === gameState.followingBusId);
@@ -10296,6 +10341,7 @@ function computeModalShareBreakdown() {
 
                 uiRefreshCounter++;
                 if (uiRefreshCounter % 12 === 0) {
+                    maybeUpdateRouteLanes();
                     evaluateCitySubsidy();
                     renderFleetList();
                     if (document.getElementById('tab-depots')?.classList.contains('active')) renderDepotsList();
@@ -10366,12 +10412,48 @@ function computeModalShareBreakdown() {
             // Jadwal giliran keberangkatan bertahap per unit bus
             let depMin = (startMin + slotIdx * activeHw) % 1440;
 
-            // Jika slot keberangkatan melewati akhir jam operasional, siklus kembali ke awal jam operasional berikutnya
+            // Jika slot melewati akhir jam operasional, lipat ke dalam jendela operasional (bukan semua bus menumpuk di jam awal)
             const offsetFromStart = ((depMin - startMin) % 1440 + 1440) % 1440;
             if (offsetFromStart > durMin) {
-                depMin = startMin;
+                depMin = (startMin + ((slotIdx * activeHw) % Math.max(activeHw, durMin))) % 1440;
             }
             return depMin;
+        }
+
+        // ===== PENJADWALAN KEBERANGKATAN (v18): satu bus dilepas dari titik awal tiap 'headway' menit =====
+        const BUS_MIN_GAP_IDX = 14; // jarak minimal antar bus (indeks path) agar tidak menempel
+        function routeSinceLastRelease(route) {
+            if (route.lastReleaseMin === undefined || route.lastReleaseMin === null) return Infinity;
+            return (((gameState.gameMinutes - route.lastReleaseMin) % 1440) + 1440) % 1440;
+        }
+        function canReleaseBusFromStart(bus) {
+            const route = bus.route;
+            const hw = getRouteActiveHeadwayMinutes(route);
+            if (routeSinceLastRelease(route) < hw - 0.0001) return false;
+            const buses = route.assignedBuses || [];
+            let head = null;
+            buses.forEach(b => { if (b.opState === 'WAITING_START' && (!head || (b.arrivedStartSeq || 0) < (head.arrivedStartSeq || 0))) head = b; });
+            if (head && head !== bus) return false;
+            // titik awal harus lengang (bus lain baru lewat/baru muter)
+            if (buses.some(b => b !== bus && b.opState === 'OPERATING' && (b.pathIdx || 0) < BUS_MIN_GAP_IDX)) return false;
+            return true;
+        }
+        function shouldDispatchBusFromDepot(bus, eligible, leadMin) {
+            if (!eligible) return false;
+            const route = bus.route;
+            const buses = route.assignedBuses || [];
+            const hw = getRouteActiveHeadwayMinutes(route);
+            const untilRelease = Math.max(0, hw - routeSinceLastRelease(route));
+            if (untilRelease > leadMin) return false;
+            if (buses.some(b => b !== bus && (b.opState === 'DISPATCH_TO_START' || b.opState === 'WAITING_START'))) return false;
+            const first = buses.find((b, i) => b.opState === 'AT_DEPOT' && b.condition >= 35 && shouldBusBeActiveNow(route, i));
+            return first === bus;
+        }
+        // bus di depan (searah, rute sama) terlalu dekat?
+        function busBlockedByLeader(bus) {
+            const path = bus.route.pathCoords; if (!path) return false;
+            const me = bus.pathIdx || 0;
+            return (bus.route.assignedBuses || []).some(b => b !== bus && b.opState === 'OPERATING' && (b.pathIdx || 0) > me && (b.pathIdx || 0) - me <= BUS_MIN_GAP_IDX);
         }
 
         // Posisi (indeks path) bus sesuai jadwal giliran: bus yang sudah "seharusnya berangkat" ditempatkan
@@ -10620,12 +10702,15 @@ function computeModalShareBreakdown() {
                     const dhKm = map.distance(homeDepot.coords, path[0]) / 1000;
                     dispatchLeadMin = Math.min(45, Math.max(3, Math.ceil(dhKm * 1.4 * 24 / Math.max(20, bus.model.speedKmh)) + 2));
                 }
-                if (bus.opState === 'AT_DEPOT' && !needsMaintenance && withinHours && homeDepot && (isOp || (minsUntilSlot > 0 && minsUntilSlot <= dispatchLeadMin))) {
+                if (bus.opState === 'AT_DEPOT' && !needsMaintenance && withinHours && homeDepot && shouldDispatchBusFromDepot(bus, isOp, dispatchLeadMin)) {
                     bus.opState = 'DISPATCH_TO_START';
                     setBusVisibilityInDepot(bus, false);
                     assignDeadheadRoadPath(bus, homeDepot.coords, path[0]);
                     bus.marker.setIcon(buildBusLeafletDivIcon(bus, false));
                 }
+
+                // Bus yang menunggu giliran tetap parkir di depo (tidak loncat ke jalur)
+                if (bus.opState === 'AT_DEPOT' && homeDepot) return;
 
                 // 2. Proses perjalanan deadhead dari Pool ke Titik Awal Rute mengikuti jalur jalan raya / jalan tol OSRM
                 if (bus.opState === 'DISPATCH_TO_START') {
@@ -10653,6 +10738,7 @@ function computeModalShareBreakdown() {
 
                     if (adv.done) {
                         bus.opState = 'WAITING_START';
+                        bus.arrivedStartSeq = (gameState._busSeq = (gameState._busSeq || 0) + 1);
                         bus.waitStartTicks = 0;
                         bus.pathIdx = 0;
                         bus.direction = 1;
@@ -10667,7 +10753,8 @@ function computeModalShareBreakdown() {
 
                 // 2b. Tiba di titik awal: menunggu jam keberangkatan (slot) lalu mulai beroperasi dari awal rute
                 if (bus.opState === 'WAITING_START') {
-                    if (isOp) {
+                    if (isOp && canReleaseBusFromStart(bus)) {
+                        bus.route.lastReleaseMin = gameState.gameMinutes;
                         bus.opState = 'OPERATING';
                         bus.pathIdx = 0;
                         bus.direction = 1;
@@ -10677,7 +10764,8 @@ function computeModalShareBreakdown() {
                         bus.marker.setIcon(buildBusLeafletDivIcon(bus, true));
                     } else {
                         bus.waitStartTicks = (bus.waitStartTicks || 0) + 1;
-                        if ((!withinHours || needsMaintenance || bus.waitStartTicks > 700) && homeDepot) {
+                        const maxWait = Math.max(700, getRouteActiveHeadwayMinutes(bus.route) * 14 + 200);
+                        if ((!withinHours || needsMaintenance || bus.waitStartTicks > maxWait) && homeDepot) {
                             sendBusToDepotForRestOrMaint(bus, homeDepot, needsMaintenance ? 'MAINTENANCE' : (!withinHours ? 'OFF_HOURS' : 'HEADWAY_SURPLUS'));
                         }
                         return;
@@ -10784,6 +10872,9 @@ function computeModalShareBreakdown() {
                     return;
                 }
 
+                // Jaga jarak: tidak boleh menempel bus di depannya (jadwal headway tetap terjaga)
+                if (busBlockedByLeader(bus)) return;
+
                 const condFactor = 0.4 + (bus.condition / 100) * 0.6;
                 const stepMove = Math.max(1, Math.round((bus.model.speedKmh / 25) * condFactor));
 
@@ -10838,6 +10929,17 @@ function computeModalShareBreakdown() {
                     onBusDwellStart(bus, stopObjD, totB, totA);
                 }
                 bus.lastProcessedIdx = didWrap ? -1 : safeNewIdx;
+
+                // Tiba di ujung rute: layover di titik awal, berangkat lagi sesuai giliran headway (bukan langsung tancap gas)
+                if (didWrap) {
+                    bus.opState = 'WAITING_START';
+                    bus.arrivedStartSeq = (gameState._busSeq = (gameState._busSeq || 0) + 1);
+                    bus.waitStartTicks = 0;
+                    bus.pathIdx = 0; bus.direction = 1; bus.lastProcessedIdx = -1; bus.dwellTicks = 0;
+                    bus.lastVisitedStopId = null;
+                    bus.marker.setLatLng(path[0]);
+                    bus.marker.setIcon(buildBusLeafletDivIcon(bus, false));
+                }
             });
 
             // Simulasi pergerakan Kereta Api (KRL, KA Lokal, KA Jarak Jauh, Whoosh)
@@ -10959,6 +11061,7 @@ function computeModalShareBreakdown() {
             if (!stopObj || !map) return;
             const c = stopObj.coords;
             if (alighted > 0) transitToHubs(c, alighted);
+            if (alighted > 0) applyConnectorTransfer(stopObj, alighted);
             if (!paxFxVisible(c)) return;
             spawnPaxBubbles(c, boarded, alighted);
             const nodes = findNearbyTransferNodes(stopObj);
@@ -11437,6 +11540,7 @@ function computeModalShareBreakdown() {
             const short = (n) => n.replace('Bandara ', '').replace('Pelabuhan ', '').split(' ').slice(0, 2).join(' ');
             const route = { id: 'asr_' + Date.now(), kind, fromId, toId, name: `${short(A.name)} ⇄ ${short(B.name)}`, fare: Math.max(1000, fare), startTime, endTime, headway: Math.max(5, headway), distanceKm: km, paxToday: 0, revToday: 0 };
             st.routes.push(route);
+            if (kind === 'SEA') ensureSeaPath(route);
             saveGameToLocalStorage(false);
             showToast(`✅ Rute ${kind === 'AIR' ? '✈️' : '🚢'} ${route.name} (${km.toFixed(0)} km) dibuat. Beli armadanya di tab Armada.`);
             openAirSeaModal('FLEET');
@@ -11545,6 +11649,216 @@ function computeModalShareBreakdown() {
             });
         }
 
+        // ==========================================
+        // JALUR LAUT MENGHINDARI DARATAN (v18)
+        // Peta kedua tak terlihat dirender: air = hitam, darat = putih -> mask -> A* di air -> luruskan.
+        // ==========================================
+        const seaPathBusy = new Set();
+        const seaPathFailed = new Set();
+        const SEA_MASK_STYLE = 'https://tiles.openfreemap.org/styles/positron';
+
+        function merc(lat, lng, z) {
+            const w = 512 * Math.pow(2, z);
+            const s = Math.sin(lat * Math.PI / 180);
+            return [(lng + 180) / 360 * w, (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * w];
+        }
+
+        function renderSeaMask(pts, padDeg, compute) {
+            return new Promise((resolve) => {
+                let m = null, div = null, done = false;
+                const finish = (v) => {
+                    if (done) return; done = true;
+                    try { if (m) m.remove(); } catch (e) {}
+                    try { if (div && div.parentNode) div.parentNode.removeChild(div); } catch (e) {}
+                    resolve(v);
+                };
+                try {
+                    const lats = pts.map(p => p[0]), lngs = pts.map(p => p[1]);
+                    const s = Math.min(...lats) - padDeg, n = Math.max(...lats) + padDeg;
+                    const w = Math.min(...lngs) - padDeg, e = Math.max(...lngs) + padDeg;
+                    let z = 10;
+                    for (; z > 3; z--) {
+                        const a = merc(n, w, z), b = merc(s, e, z);
+                        if (Math.max(b[0] - a[0], b[1] - a[1]) <= 1500) break;
+                    }
+                    const a = merc(n, w, z), b = merc(s, e, z);
+                    const W = Math.max(64, Math.ceil(b[0] - a[0])), H = Math.max(64, Math.ceil(b[1] - a[1]));
+                    const cx = (a[0] + b[0]) / 2, cy = (a[1] + b[1]) / 2;
+                    const worldPx = 512 * Math.pow(2, z);
+                    const cLng = cx / worldPx * 360 - 180;
+                    const cLat = Math.atan(Math.sinh(Math.PI * (1 - 2 * cy / worldPx))) * 180 / Math.PI;
+                    div = document.createElement('div');
+                    div.style.cssText = `position:fixed;left:-20000px;top:0;width:${W}px;height:${H}px;opacity:0;pointer-events:none;`;
+                    document.body.appendChild(div);
+                    m = new maplibregl.Map({ container: div, style: SEA_MASK_STYLE, center: [cLng, cLat], zoom: z, interactive: false, attributionControl: false, fadeDuration: 0, pixelRatio: 1, preserveDrawingBuffer: true, canvasContextAttributes: { preserveDrawingBuffer: true, antialias: false } });
+                    const timer = setTimeout(() => finish(null), 25000);
+                    m.on('error', () => {});
+                    m.on('load', () => {
+                        try {
+                            m.getStyle().layers.forEach(l => {
+                                if (l.type === 'background') m.setPaintProperty(l.id, 'background-color', '#ffffff');
+                                else if (l['source-layer'] === 'water' && l.type === 'fill') {
+                                    m.setPaintProperty(l.id, 'fill-color', '#000000');
+                                    m.setPaintProperty(l.id, 'fill-opacity', 1);
+                                    m.setPaintProperty(l.id, 'fill-antialias', false);
+                                } else m.setLayoutProperty(l.id, 'visibility', 'none');
+                            });
+                        } catch (er) { clearTimeout(timer); finish(null); return; }
+                        const grab = () => {
+                            try {
+                                clearTimeout(timer);
+                                const c = m.getCanvas();
+                                const t = document.createElement('canvas'); t.width = c.width; t.height = c.height;
+                                const ctx = t.getContext('2d', { willReadFrequently: true });
+                                ctx.drawImage(c, 0, 0);
+                                const img = ctx.getImageData(0, 0, t.width, t.height).data;
+                                const cw = t.width, ch = t.height;
+                                const water = new Uint8Array(cw * ch);
+                                let wc = 0;
+                                for (let i = 0, j = 0; j < water.length; i += 4, j++) { if (img[i] < 110) { water[j] = 1; wc++; } }
+                                const pos = pts.map(p => { const q = m.project([p[1], p[0]]); return [q.x, q.y]; });
+                                const unproj = (x, y) => { const q = m.unproject([x, y]); return [q.lat, q.lng]; };
+                                const out = compute({ W: cw, H: ch, water, wc, pos, unproj });  // sinkron, selagi peta masih hidup
+                                finish(out);
+                            } catch (er) { finish(null); }
+                        };
+                        m.once('idle', () => setTimeout(grab, 150));
+                        m.triggerRepaint();
+                    });
+                } catch (er) { finish(null); }
+            });
+        }
+
+        // A* di grid air; mengembalikan daftar sel [x,y] (koordinat grid kasar)
+        function seaAStar(mask, stride, start, goal) {
+            const gw = Math.floor(mask.W / stride), gh = Math.floor(mask.H / stride);
+            const ok = new Uint8Array(gw * gh);
+            for (let gy = 0; gy < gh; gy++) for (let gx = 0; gx < gw; gx++) {
+                let all = 1;
+                for (let dy = 0; dy < stride && all; dy++) {
+                    const row = (gy * stride + dy) * mask.W + gx * stride;
+                    for (let dx = 0; dx < stride; dx++) if (!mask.water[row + dx]) { all = 0; break; }
+                }
+                ok[gy * gw + gx] = all;
+            }
+            // sel dekat daratan (<=2 sel) diberi biaya lebih besar agar kapal menjauh dari pantai
+            const near = new Uint8Array(gw * gh);
+            for (let y = 0; y < gh; y++) for (let x = 0; x < gw; x++) {
+                const i = y * gw + x; if (!ok[i]) continue;
+                let d = 9;
+                for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
+                    const nx = x + dx, ny = y + dy;
+                    if (nx < 0 || ny < 0 || nx >= gw || ny >= gh || !ok[ny * gw + nx]) d = Math.min(d, Math.max(Math.abs(dx), Math.abs(dy)));
+                }
+                near[i] = d === 1 ? 2 : (d === 2 ? 1 : 0);
+            }
+            const snap = (p) => {
+                const x0 = Math.max(0, Math.min(gw - 1, Math.floor(p[0] / stride))), y0 = Math.max(0, Math.min(gh - 1, Math.floor(p[1] / stride)));
+                if (ok[y0 * gw + x0]) return [x0, y0];
+                for (let r = 1; r <= 40; r++) for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+                    if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+                    const x = x0 + dx, y = y0 + dy;
+                    if (x < 0 || y < 0 || x >= gw || y >= gh) continue;
+                    if (ok[y * gw + x]) return [x, y];
+                }
+                return null;
+            };
+            const S = snap(start), G = snap(goal);
+            if (!S || !G) return null;
+            const N = gw * gh;
+            const g = new Float32Array(N).fill(Infinity), par = new Int32Array(N).fill(-1), closed = new Uint8Array(N);
+            const heap = [], hf = [];
+            const push = (i, f) => { heap.push(i); hf.push(f); let c = heap.length - 1; while (c > 0) { const p = (c - 1) >> 1; if (hf[p] <= hf[c]) break; [heap[p], heap[c]] = [heap[c], heap[p]]; [hf[p], hf[c]] = [hf[c], hf[p]]; c = p; } };
+            const pop = () => { const top = heap[0]; const li = heap.pop(), lf = hf.pop(); if (heap.length) { heap[0] = li; hf[0] = lf; let c = 0; for (;;) { let l = 2 * c + 1, r = l + 1, m = c; if (l < heap.length && hf[l] < hf[m]) m = l; if (r < heap.length && hf[r] < hf[m]) m = r; if (m === c) break; [heap[m], heap[c]] = [heap[c], heap[m]]; [hf[m], hf[c]] = [hf[c], hf[m]]; c = m; } } return top; };
+            const h = (x, y) => { const dx = Math.abs(x - G[0]), dy = Math.abs(y - G[1]); return (dx + dy) + (1.4142 - 2) * Math.min(dx, dy); };
+            const si = S[1] * gw + S[0], gi = G[1] * gw + G[0];
+            // pantai (<=1 sel) diblokir keras kecuali di sekitar pelabuhan; kalau gagal, coba tanpa blokir keras
+            let found = false;
+            for (const hard of [true, false]) {
+            g.fill(Infinity); par.fill(-1); closed.fill(0); heap.length = 0; hf.length = 0;
+            g[si] = 0; push(si, h(S[0], S[1]));
+            while (heap.length) {
+                const cur = pop();
+                if (closed[cur]) continue; closed[cur] = 1;
+                if (cur === gi) { found = true; break; }
+                const cx = cur % gw, cy = (cur / gw) | 0;
+                for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+                    if (!dx && !dy) continue;
+                    const nx = cx + dx, ny = cy + dy;
+                    if (nx < 0 || ny < 0 || nx >= gw || ny >= gh) continue;
+                    const ni = ny * gw + nx;
+                    if (!ok[ni] || closed[ni]) continue;
+                    if (hard && near[ni] === 2 && Math.max(Math.abs(nx - S[0]), Math.abs(ny - S[1])) > 14 && Math.max(Math.abs(nx - G[0]), Math.abs(ny - G[1])) > 14) continue;
+                    if (dx && dy && (!ok[cy * gw + nx] || !ok[ny * gw + cx])) continue; // jangan memotong sudut daratan
+                    const step = (dx && dy ? 1.4142 : 1) * (1 + near[ni] * 0.9);
+                    const ng = g[cur] + step;
+                    if (ng < g[ni]) { g[ni] = ng; par[ni] = cur; push(ni, ng + h(nx, ny)); }
+                }
+            }
+            if (found) break;
+            }
+            if (!found) return null;
+            const cells = [];
+            for (let i = gi; i !== -1; i = par[i]) cells.push([i % gw, (i / gw) | 0]);
+            cells.reverse();
+            // luruskan (string pulling) dengan line-of-sight di grid air
+            const los = (a, b) => {
+                let x0 = a[0], y0 = a[1]; const x1 = b[0], y1 = b[1];
+                const dx = Math.abs(x1 - x0), dy = Math.abs(y1 - y0), sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1;
+                let err = dx - dy;
+                for (;;) {
+                    if (!ok[y0 * gw + x0]) return false;
+                    if (x0 === x1 && y0 === y1) return true;
+                    const e2 = 2 * err;
+                    if (e2 > -dy) { err -= dy; x0 += sx; }
+                    if (e2 < dx) { err += dx; y0 += sy; }
+                }
+            };
+            const out = [cells[0]];
+            let i = 0;
+            while (i < cells.length - 1) {
+                let j = Math.min(cells.length - 1, i + 160);
+                while (j > i + 1 && !los(cells[i], cells[j])) j--;
+                out.push(cells[j]); i = j;
+            }
+            return out.map(c => [(c[0] + 0.5) * stride, (c[1] + 0.5) * stride]);
+        }
+
+        function seaHubExit(hub) {
+            const mid = Math.round(Math.max(0, (hub.docks || 1) - 1) / 2);
+            return airSeaPoint(portDockPos(hub, mid).tip, hub.seaDir || 90, 1.6);
+        }
+
+        async function ensureSeaPath(route) {
+            if (Array.isArray(route.seaPath) || seaPathBusy.has(route.id) || seaPathFailed.has(route.id)) return;
+            const A = hubById(route.fromId), B = hubById(route.toId);
+            if (!A || !B) return;
+            seaPathBusy.add(route.id);
+            let result = null;
+            try {
+                const eA = seaHubExit(A), eB = seaHubExit(B);
+                for (const pad of [0.35, 1.4, 3.5]) {
+                    const r = await renderSeaMask([eA, eB], pad, (mask) => {
+                        if (mask.wc < 50) return null;
+                        const stride = Math.max(1, Math.ceil(Math.max(mask.W, mask.H) / 760));
+                        const cells = seaAStar(mask, stride, mask.pos[0], mask.pos[1]);
+                        if (!cells || cells.length < 2) return null;
+                        return cells.map(c => mask.unproj(c[0], c[1])).map(c => [+c[0].toFixed(5), +c[1].toFixed(5)]);
+                    });
+                    if (r) { result = r; break; }
+                }
+            } catch (e) { console.warn('sea path', e); }
+            seaPathBusy.delete(route.id);
+            if (result) {
+                route.seaPath = result;
+                saveGameToLocalStorage(false);
+                showToast(`🌊 Jalur laut ${route.name} dihitung — kapal berlayar menghindari daratan (${result.length} titik belok).`);
+            } else {
+                seaPathFailed.add(route.id);
+                showToast(`⚠️ Jalur laut ${route.name}: peta laut tidak bisa dibaca / tak ada jalur air. Kapal berlayar lurus.`);
+            }
+        }
+
         function buildLegs(veh, route, fromHub, toHub, m) {
             const legs = [];
             const push = (a, b, v0, v1, tag, extra) => {
@@ -11561,7 +11875,15 @@ function computeModalShareBreakdown() {
                 const in1 = airSeaPoint(tipB, sdB, 0.35);
                 push(A, out1, 3, m.speed * 0.35, 'depart');
                 push(out1, O1, m.speed * 0.35, m.speed, 'depart');
-                push(O1, O2, m.speed, m.speed, 'cruise');
+                // jalur laut menghindari daratan (hasil A* di peta air); kalau belum ada -> lurus
+                let mids = [];
+                if (Array.isArray(route.seaPath) && route.seaPath.length > 2) {
+                    const sp = fromHub.id === route.fromId ? route.seaPath : route.seaPath.slice().reverse();
+                    mids = sp.slice(1, -1);
+                }
+                let prevPt = O1;
+                mids.forEach(pt => { push(prevPt, pt, m.speed, m.speed, 'cruise'); prevPt = pt; });
+                push(prevPt, O2, m.speed, m.speed, 'cruise');
                 push(O2, in1, m.speed, m.speed * 0.35, 'arrive', { needDock: toHub.id });
                 push(in1, 'DOCK', m.speed * 0.35, 3, 'arrive', { dockLeg: true });
                 return legs;
@@ -11600,6 +11922,10 @@ function computeModalShareBreakdown() {
             const to = hubById(veh.curHubId === route.fromId ? route.toId : route.fromId);
             if (!from || !to) return;
             if (m.kind === 'AIR' && (!airportReady(from) || !airportReady(to))) return;
+            if (m.kind === 'SEA' && !Array.isArray(route.seaPath) && !seaPathFailed.has(route.id)) {
+                ensureSeaPath(route);   // hitung jalur air dulu (sekali), kapal menunggu di dermaga
+                return;
+            }
             // naikkan penumpang
             const waiting = from.waiting[route.id] || 0;
             const board = Math.min(m.cap, Math.floor(waiting));
@@ -11723,7 +12049,7 @@ function computeModalShareBreakdown() {
             veh.alt = leg.alt0 + (leg.alt1 - leg.alt0) * t2;
             const target = leg.a === leg.b ? (veh.heading || 0) : airSeaBearing(leg.a, leg.b);
             const diff = angDiff(veh.heading || 0, target);
-            const maxTurn = m.kind === 'AIR' ? (leg.tag === 'taxi' ? 9 : 4) : 2.2;
+            const maxTurn = m.kind === 'AIR' ? (leg.tag === 'taxi' ? 9 : 4) : (leg.tag === 'cruise' ? 4.5 : 2.2);
             veh.heading = (veh.heading + Math.max(-maxTurn, Math.min(maxTurn, diff)) + 360) % 360;
             updateVehMarker(veh, m, null, leg);
         }
@@ -16479,6 +16805,395 @@ async function nativeExportSave(payload){
     await P.Share.share({title:name,url:u.uri,dialogTitle:'Simpan file save'});
   }catch(e){showToast('Gagal membagikan file save.');}
 }
+
+// ===== v18: PANEL BANGUN BISA DIGESER (posisi diingat) =====
+function makeDraggablePanel(el, handle, key) {
+  if (!el || !handle || el._dragReady) return; el._dragReady = true;
+  let pos = { x: 0, y: 0 };
+  try { const raw = localStorage.getItem('nst_drag_' + key); if (raw) pos = JSON.parse(raw) || pos; } catch (e) {}
+  const apply = () => { el.style.translate = `${pos.x}px ${pos.y}px`; };
+  const clamp = () => {
+    // pastikan panel tetap terlihat di layar setelah digeser
+    el.style.translate = `${pos.x}px ${pos.y}px`;
+    const r = el.getBoundingClientRect(); if (!r.width) return;
+    const vw = window.innerWidth, vh = window.innerHeight;
+    let dx = 0, dy = 0;
+    if (r.left < 4) dx = 4 - r.left; else if (r.right > vw - 4) dx = vw - 4 - r.right;
+    if (r.top < 40) dy = 40 - r.top; else if (r.bottom > vh - 4) dy = vh - 4 - r.bottom;
+    pos.x += dx; pos.y += dy; apply();
+  };
+  apply();
+  let sx = 0, sy = 0, ox = 0, oy = 0, on = false, lastTap = 0;
+  handle.addEventListener('pointerdown', (e) => {
+    if (e.target.closest && e.target.closest('button,input,select,textarea,a') ) return;
+    on = true; sx = e.clientX; sy = e.clientY; ox = pos.x; oy = pos.y;
+    try { handle.setPointerCapture(e.pointerId); } catch (er) {}
+    el.classList.add('is-dragging'); e.preventDefault(); e.stopPropagation();
+  });
+  handle.addEventListener('pointermove', (e) => {
+    if (!on) return;
+    pos.x = ox + (e.clientX - sx); pos.y = oy + (e.clientY - sy); apply(); e.preventDefault();
+  });
+  const end = (e) => {
+    if (!on) return; on = false; el.classList.remove('is-dragging');
+    clamp();
+    try { localStorage.setItem('nst_drag_' + key, JSON.stringify(pos)); } catch (er) {}
+    const now = Date.now();
+    if (Math.abs(e.clientX - sx) < 4 && Math.abs(e.clientY - sy) < 4) {
+      if (now - lastTap < 350) { pos = { x: 0, y: 0 }; apply(); try { localStorage.removeItem('nst_drag_' + key); } catch (er) {} }
+      lastTap = now;
+    }
+  };
+  handle.addEventListener('pointerup', end); handle.addEventListener('pointercancel', end);
+  window.addEventListener('resize', () => { if (el.offsetParent !== null) clamp(); });
+  new MutationObserver(() => { if (el.offsetParent !== null) clamp(); }).observe(el, { attributes: true, attributeFilter: ['class'] });
+}
+function initDraggableBuildPanels() {
+  const ban = document.getElementById('route-status-banner');
+  const fl = document.getElementById('floating-route-actions');
+  const hud = document.getElementById('rail-builder-hud');
+  if (ban) {
+    makeDraggablePanel(ban, ban.querySelector('.drag-grip'), 'banner');
+    const dot = document.getElementById('route-banner-dot');
+    if (dot) dot.addEventListener('click', () => ban.classList.toggle('mini'));
+  }
+  if (fl) makeDraggablePanel(fl, fl.querySelector('.drag-grip'), 'floatact');
+  if (hud) makeDraggablePanel(hud, hud.querySelector('.drag-grip'), 'railhud');
+}
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initDraggableBuildPanels); else initDraggableBuildPanels();
+
+// ==========================================================
+// v18 — TAHAP 5: LINI BERDAMPINGAN + GESER TITIK HALTE
+// ==========================================================
+const LANE_PX = 6;
+let _laneSig = '';
+function computeRouteLanes() {
+  const routes = (gameState.routes || []).filter(r => r.pathCoords && r.pathCoords.length > 1 && r.polyline);
+  const cellRoutes = new Map();   // sel -> Set(index rute)
+  const Q = 0.00022;              // ~25 m
+  routes.forEach((r, ri) => {
+    const p = r.pathCoords;
+    for (let i = 0; i < p.length - 1; i++) {
+      const a = p[i], b = p[i + 1];
+      const dLat = b[0] - a[0], dLng = b[1] - a[1];
+      const steps = Math.max(1, Math.ceil(Math.max(Math.abs(dLat), Math.abs(dLng)) / Q));
+      for (let s = 0; s <= steps; s++) {
+        const key = Math.round((a[0] + dLat * s / steps) / Q) + ',' + Math.round((a[1] + dLng * s / steps) / Q);
+        let set = cellRoutes.get(key); if (!set) { set = new Set(); cellRoutes.set(key, set); }
+        set.add(ri);
+      }
+    }
+  });
+  const shared = routes.map(() => new Map());   // ri -> Map(rj -> jumlah sel bersama)
+  cellRoutes.forEach(set => {
+    if (set.size < 2) return;
+    const arr = [...set];
+    arr.forEach(a => arr.forEach(b => { if (a !== b) shared[a].set(b, (shared[a].get(b) || 0) + 1); }));
+  });
+  const adj = routes.map((_, i) => [...shared[i].entries()].filter(([, n]) => n >= 8).map(([j]) => j));
+  const lane = new Array(routes.length).fill(-1);
+  const order = routes.map((_, i) => i).sort((a, b) => adj[b].length - adj[a].length || a - b);
+  order.forEach(i => {
+    const used = new Set(adj[i].map(j => lane[j]).filter(v => v >= 0));
+    let k = 0; while (used.has(k)) k++;
+    lane[i] = k;
+  });
+  // komponen terhubung -> pusatkan offset
+  const comp = new Array(routes.length).fill(-1); let cc = 0;
+  routes.forEach((_, i) => {
+    if (comp[i] >= 0) return;
+    const st = [i]; comp[i] = cc;
+    while (st.length) { const x = st.pop(); adj[x].forEach(y => { if (comp[y] < 0) { comp[y] = cc; st.push(y); } }); }
+    cc++;
+  });
+  const maxLane = new Array(cc).fill(0);
+  routes.forEach((_, i) => { maxLane[comp[i]] = Math.max(maxLane[comp[i]], lane[i]); });
+  return routes.map((r, i) => ({ route: r, offset: adj[i].length ? (lane[i] - maxLane[comp[i]] / 2) * LANE_PX : 0 }));
+}
+function maybeUpdateRouteLanes(force) {
+  try {
+    const sig = (gameState.routes || []).map(r => r.id + ':' + (r.pathCoords ? r.pathCoords.length : 0) + ':' + (r.pathCoords && r.pathCoords[0] ? r.pathCoords[0][0].toFixed(4) : '')).join('|');
+    if (!force && sig === _laneSig) return;
+    _laneSig = sig;
+    computeRouteLanes().forEach(({ route, offset }) => {
+      if ((route._laneOffset || 0) !== offset && route.polyline && route.polyline.setStyle) { route._laneOffset = offset; route.polyline.setStyle({ offset }); }
+    });
+  } catch (e) { console.warn('lanes', e); }
+}
+
+// ---- mini toolbar (dipakai mode geser halte & penghubung), bisa digeser ----
+function showMiniToolBar(text, pills) {
+  const bar = document.getElementById('mini-tool-bar'); if (!bar) return;
+  document.getElementById('mini-tool-text').innerText = text;
+  const box = document.getElementById('mini-tool-pills'); box.innerHTML = '';
+  (pills || []).forEach(p => {
+    const b = document.createElement('button');
+    b.className = 'b-pill' + (p.primary ? ' primary' : '') + (p.on ? ' on' : '');
+    b.style.cssText = p.on ? 'background:#16a34a;border-color:#4ade80;color:#fff;' : '';
+    b.innerText = p.label; b.onclick = p.fn; box.appendChild(b);
+  });
+  bar.classList.add('active');
+}
+function hideMiniToolBar() { const bar = document.getElementById('mini-tool-bar'); if (bar) bar.classList.remove('active'); }
+
+// ---- geser titik halte ----
+let stopMoveState = null;
+function startStopMove(stopId) {
+  const stop = (gameState.stops || []).find(s => s.id === stopId); if (!stop) return;
+  if (gameState.isBuildingRoute || gameState.isRailBuilderActive || gameState.isBulldozeMode) { showToast('Selesaikan / tutup mode bangun yang aktif dulu.'); return; }
+  cancelStopMove(true); cancelConnector(true);
+  closeModal('stop-modal');
+  stopMoveState = { stopId, pending: { main: [...stop.coords], opp: stop.oppCoords ? [...stop.oppCoords] : null }, ghosts: [] };
+  const mk = (coords, color, label, key) => {
+    const g = L.marker(coords, { draggable: true, zIndexOffset: 1200, icon: L.divIcon({ className: '', html: `<div style="width:28px;height:28px;border-radius:50%;background:${color};border:3px solid #fff;display:flex;align-items:center;justify-content:center;font-size:13px;box-shadow:0 0 10px #000c;">${label}</div>`, iconSize: [28, 28], iconAnchor: [14, 14] }) }).addTo(map);
+    g.bindTooltip(key === 'main' ? 'Peron arah berangkat — tarik untuk memindah' : 'Peron arah seberang — tarik untuk memindah (terpisah)');
+    g.on('dragend', () => { const ll = g.getLatLng(); stopMoveState.pending[key] = [ll.lat, ll.lng]; });
+    stopMoveState.ghosts.push(g);
+  };
+  mk(stop.coords, '#f59e0b', '🚏', 'main');
+  if (stop.oppCoords) mk(stop.oppCoords, '#0ea5e9', '↔', 'opp');
+  try { map.setView(stop.coords, Math.max(map.getZoom(), 17), { animate: true }); } catch (e) {}
+  showMiniToolBar(`Geser "${stop.name}": tarik titik oranye${stop.oppCoords ? ' / biru (peron seberang, terpisah)' : ''} ke posisi baru lalu ✓`, [
+    { label: '✓ Simpan', primary: true, fn: commitStopMove }, { label: '✕ Batal', fn: () => cancelStopMove(false) }
+  ]);
+}
+function cancelStopMove(silent) {
+  if (!stopMoveState) return;
+  stopMoveState.ghosts.forEach(g => { try { if (map.hasLayer(g)) map.removeLayer(g); } catch (e) {} });
+  stopMoveState = null; hideMiniToolBar();
+  if (!silent) showToast('Geser halte dibatalkan.');
+}
+async function commitStopMove() {
+  const st = stopMoveState; if (!st) return;
+  const stop = gameState.stops.find(s => s.id === st.stopId); if (!stop) { cancelStopMove(true); return; }
+  const oldMain = [...stop.coords], oldOpp = stop.oppCoords ? [...stop.oppCoords] : null;
+  const newMain = st.pending.main, newOpp = st.pending.opp;
+  const movedMain = map.distance(oldMain, newMain) > 1, movedOpp = !!(oldOpp && newOpp && map.distance(oldOpp, newOpp) > 1);
+  cancelStopMove(true);
+  if (!movedMain && !movedOpp) { showToast('Posisi halte tidak berubah.'); return; }
+  if (movedMain) { stop.coords = newMain; stop.marker.setLatLng(newMain); }
+  if (movedOpp) { stop.oppCoords = newOpp; if (stop.oppMarker) stop.oppMarker.setLatLng(newOpp); }
+  const routes = gameState.routes.filter(r => r.nodes.some(n => n.type === 'STOP' && n.stopId === stop.id));
+  for (const r of routes) {
+    r.nodes.forEach(n => {
+      if (n.type !== 'STOP' || n.stopId !== stop.id) return;
+      if (oldOpp && map.distance(n.coords, oldOpp) < 3) { if (movedOpp) n.coords = [...newOpp]; }
+      else if (movedMain) n.coords = [...newMain];
+    });
+    const oldLen = r.pathCoords.length;
+    const { pathCoords, distanceKm } = await fetchOSRMRoadPath(r.nodes);
+    r.pathCoords = pathCoords; r.distanceKm = distanceKm.toFixed(1); r._stopIdx = null;
+    if (r.polyline) r.polyline.setLatLngs(pathCoords);
+    (r.assignedBuses || []).forEach(b => {
+      if (b.opState === 'OPERATING') {
+        b.pathIdx = Math.max(0, Math.min(pathCoords.length - 1, Math.round((b.pathIdx / Math.max(1, oldLen - 1)) * (pathCoords.length - 1))));
+        b.lastProcessedIdx = b.pathIdx - 1; b.dwellTicks = 0;
+        if (pathCoords[b.pathIdx]) b.marker.setLatLng(pathCoords[b.pathIdx]);
+      }
+    });
+  }
+  refreshStopMarkerVisual(stop);
+  refreshStationTransitBubbles(); renderStopsSidebarList(); renderRoutesList(); redrawConnectors(); maybeUpdateRouteLanes(true);
+  saveGameToLocalStorage(false);
+  showToast(`✅ Halte "${stop.name}" dipindah${routes.length ? ` • ${routes.length} trayek dihitung ulang mengikuti jalan` : ''}.`);
+}
+
+// ==========================================================
+// v18 — TAHAP 6: PENGHUBUNG ANTAR HALTE (zebra cross / JPO / terowongan)
+// ==========================================================
+const CONNECTOR_TYPES = {
+  ZEBRA:  { label: 'Zebra Cross', icon: '🦓', base: 25e6,  per100m: 8e6,   share: 0.16, color: '#f8fafc', width: 6 },
+  JPO:    { label: 'Jembatan Penyeberangan (JPO)', icon: '🌉', base: 180e6, per100m: 60e6,  share: 0.26, color: '#a78bfa', width: 5 },
+  TUNNEL: { label: 'Terowongan Pejalan Kaki', icon: '🚇', base: 450e6, per100m: 120e6, share: 0.34, color: '#94a3b8', width: 5 }
+};
+const CONNECTOR_MAX_M = 450;
+let connState = null;       // alur pembuatan
+let connLayers = [];        // lapisan peta
+const connWalkers = {};     // id -> [marker]
+
+function connEnd(c, which) {
+  const stop = (gameState.stops || []).find(s => s.id === (which === 'a' ? c.aStopId : c.bStopId)); if (!stop) return null;
+  const side = which === 'a' ? c.aSide : c.bSide;
+  return { stop, coords: (side === 'opp' && stop.oppCoords) ? stop.oppCoords : stop.coords };
+}
+function connCost(type, distM) { const t = CONNECTOR_TYPES[type]; return Math.round(t.base + t.per100m * (distM / 100)); }
+
+function startConnectorFrom(stopId) {
+  const stop = (gameState.stops || []).find(s => s.id === stopId); if (!stop) return;
+  if (gameState.isBuildingRoute || gameState.isRailBuilderActive || gameState.isBulldozeMode) { showToast('Selesaikan / tutup mode bangun yang aktif dulu.'); return; }
+  cancelStopMove(true); cancelConnector(true);
+  closeModal('stop-modal');
+  connState = { aStopId: stopId, aSide: 'main', type: 'ZEBRA', pick: null, preview: null };
+  try { map.setView(stop.coords, Math.max(map.getZoom(), 17), { animate: true }); } catch (e) {}
+  refreshConnectorBar();
+}
+function refreshConnectorBar() {
+  if (!connState) return;
+  const a = gameState.stops.find(s => s.id === connState.aStopId);
+  const typePills = Object.keys(CONNECTOR_TYPES).map(k => ({ label: CONNECTOR_TYPES[k].icon + ' ' + (k === 'ZEBRA' ? 'Zebra' : k === 'JPO' ? 'JPO' : 'Terowongan'), on: connState.type === k, fn: () => { connState.type = k; refreshConnectorBar(); } }));
+  if (!connState.pick) {
+    showMiniToolBar(`Penghubung dari "${a ? a.name : ''}": ketuk halte tujuan (atau peron seberang) • maks ${CONNECTOR_MAX_M} m`, [...typePills, { label: '✕ Batal', fn: () => cancelConnector(false) }]);
+  } else {
+    const p = connState.pick;
+    showMiniToolBar(`${CONNECTOR_TYPES[connState.type].icon} ${p.aName} ↔ ${p.bName} • ${Math.round(p.dist)} m • ${formatJtOrM(connCost(connState.type, p.dist))}`, [
+      ...typePills, { label: '✓ Bangun', primary: true, fn: commitConnector }, { label: '✕ Batal', fn: () => cancelConnector(false) }]);
+  }
+}
+function handleConnectorPick(stopId, side) {
+  if (!connState) return false;
+  const a = gameState.stops.find(s => s.id === connState.aStopId), b = gameState.stops.find(s => s.id === stopId);
+  if (!a || !b) return true;
+  if (stopId === connState.aStopId && side === connState.aSide) { showToast('Pilih titik tujuan yang berbeda.'); return true; }
+  const ac = a.coords, bc = (side === 'opp' && b.oppCoords) ? b.oppCoords : b.coords;
+  const dist = map.distance(ac, bc);
+  if (dist > CONNECTOR_MAX_M) { showToast(`Terlalu jauh (${Math.round(dist)} m). Maks ${CONNECTOR_MAX_M} m.`); return true; }
+  if ((gameState.connectors || []).some(c => c.aStopId === connState.aStopId && c.bStopId === stopId && c.aSide === connState.aSide && c.bSide === side)) { showToast('Penghubung ini sudah ada.'); return true; }
+  connState.pick = { stopId, side, dist, aName: a.name, bName: b.name + (side === 'opp' ? ' (seberang)' : '') };
+  if (connState.preview) { try { map.removeLayer(connState.preview); } catch (e) {} }
+  connState.preview = L.polyline([ac, bc], { color: '#fbbf24', weight: 4, dashArray: '6, 6', interactive: false }).addTo(map);
+  refreshConnectorBar();
+  return true;
+}
+function cancelConnector(silent) {
+  if (!connState) return;
+  if (connState.preview) { try { map.removeLayer(connState.preview); } catch (e) {} }
+  connState = null; hideMiniToolBar();
+  if (!silent) showToast('Pembuatan penghubung dibatalkan.');
+}
+function commitConnector() {
+  const cs = connState; if (!cs || !cs.pick) return;
+  const cost = connCost(cs.type, cs.pick.dist);
+  if (!spendInfra(cost)) return;
+  gameState.connectors = gameState.connectors || [];
+  const c = { id: 'conn_' + Date.now() + Math.floor(Math.random() * 999), type: cs.type, aStopId: cs.aStopId, aSide: cs.aSide, bStopId: cs.pick.stopId, bSide: cs.pick.side, cost, paxTotal: 0 };
+  gameState.connectors.push(c);
+  cancelConnector(true);
+  redrawConnectors();
+  saveGameToLocalStorage(false);
+  showToast(`${CONNECTOR_TYPES[c.type].icon} ${CONNECTOR_TYPES[c.type].label} dibangun (${formatJtOrM(cost)}) — penumpang kini bisa berpindah halte lewat penghubung.`);
+}
+function demolishConnector(id) {
+  const i = (gameState.connectors || []).findIndex(c => c.id === id); if (i < 0) return;
+  const c = gameState.connectors[i];
+  if (!confirm(`Bongkar ${CONNECTOR_TYPES[c.type].label}? 40% biaya dikembalikan.`)) return;
+  gameState.money += Math.round(c.cost * 0.4); gameState.connectors.splice(i, 1);
+  redrawConnectors(); updateHUD(); saveGameToLocalStorage(false);
+  if (gameState.inspectingStopId) refreshStopInspectorContent();
+}
+function redrawConnectors() {
+  if (!map) return;
+  connLayers.forEach(l => { try { if (map.hasLayer(l)) map.removeLayer(l); } catch (e) {} });
+  connLayers = [];
+  Object.keys(connWalkers).forEach(id => { connWalkers[id].forEach(m => { try { if (map.hasLayer(m)) map.removeLayer(m); } catch (e) {} }); delete connWalkers[id]; });
+  gameState.connectors = (gameState.connectors || []).filter(c => connEnd(c, 'a') && connEnd(c, 'b'));
+  gameState.connectors.forEach(c => {
+    const A = connEnd(c, 'a'), B = connEnd(c, 'b'), t = CONNECTOR_TYPES[c.type];
+    const pts = [A.coords, B.coords];
+    if (c.type === 'ZEBRA') {
+      connLayers.push(L.polyline(pts, { color: '#1e293b', weight: t.width + 4, opacity: 0.95, interactive: false, lineCap: 'butt' }).addTo(map));
+      connLayers.push(L.polyline(pts, { color: t.color, weight: t.width, opacity: 1, dashArray: '2, 3', interactive: false, lineCap: 'butt' }).addTo(map));
+    } else if (c.type === 'JPO') {
+      connLayers.push(L.polyline(pts, { color: '#4c1d95', weight: t.width + 4, opacity: 0.9, interactive: false }).addTo(map));
+      connLayers.push(L.polyline(pts, { color: t.color, weight: t.width, opacity: 1, interactive: false }).addTo(map));
+    } else {
+      connLayers.push(L.polyline(pts, { color: t.color, weight: t.width, opacity: 0.85, dashArray: '8, 5', interactive: false }).addTo(map));
+    }
+    const mid = [(A.coords[0] + B.coords[0]) / 2, (A.coords[1] + B.coords[1]) / 2];
+    const mk = L.marker(mid, { zIndexOffset: 420, icon: L.divIcon({ className: '', html: `<div style="background:rgba(15,23,42,.92);border:1.5px solid ${t.color};border-radius:9px;padding:1px 4px;font-size:11px;white-space:nowrap;">${t.icon}</div>`, iconSize: [26, 20], iconAnchor: [13, 10] }) }).addTo(map);
+    mk.bindTooltip(`<b>${t.label}</b><br>${A.stop.name} ↔ ${B.stop.name}<br>${Math.round(map.distance(A.coords, B.coords))} m • ${c.paxTotal || 0} penumpang berpindah<br><i>Ketuk untuk membongkar</i>`);
+    mk.on('click', (e) => { L.DomEvent.stopPropagation(e); demolishConnector(c.id); });
+    connLayers.push(mk);
+  });
+}
+function restoreConnectors(list) {
+  gameState.connectors = (list || []).map(c => Object.assign({ paxTotal: 0 }, c));
+  setTimeout(redrawConnectors, 0);
+}
+function serializeConnectors() { return (gameState.connectors || []).map(c => ({ id: c.id, type: c.type, aStopId: c.aStopId, aSide: c.aSide, bStopId: c.bStopId, bSide: c.bSide, cost: c.cost, paxTotal: c.paxTotal || 0 })); }
+
+// penumpang turun di halte yang punya penghubung -> sebagian pindah ke halte seberang/tujuan
+function applyConnectorTransfer(stopObj, alighted) {
+  try {
+    if (!alighted || !(gameState.connectors || []).length) return;
+    gameState.connectors.forEach(c => {
+      const aIsMe = c.aStopId === stopObj.id, bIsMe = c.bStopId === stopObj.id;
+      if (!aIsMe && !bIsMe) return;
+      const A = connEnd(c, 'a'), B = connEnd(c, 'b'); if (!A || !B) return;
+      const from = aIsMe ? A : B, to = aIsMe ? B : A;
+      const t = CONNECTOR_TYPES[c.type];
+      let n = Math.floor(alighted * t.share + Math.random());
+      if (n <= 0) return;
+      const dest = to.stop;
+      const cap = STOP_TIERS[dest.tierLevel].capacity - dest.waitingList.reduce((s, w) => s + w.count, 0);
+      n = Math.min(n, cap); if (n <= 0) return;
+      const opts = [];
+      gameState.routes.forEach(r => {
+        if (!isWithinOperatingHours(gameState.gameMinutes, r.startTime, r.endTime)) return;
+        const rs = r.nodes.filter(nd => nd.type === 'STOP'); const idx = rs.findIndex(nd => nd.stopId === dest.id);
+        if (idx < 0) return; const ds = rs.slice(idx + 1).filter(nd => nd.stopId !== dest.id);
+        if (ds.length) opts.push({ r, ds });
+      });
+      if (!opts.length) return;
+      const o = opts[Math.floor(Math.random() * opts.length)];
+      addWaitingPassengers(dest, o.r, o.ds[Math.floor(Math.random() * o.ds.length)], n);
+      refreshStopMarkerVisual(dest);
+      c.paxTotal = (c.paxTotal || 0) + n; c.lastTransferAt = Date.now();
+      gameState.financeToday.walkingTransitPaxToday = (gameState.financeToday.walkingTransitPaxToday || 0) + n;
+      if (paxFxVisible(from.coords) || paxFxVisible(to.coords)) runPaxWalker(from.coords, to.coords, c.type === 'ZEBRA' ? '#fde68a' : '#c4b5fd', Math.min(4, n), 150);
+    });
+  } catch (e) { console.warn('connector transfer', e); }
+}
+
+// animasi pejalan kaki menyeberang (zebra: berhenti-jalan bergelombang; JPO/terowongan: berjalan terus)
+function animateConnectors() {
+  if (!map || !(gameState.connectors || []).length) return;
+  const zoom = map.getZoom(), bounds = map.getBounds(), now = Date.now();
+  gameState.connectors.forEach(c => {
+    const A = connEnd(c, 'a'), B = connEnd(c, 'b');
+    let list = connWalkers[c.id] || [];
+    const visible = zoom >= 15 && A && B && (bounds.contains(A.coords) || bounds.contains(B.coords));
+    if (!visible) { list.forEach(m => { try { if (map.hasLayer(m)) map.removeLayer(m); } catch (e) {} }); connWalkers[c.id] = []; return; }
+    const busy = c.lastTransferAt && now - c.lastTransferAt < 25000;
+    const want = busy ? 3 : 1;
+    while (list.length < want) {
+      const m = L.marker(A.coords, { interactive: false, zIndexOffset: 430, icon: L.divIcon({ className: '', html: '<div style="font-size:11px;line-height:11px;filter:drop-shadow(0 0 2px #000);">🚶</div>', iconSize: [12, 12], iconAnchor: [6, 6] }) }).addTo(map);
+      list.push(m);
+    }
+    while (list.length > want) { const m = list.pop(); try { if (map.hasLayer(m)) map.removeLayer(m); } catch (e) {} }
+    connWalkers[c.id] = list;
+    const dist = map.distance(A.coords, B.coords);
+    const period = Math.max(3500, Math.min(16000, dist * 70)); // ms satu arah
+    list.forEach((m, i) => {
+      let ph = ((now + i * period / 3) % (period * 2)) / period;           // 0..2
+      const dirBack = ph > 1; if (dirBack) ph -= 1;
+      let t = ph;
+      if (c.type === 'ZEBRA') t = ph < 0.12 ? 0 : (ph > 0.88 ? 1 : (ph - 0.12) / 0.76);   // menunggu di tepi jalan, lalu menyeberang
+      const from = dirBack ? B.coords : A.coords, to = dirBack ? A.coords : B.coords;
+      m.setLatLng([from[0] + (to[0] - from[0]) * t, from[1] + (to[1] - from[1]) * t]);
+    });
+  });
+}
+
+// info penghubung di modal halte + tombol
+function renderStopConnectorsBox() {
+  const box = document.getElementById('stop-connectors-box'); if (!box) return;
+  const sid = gameState.inspectingStopId;
+  const mine = (gameState.connectors || []).filter(c => c.aStopId === sid || c.bStopId === sid);
+  if (!mine.length) { box.style.display = 'none'; box.innerHTML = ''; return; }
+  box.style.display = 'block';
+  box.innerHTML = `<strong style="font-size:11px;color:#c4b5fd;">🔗 Penghubung Terpasang:</strong>` + mine.map(c => {
+    const A = connEnd(c, 'a'), B = connEnd(c, 'b'); if (!A || !B) return '';
+    const other = c.aStopId === sid ? B : A, t = CONNECTOR_TYPES[c.type];
+    return `<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:10px;margin-top:4px;"><span>${t.icon} ${t.label} → <b>${other.stop.name}</b> • ${Math.round(map.distance(A.coords, B.coords))} m • ${c.paxTotal || 0} pnp</span><button class="danger" style="padding:2px 6px;font-size:10px;" onclick="demolishConnector('${c.id}')">Bongkar</button></div>`;
+  }).join('');
+}
+
+(function () {
+  const _orig = refreshStopInspectorContent;
+  refreshStopInspectorContent = function () { _orig.apply(this, arguments); renderStopConnectorsBox(); };
+  const mb = document.getElementById('mini-tool-bar');
+  if (mb) makeDraggablePanel(mb, mb.querySelector('.drag-grip'), 'minitool');
+})();
 </script>
 </body>
 </html>
