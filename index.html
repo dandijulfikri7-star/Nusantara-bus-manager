@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>Nusantara Bus Manager & Kereta Api - Pulau Jawa v17.2 (Jaringan Rel Se-Jawa, Stasiun Multi-Peron, Fisika Susul KA, Perlintasan Elevasi 0 & Tutorial)</title>
+    <title>Nusantara Bus Manager & Kereta Api - Pulau Jawa v17.3 (Jaringan Rel Se-Jawa, Stasiun Multi-Peron, Fisika Susul KA, Perlintasan Elevasi 0 & Tutorial)</title>
     <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" />
     <style>
         .lf-marker { cursor: pointer; }
@@ -515,7 +515,7 @@
         }
 
 
-        /* ===== v17.2: bubble naik/turun & penumpang transit ===== */
+        /* ===== v17.3: bubble naik/turun & penumpang transit ===== */
         .pax-fx { position: relative; width: 1px; height: 1px; pointer-events: none; }
         .pax-b { position: absolute; left: 0; top: 0; min-width: 15px; height: 15px; padding: 0 4px; border-radius: 9px;
             font: 800 9px/15px system-ui, sans-serif; text-align: center; color: #fff; white-space: nowrap; box-sizing: border-box;
@@ -1727,6 +1727,7 @@
                 <button class="secondary" onclick="toggleBulldozeMode()" id="btn-bulldoze" title="Mode Bulldoze: Klik halte, stasiun, rel, pool bus, atau depo KA di peta untuk menghapus">🚜 Hapus</button>
                 <button style="background:#0284c7;" onclick="openTutorialModal()" id="btn-tutorial" title="Panduan Gameplay & Cara Menggunakan Tools">📖 Tutorial</button>
                 <button class="secondary" onclick="togglePotentialHeat()" id="btn-potensi" title="Peta potensi penumpang berdasarkan jumlah penduduk tiap wilayah">🔥 Potensi</button>
+                <button class="secondary" onclick="openAirSeaModal('BUILD')" id="btn-airsea" title="Pelabuhan, bandara, kapal laut & pesawat">✈️🚢 Udara/Laut</button>
                 <button class="secondary" onclick="toggleRouteLines()" id="btn-routelines" title="Sembunyikan / tampilkan garis rute di peta agar bus terlihat jelas">〰️ Garis Rute</button>
                 <button class="secondary" onclick="toggleMapTheme()" id="btn-theme">🌗</button>
             </div>
@@ -4997,6 +4998,7 @@ function buildTrainDetailIcon(trainObj, line, zoom) {
                     const stateLabels = {
                         'AT_DEPOT': '💤 Di Garasi/Pool',
                         'DISPATCH_TO_START': '🚀 Menuju Rute',
+                        'WAITING_START': '⏳ Menunggu Jam Berangkat',
                         'OPERATING': '🟢 Beroperasi',
                         'RETURNING_TO_DEPOT': '🏠 Pulang Pool'
                     };
@@ -5417,6 +5419,7 @@ function buildTrainDetailIcon(trainObj, line, zoom) {
         }
 
         function undoLastDraftNode() {
+            if (gameState.airSeaTool) { if (airSeaTool) { airSeaTool.first = null; clearAirSeaPreview(); } return; }
             if (gameState.multiAddEdit) {
                 if (gameState.multiAddEdit.pending.length) {
                     gameState.multiAddEdit.pending.pop();
@@ -5448,6 +5451,7 @@ function buildTrainDetailIcon(trainObj, line, zoom) {
         }
 
         async function confirmFloatingRouteAction() {
+            if (gameState.airSeaTool) { endAirSeaTool(true); return; }
             if (gameState.multiAddEdit) { finishMultiAddEdit(true); return; }
             if (editingMapRouteId) {
                 const route = gameState.routes.find(r => r.id === editingMapRouteId);
@@ -5471,6 +5475,7 @@ function buildTrainDetailIcon(trainObj, line, zoom) {
         }
 
         function cancelFloatingRouteAction() {
+            if (gameState.airSeaTool) { endAirSeaTool(true); return; }
             if (gameState.multiAddEdit) { finishMultiAddEdit(false); return; }
             if (editingMapRouteId) {
                 editingMapRouteId = null;
@@ -5994,6 +5999,7 @@ function buildTrainDetailIcon(trainObj, line, zoom) {
                     revenueToday: b.revenueToday,
                     onboardPax: b.onboardPax || []
                 })),
+                airSea: serializeAirSea(),
                 railTracks: (gameState.railTracks || []).map(tk => ({
                     id: tk.id,
                     coords: tk.coords,
@@ -6253,6 +6259,7 @@ function buildTrainDetailIcon(trainObj, line, zoom) {
             renderDepotsList();
             renderStopsSidebarList();
             restoreRailSystemFromSavedData(data);
+            restoreAirSea(data.airSea);
             evaluateCitySubsidy();
             updateHUD();
             if (!gameLoopStarted) startGameLoop();
@@ -8007,6 +8014,11 @@ function buildTrainDetailIcon(trainObj, line, zoom) {
 
                 if (gameState.isBulldozeMode) {
                     await handleGlobalBulldozeAtCoords(rawCoords);
+                    return;
+                }
+
+                if (gameState.airSeaTool) {
+                    await handleAirSeaMapClick(rawCoords);
                     return;
                 }
 
@@ -10589,7 +10601,13 @@ function computeModalShareBreakdown() {
                 }
 
                 // 1. Menjelang giliran keberangkatan masing-masing bus (<= 25 mnt sebelum slot waktunya), keluar dari Depo mengikuti jalan raya/tol menuju titik awal rute
-                if (!isOp && bus.opState === 'AT_DEPOT' && !needsMaintenance && withinHours && homeDepot && minsUntilSlot > 0 && minsUntilSlot <= 25) {
+                // Berangkat dari depo tepat waktu: lead time = estimasi waktu tempuh depo -> titik awal rute (bus diam di depo sebelum itu)
+                let dispatchLeadMin = 8;
+                if (homeDepot) {
+                    const dhKm = map.distance(homeDepot.coords, path[0]) / 1000;
+                    dispatchLeadMin = Math.min(45, Math.max(3, Math.ceil(dhKm * 1.4 * 24 / Math.max(20, bus.model.speedKmh)) + 2));
+                }
+                if (bus.opState === 'AT_DEPOT' && !needsMaintenance && withinHours && homeDepot && (isOp || (minsUntilSlot > 0 && minsUntilSlot <= dispatchLeadMin))) {
                     bus.opState = 'DISPATCH_TO_START';
                     setBusVisibilityInDepot(bus, false);
                     assignDeadheadRoadPath(bus, homeDepot.coords, path[0]);
@@ -10621,14 +10639,36 @@ function computeModalShareBreakdown() {
                     }
 
                     if (adv.done) {
-                        bus.opState = 'OPERATING';
-                        bus.pathIdx = computeScheduledPathIdx(bus);
+                        bus.opState = 'WAITING_START';
+                        bus.waitStartTicks = 0;
+                        bus.pathIdx = 0;
                         bus.direction = 1;
                         bus.lastVisitedStopId = null;
-                        bus.marker.setLatLng(path[bus.pathIdx] || path[0]);
-                        bus.marker.setIcon(buildBusLeafletDivIcon(bus, true));
+                        bus.lastProcessedIdx = -1;
+                        bus.dwellTicks = 0;
+                        bus.marker.setLatLng(path[0]);
+                        bus.marker.setIcon(buildBusLeafletDivIcon(bus, false));
                     }
                     return;
+                }
+
+                // 2b. Tiba di titik awal: menunggu jam keberangkatan (slot) lalu mulai beroperasi dari awal rute
+                if (bus.opState === 'WAITING_START') {
+                    if (isOp) {
+                        bus.opState = 'OPERATING';
+                        bus.pathIdx = 0;
+                        bus.direction = 1;
+                        bus.lastProcessedIdx = -1;
+                        bus.dwellTicks = 0;
+                        bus.marker.setLatLng(path[0]);
+                        bus.marker.setIcon(buildBusLeafletDivIcon(bus, true));
+                    } else {
+                        bus.waitStartTicks = (bus.waitStartTicks || 0) + 1;
+                        if ((!withinHours || needsMaintenance || bus.waitStartTicks > 700) && homeDepot) {
+                            sendBusToDepotForRestOrMaint(bus, homeDepot, needsMaintenance ? 'MAINTENANCE' : (!withinHours ? 'OFF_HOURS' : 'HEADWAY_SURPLUS'));
+                        }
+                        return;
+                    }
                 }
 
                 // 3. Proses perjalanan pulang dari titik akhir rute ke Pool/Kantor mengikuti jalur jalan raya / jalan tol OSRM
@@ -10686,6 +10726,8 @@ function computeModalShareBreakdown() {
                     bus.pathIdx = computeScheduledPathIdx(bus);
                     bus.direction = 1;
                     bus.lastVisitedStopId = null;
+                    bus.lastProcessedIdx = bus.pathIdx - 1;
+                    bus.dwellTicks = 0;
                     setBusVisibilityInDepot(bus, false);
                     bus.marker.setIcon(buildBusLeafletDivIcon(bus, true));
                 }
@@ -10736,6 +10778,8 @@ function computeModalShareBreakdown() {
                 bus.pathIdx += stepMove * bus.direction;
 
                 const safeNewIdx = Math.max(0, Math.min(path.length - 1, bus.pathIdx));
+                const crossedStops = getCrossedStopNodes(bus, prevIdx, safeNewIdx);
+                const didWrap = safeNewIdx >= path.length - 1;
                 const segDistKm = map.distance(path[prevIdx], path[safeNewIdx]) / 1000;
                 const fuelExpense = segDistKm * bus.model.fuelCostPerKm * opexMult * fuelDiscountMult;
                 
@@ -10763,17 +10807,34 @@ function computeModalShareBreakdown() {
                 if (headingChanged && map && map.getZoom() >= 11) {
                     bus.marker.setIcon(buildBusLeafletDivIcon(bus, true));
                 }
-                checkBusAtStops(bus, currentPos);
-                updateBusPendingDwell(bus, currentPos, path);
+                if (crossedStops.length) {
+                    let totB = 0, totA = 0, lastC = null;
+                    crossedStops.forEach(c => {
+                        const res = processBusStopBoardingAndAlighting(bus, c.stopId, c.isLast) || { boarded: 0, alighted: 0 };
+                        totB += res.boarded; totA += res.alighted; lastC = c;
+                    });
+                    if (!didWrap && lastC) {
+                        bus.pathIdx = lastC.idx;
+                        bus.marker.setLatLng(path[bus.pathIdx]);
+                    }
+                    bus.dwellTicks = Math.min(22, 6 + Math.ceil((totB + totA) / 5));
+                    const stopObjD = gameState.stops.find(s => s.id === lastC.stopId);
+                    try {
+                        bus.marker.setTooltipContent(`<b>🚌 ${bus.code}</b> (${bus.model.name})<br>🚏 Berhenti di ${stopObjD ? stopObjD.name : 'halte'}: ${totA} turun, ${totB} naik`);
+                    } catch (e) {}
+                    onBusDwellStart(bus, stopObjD, totB, totA);
+                }
+                bus.lastProcessedIdx = didWrap ? -1 : safeNewIdx;
             });
 
             // Simulasi pergerakan Kereta Api (KRL, KA Lokal, KA Jarak Jauh, Whoosh)
             simulateTrainTick(opexMult, fuelDiscountMult);
+            simulateAirSeaTick(opexMult, fuelDiscountMult);
         }
 
 
         // ==========================================
-        // v17.2 — SEMBUNYIKAN GARIS RUTE
+        // v17.3 — SEMBUNYIKAN GARIS RUTE
         // ==========================================
         let routeLinesHidden = false;
         try { routeLinesHidden = localStorage.getItem('nusantara_hide_route_lines') === '1'; } catch (e) {}
@@ -10803,7 +10864,7 @@ function computeModalShareBreakdown() {
         }
 
         // ==========================================
-        // v17.2 — BUBBLE NAIK/TURUN & PENUMPANG TRANSIT ANTAR HALTE/STASIUN
+        // v17.3 — BUBBLE NAIK/TURUN & PENUMPANG TRANSIT ANTAR HALTE/STASIUN
         // ==========================================
         const PAX_FX_MIN_ZOOM = 15;
         let activePaxFx = 0;
@@ -10884,6 +10945,7 @@ function computeModalShareBreakdown() {
         function onBusDwellStart(bus, stopObj, boarded, alighted) {
             if (!stopObj || !map) return;
             const c = stopObj.coords;
+            if (alighted > 0) transitToHubs(c, alighted);
             if (!paxFxVisible(c)) return;
             spawnPaxBubbles(c, boarded, alighted);
             const nodes = findNearbyTransferNodes(stopObj);
@@ -10975,6 +11037,676 @@ function computeModalShareBreakdown() {
             if (added) showToast(`✅ ${added} titik ditambahkan ke rute. Tekan "Simpan Perubahan" untuk menghitung ulang jalur.`);
         }
 
+
+        // Posisi tiap halte pada jalur (indeks titik jalur), dihitung berurutan agar tak terlewat / tertukar urutan
+        function getRouteStopPathIdx(route) {
+            const path = route.pathCoords || [];
+            const nodes = (route.nodes || []).filter(n => n.type === 'STOP');
+            const sig = path.length + '|' + nodes.length + '|' + (nodes[0] ? nodes[0].coords[0] : 0);
+            if (route._stopIdx && route._stopIdx.sig === sig) return route._stopIdx.list;
+            const list = [];
+            let cursor = 0;
+            nodes.forEach((n, k) => {
+                let found = -1, bestD = 1e12, runBest = -1;
+                for (let i = cursor; i < path.length; i++) {
+                    if (Math.abs(path[i][0] - n.coords[0]) > 0.006 || Math.abs(path[i][1] - n.coords[1]) > 0.006) {
+                        if (runBest >= 0) { found = runBest; break; }
+                        continue;
+                    }
+                    const d = map.distance(path[i], n.coords);
+                    if (d <= 120) {
+                        if (runBest < 0 || d < bestD) { bestD = d; runBest = i; }
+                    } else if (runBest >= 0) { found = runBest; break; }
+                }
+                if (found < 0 && runBest >= 0) found = runBest;
+                if (found < 0) {
+                    bestD = 1e12;
+                    for (let i = cursor; i < path.length; i++) {
+                        const d = map.distance(path[i], n.coords);
+                        if (d < bestD) { bestD = d; found = i; }
+                    }
+                    if (bestD > 600) found = -1;
+                }
+                if (found >= 0) { list.push({ stopId: n.stopId, idx: found, isLast: k === nodes.length - 1 }); cursor = found; }
+            });
+            route._stopIdx = { sig, list };
+            return list;
+        }
+
+        function getCrossedStopNodes(bus, prevIdx, newIdx) {
+            const list = getRouteStopPathIdx(bus.route);
+            if (!list.length) return [];
+            if (bus.lastProcessedIdx === undefined || bus.lastProcessedIdx > newIdx || bus.lastProcessedIdx < prevIdx - 40) bus.lastProcessedIdx = prevIdx - 1;
+            const from = bus.lastProcessedIdx;
+            return list.filter(c => c.idx > from && c.idx <= newIdx);
+        }
+
+
+        // ==========================================================
+        // v17.3 — PELABUHAN, BANDARA, KAPAL LAUT & PESAWAT
+        // ==========================================================
+        const AIR_MODELS = [
+            { id: 'air_atr72_wings', kind: 'AIR', op: 'Wings Air', name: 'ATR 72-600', cap: 72, speed: 500, price: 900000000, fuelPerKm: 5200, color: '#dc2626', desc: 'Baling-baling regional, andalan rute perintis & kota kecil.' },
+            { id: 'air_atr72_cit', kind: 'AIR', op: 'Citilink', name: 'ATR 72-600', cap: 72, speed: 500, price: 950000000, fuelPerKm: 5200, color: '#16a34a', desc: 'ATR 72-600 livery hijau Citilink.' },
+            { id: 'air_a320_cit', kind: 'AIR', op: 'Citilink', name: 'Airbus A320-200', cap: 180, speed: 820, price: 2000000000, fuelPerKm: 11000, color: '#22c55e', desc: 'Narrow-body 180 kursi rute domestik padat.' },
+            { id: 'air_b738_lion', kind: 'AIR', op: 'Lion Air', name: 'Boeing 737-800', cap: 189, speed: 830, price: 2100000000, fuelPerKm: 11500, color: '#ef4444', desc: 'Boeing 737-800 Lion Air, 189 kursi ekonomi.' },
+            { id: 'air_b739_lion', kind: 'AIR', op: 'Lion Air', name: 'Boeing 737-900ER', cap: 215, speed: 830, price: 2400000000, fuelPerKm: 12500, color: '#f43f5e', desc: 'Versi lebih panjang 737 untuk rute gemuk.' },
+            { id: 'air_a320_batik', kind: 'AIR', op: 'Batik Air', name: 'Airbus A320-200', cap: 156, speed: 820, price: 2100000000, fuelPerKm: 11000, color: '#1e3a8a', desc: 'Layanan full-service Batik Air.' },
+            { id: 'air_a320_saj', kind: 'AIR', op: 'Super Air Jet', name: 'Airbus A320-200', cap: 180, speed: 820, price: 2000000000, fuelPerKm: 10800, color: '#facc15', desc: 'LCC Super Air Jet.' },
+            { id: 'air_a320_pelita', kind: 'AIR', op: 'Pelita Air', name: 'Airbus A320neo', cap: 180, speed: 830, price: 2300000000, fuelPerKm: 9800, color: '#0ea5e9', desc: 'Hemat bahan bakar, layanan Pelita Air.' },
+            { id: 'air_atr72_ga', kind: 'AIR', op: 'Garuda Indonesia', name: 'ATR 72-600', cap: 72, speed: 500, price: 1100000000, fuelPerKm: 5200, color: '#0284c7', desc: 'ATR 72-600 untuk rute perintis Garuda.' },
+            { id: 'air_b738_ga', kind: 'AIR', op: 'Garuda Indonesia', name: 'Boeing 737-800 NG', cap: 162, speed: 830, price: 2600000000, fuelPerKm: 11500, color: '#0369a1', desc: 'Kelas bisnis + ekonomi, 162 kursi.' },
+            { id: 'air_a330_ga', kind: 'AIR', op: 'Garuda Indonesia', name: 'Airbus A330-300', cap: 360, speed: 870, price: 4800000000, fuelPerKm: 22000, color: '#0c4a6e', desc: 'Wide-body jarak menengah, 360 kursi.' },
+            { id: 'air_b77w_ga', kind: 'AIR', op: 'Garuda Indonesia', name: 'Boeing 777-300ER', cap: 393, speed: 905, price: 7000000000, fuelPerKm: 31000, color: '#082f49', desc: 'Wide-body jarak jauh, 393 kursi.' },
+            { id: 'sea_ferry_asdp1', kind: 'SEA', op: 'ASDP Indonesia Ferry', name: 'KMP Batumandi (Ro-Ro)', cap: 600, speed: 22, price: 700000000, fuelPerKm: 9000, color: '#f59e0b', desc: 'Kapal Ro-Ro penyeberangan Merak–Bakauheni.' },
+            { id: 'sea_ferry_asdp2', kind: 'SEA', op: 'ASDP Indonesia Ferry', name: 'KMP Portlink III (Ro-Ro)', cap: 750, speed: 24, price: 900000000, fuelPerKm: 11000, color: '#fb923c', desc: 'Kapal feri besar lintas Selat Sunda.' },
+            { id: 'sea_ferry_dlu', kind: 'SEA', op: 'Dharma Lautan Utama', name: 'KM Kirana IX', cap: 650, speed: 24, price: 850000000, fuelPerKm: 10500, color: '#a3e635', desc: 'Kapal feri swasta lintas Jawa–Bali–Sumatra.' },
+            { id: 'sea_pelni_kelud', kind: 'SEA', op: 'PELNI', name: 'KM Kelud', cap: 1900, speed: 38, price: 2500000000, fuelPerKm: 24000, color: '#38bdf8', desc: 'Kapal penumpang PELNI kelas Kelud (1.900 penumpang).' },
+            { id: 'sea_pelni_lambelu', kind: 'SEA', op: 'PELNI', name: 'KM Lambelu', cap: 2000, speed: 38, price: 2700000000, fuelPerKm: 25000, color: '#0ea5e9', desc: 'Kapal penumpang PELNI rute Timur Nusantara.' },
+            { id: 'sea_pelni_dobon', kind: 'SEA', op: 'PELNI', name: 'KM Dobonsolo', cap: 2000, speed: 38, price: 2900000000, fuelPerKm: 26000, color: '#0284c7', desc: 'Kapal penumpang PELNI rute Papua.' },
+            { id: 'sea_pelni_tidar', kind: 'SEA', op: 'PELNI', name: 'KM Tidar', cap: 1900, speed: 36, price: 2400000000, fuelPerKm: 24000, color: '#7dd3fc', desc: 'Kapal penumpang PELNI rute Jawa–Kalimantan–Sulawesi.' },
+            { id: 'sea_fast_bahari', kind: 'SEA', op: 'Kapal Cepat', name: 'Kapal Cepat Express Bahari', cap: 300, speed: 55, price: 600000000, fuelPerKm: 15000, color: '#2dd4bf', desc: 'Kapal cepat antar-pulau jarak pendek.' }
+        ];
+        function getAirSeaModel(id) { return AIR_MODELS.find(m => m.id === id) || AIR_MODELS[0]; }
+
+        const AIRSEA_COST = { dockBase: 100000000, dockEach: 60000000, rwyPerKm: 120000000, termBase: 150000000, gateEach: 80000000, taxiPerKm: 60000000 };
+
+        function airSeaState() {
+            if (!gameState.airSea) gameState.airSea = { ports: [], airports: [], routes: [], vehicles: [] };
+            return gameState.airSea;
+        }
+        const airSeaLayers = [];   // semua layer statis (landasan, taxiway, marker)
+        let airSeaTool = null;     // { type:'PORT'|'RWY'|'TERM', docks, len, gates, first }
+        let airSeaPreview = [];
+
+        function airSeaBearing(a, b) { return computeSegmentBearingDeg(a, b); }
+        function airSeaPoint(from, bearingDeg, km) {
+            const b = bearingDeg * Math.PI / 180;
+            return [from[0] + Math.cos(b) * km / 110.54, from[1] + Math.sin(b) * km / (111.32 * Math.cos(from[0] * Math.PI / 180))];
+        }
+        function airSeaKm(a, b) { return map.distance(a, b) / 1000; }
+        function airSeaLerp(a, b, t) { return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]; }
+
+        // ---------- membangun ----------
+        function spendInfra(cost) {
+            if (gameState.money < cost) { showToast(`Kas PO tidak cukup (butuh ${formatJtOrM(cost)})!`); return false; }
+            gameState.money -= cost;
+            gameState.financeToday.infraExpense += cost;
+            updateHUD();
+            return true;
+        }
+
+        function createSeaPort(coords, docks, name, noCharge) {
+            const st = airSeaState();
+            const cost = AIRSEA_COST.dockBase + AIRSEA_COST.dockEach * docks;
+            if (!noCharge && !spendInfra(cost)) return null;
+            const area = name || getInstantLocalAreaName(coords[0], coords[1]);
+            const port = { id: 'port_' + Date.now() + Math.floor(Math.random() * 999), name: `Pelabuhan ${area}`, coords: [...coords], docks, waiting: {} };
+            st.ports.push(port);
+            drawSeaPort(port);
+            showToast(`⚓ ${port.name} dibangun (${docks} dock) • ${formatJtOrM(cost)}`);
+            return port;
+        }
+        function drawSeaPort(port) {
+            const pier = [];
+            for (let i = 0; i < port.docks; i++) {
+                const off = (i - (port.docks - 1) / 2) * 0.00016;
+                pier.push(L.polyline([[port.coords[0] + off, port.coords[1]], [port.coords[0] + off, port.coords[1] + 0.0004]], { color: '#475569', weight: 5, opacity: 0.95, interactive: false }).addTo(map));
+            }
+            const mk = L.marker(port.coords, {
+                zIndexOffset: 500,
+                icon: L.divIcon({ className: '', html: `<div style="background:#0369a1;color:#fff;border:2px solid #bae6fd;border-radius:10px;padding:1px 6px;font:800 10px system-ui;white-space:nowrap;box-shadow:0 2px 6px #0007;">⚓ ${port.name.replace('Pelabuhan ', '')} • ${port.docks} dock</div>`, iconSize: [10, 10], iconAnchor: [5, 5] })
+            }).addTo(map);
+            mk.on('click', (e) => { L.DomEvent.stopPropagation(e); if (gameState.isBulldozeMode) return; openAirSeaModal('LIST'); });
+            airSeaLayers.push(mk, ...pier);
+            port._layers = [mk, ...pier];
+        }
+
+        function createAirportWithRunway(a, b, name, noCharge) {
+            const st = airSeaState();
+            const lenKm = airSeaKm(a, b);
+            const cost = Math.round(lenKm * AIRSEA_COST.rwyPerKm);
+            if (!noCharge && !spendInfra(cost)) return null;
+            const area = name || getInstantLocalAreaName(a[0], a[1]);
+            const ap = { id: 'apt_' + Date.now() + Math.floor(Math.random() * 999), name: `Bandara ${area}`, rwy: { a: [...a], b: [...b], lengthKm: lenKm }, terminal: null, taxiway: null, waiting: {}, rwyOwner: null, gateOwners: [] };
+            st.airports.push(ap);
+            drawAirport(ap);
+            showToast(`🛬 Landasan ${Math.round(lenKm * 1000)} m dibangun • ${formatJtOrM(cost)}. Lanjut bangun Port Pesawat & Jalur Penghubung.`);
+            return ap;
+        }
+        function drawAirport(ap) {
+            if (ap._layers) ap._layers.forEach(l => { try { if (map.hasLayer(l)) map.removeLayer(l); } catch (e) {} });
+            const layers = [];
+            layers.push(L.polyline([ap.rwy.a, ap.rwy.b], { color: '#1f2937', weight: 11, opacity: 0.97, interactive: false }).addTo(map));
+            layers.push(L.polyline([ap.rwy.a, ap.rwy.b], { color: '#f8fafc', weight: 2, opacity: 0.9, dashArray: '10, 9', interactive: false }).addTo(map));
+            if (ap.taxiway) {
+                layers.push(L.polyline(ap.taxiway, { color: '#374151', weight: 6, opacity: 0.95, interactive: false }).addTo(map));
+                layers.push(L.polyline(ap.taxiway, { color: '#facc15', weight: 1.5, opacity: 0.95, dashArray: '5, 5', interactive: false }).addTo(map));
+            }
+            if (ap.terminal) {
+                const tm = L.marker(ap.terminal.coords, {
+                    zIndexOffset: 520,
+                    icon: L.divIcon({ className: '', html: `<div style="background:#7c3aed;color:#fff;border:2px solid #ddd6fe;border-radius:10px;padding:1px 6px;font:800 10px system-ui;white-space:nowrap;box-shadow:0 2px 6px #0007;">🛫 ${ap.name.replace('Bandara ', '')} • ${ap.terminal.gates} gate${ap.taxiway ? '' : ' ⚠️ belum tersambung'}</div>`, iconSize: [10, 10], iconAnchor: [5, 5] })
+                }).addTo(map);
+                tm.on('click', (e) => { L.DomEvent.stopPropagation(e); if (gameState.isBulldozeMode) return; openAirSeaModal('LIST'); });
+                layers.push(tm);
+            } else {
+                const rm = L.marker(airSeaLerp(ap.rwy.a, ap.rwy.b, 0.5), {
+                    zIndexOffset: 510,
+                    icon: L.divIcon({ className: '', html: `<div style="background:#334155;color:#fde68a;border:1.5px solid #fde68a;border-radius:8px;padding:1px 5px;font:800 9px system-ui;white-space:nowrap;">🛬 ${ap.name.replace('Bandara ', '')} (landasan)</div>`, iconSize: [10, 10], iconAnchor: [5, 5] })
+                }).addTo(map);
+                layers.push(rm);
+            }
+            ap._layers = layers;
+            airSeaLayers.push(...layers);
+        }
+
+        function buildAirportTerminal(coords, gates) {
+            const st = airSeaState();
+            let best = null;
+            st.airports.forEach(ap => {
+                const d = Math.min(map.distance(coords, ap.rwy.a), map.distance(coords, ap.rwy.b), map.distance(coords, airSeaLerp(ap.rwy.a, ap.rwy.b, 0.5)));
+                if (d <= 3500 && (!best || d < best.d)) best = { ap, d };
+            });
+            if (!best) { showToast('Port Pesawat harus dibangun ≤ 3,5 km dari sebuah landasan. Bangun landasan dulu.'); return null; }
+            const ap = best.ap;
+            if (ap.terminal) { showToast(`${ap.name} sudah punya Port Pesawat.`); return null; }
+            const cost = AIRSEA_COST.termBase + AIRSEA_COST.gateEach * gates;
+            if (!spendInfra(cost)) return null;
+            ap.terminal = { coords: [...coords], gates };
+            ap.gateOwners = new Array(gates).fill(null);
+            drawAirport(ap);
+            showToast(`🛫 Port Pesawat (${gates} gate) dibangun • ${formatJtOrM(cost)}. Sekarang bangun Jalur Penghubung ke landasan.`);
+            return ap;
+        }
+
+        function buildAirportTaxiway(apId) {
+            const ap = airSeaState().airports.find(a => a.id === apId);
+            if (!ap) return;
+            if (!ap.terminal) { showToast('Bangun Port Pesawat dulu.'); return; }
+            const T = ap.terminal.coords;
+            // sambung ke ujung landasan (a) yang paling dekat dengan terminal
+            const da = map.distance(T, ap.rwy.a), db = map.distance(T, ap.rwy.b);
+            if (db < da) { const tmp = ap.rwy.a; ap.rwy.a = ap.rwy.b; ap.rwy.b = tmp; }
+            const R1 = ap.rwy.a;
+            const brg = airSeaBearing(T, R1);
+            const dKm = airSeaKm(T, R1);
+            const side = airSeaPoint(T, brg + 90, 0.06);
+            const mid = airSeaPoint(airSeaLerp(T, R1, 0.55), brg + 90, 0.06);
+            const taxi = [[...T], side, mid, [...R1]];
+            const km = taxi.reduce((s, p, i) => i ? s + airSeaKm(taxi[i - 1], p) : 0, 0);
+            const cost = Math.round(km * AIRSEA_COST.taxiPerKm) + 10000000;
+            if (!spendInfra(cost)) return;
+            ap.taxiway = taxi;
+            drawAirport(ap);
+            saveGameToLocalStorage(false);
+            showToast(`🛣️ Jalur penghubung ${Math.round(km * 1000)} m selesai • ${formatJtOrM(cost)}. Bandara siap melayani rute!`);
+            openAirSeaModal('LIST');
+        }
+
+        function airportReady(ap) { return !!(ap.terminal && ap.taxiway); }
+        function hubList(kind) {
+            const st = airSeaState();
+            return kind === 'AIR' ? st.airports.filter(airportReady) : st.ports.slice();
+        }
+        function hubById(id) { const st = airSeaState(); return st.airports.find(a => a.id === id) || st.ports.find(p => p.id === id); }
+        function hubCoords(h) { return h.terminal ? h.terminal.coords : h.coords; }
+        function hubSize(h) { return h.terminal ? h.terminal.gates : h.docks; }
+
+        // ---------- rute ----------
+        function createAirSeaRoute(kind, fromId, toId, fare, startTime, endTime, headway) {
+            const st = airSeaState();
+            const A = hubById(fromId), B = hubById(toId);
+            if (!A || !B || A === B) { showToast('Pilih dua pelabuhan/bandara yang berbeda.'); return; }
+            const km = airSeaKm(hubCoords(A), hubCoords(B));
+            const short = (n) => n.replace('Bandara ', '').replace('Pelabuhan ', '').split(' ').slice(0, 2).join(' ');
+            const route = { id: 'asr_' + Date.now(), kind, fromId, toId, name: `${short(A.name)} ⇄ ${short(B.name)}`, fare: Math.max(1000, fare), startTime, endTime, headway: Math.max(5, headway), distanceKm: km, paxToday: 0, revToday: 0 };
+            st.routes.push(route);
+            saveGameToLocalStorage(false);
+            showToast(`✅ Rute ${kind === 'AIR' ? '✈️' : '🚢'} ${route.name} (${km.toFixed(0)} km) dibuat. Beli armadanya di tab Armada.`);
+            openAirSeaModal('FLEET');
+        }
+
+        // ---------- armada ----------
+        function buyAirSeaVehicle(modelId, routeId) {
+            const st = airSeaState();
+            const m = getAirSeaModel(modelId);
+            const route = st.routes.find(r => r.id === routeId);
+            if (!route) { showToast('Pilih rute dulu.'); return; }
+            if (route.kind !== m.kind) { showToast('Jenis armada tidak cocok dengan rute (pesawat ↔ rute udara, kapal ↔ rute laut).'); return; }
+            if (gameState.money < m.price) { showToast(`Kas kurang! Butuh ${formatJtOrM(m.price)}.`); return; }
+            const hubA = hubById(route.fromId);
+            gameState.money -= m.price;
+            const idx = st.vehicles.filter(v => v.routeId === routeId).length;
+            const veh = {
+                id: 'asv_' + Date.now() + Math.floor(Math.random() * 999), modelId, routeId,
+                code: (m.kind === 'AIR' ? 'PK-' : 'KM-') + String.fromCharCode(65 + Math.floor(Math.random() * 26)) + String.fromCharCode(65 + Math.floor(Math.random() * 26)) + Math.floor(10 + Math.random() * 89),
+                curHubId: hubA.id, state: 'DWELL', holdTicks: idx * route.headway * 10 + 20, onboard: 0, revToday: 0
+            };
+            st.vehicles.push(veh);
+            attachAirSeaVehicle(veh);
+            updateHUD();
+            saveGameToLocalStorage(false);
+            showToast(`${m.kind === 'AIR' ? '✈️' : '🚢'} ${m.op} ${m.name} (${veh.code}) bergabung di rute ${route.name}!`);
+            openAirSeaModal('FLEET');
+        }
+
+        function sellAirSeaVehicle(vid) {
+            const st = airSeaState();
+            const i = st.vehicles.findIndex(v => v.id === vid);
+            if (i < 0) return;
+            const v = st.vehicles[i];
+            releaseVehicleResources(v);
+            if (v.marker && map.hasLayer(v.marker)) map.removeLayer(v.marker);
+            gameState.money += Math.floor(getAirSeaModel(v.modelId).price * 0.7);
+            st.vehicles.splice(i, 1);
+            updateHUD();
+            openAirSeaModal('LIST');
+        }
+        function deleteAirSeaRoute(rid) {
+            const st = airSeaState();
+            st.vehicles.filter(v => v.routeId === rid).slice().forEach(v => sellAirSeaVehicle(v.id));
+            st.routes = st.routes.filter(r => r.id !== rid);
+            openAirSeaModal('LIST');
+        }
+
+        function vehIconHtml(veh, m, heading, alt) {
+            const sh = alt > 0 ? `filter: drop-shadow(0 ${4 + Math.round(alt * 10)}px 3px rgba(0,0,0,.4));` : 'filter: drop-shadow(0 1px 2px rgba(0,0,0,.6));';
+            const body = m.kind === 'AIR'
+                ? `<svg viewBox="0 0 32 32" width="${alt > 0 ? 34 : 28}" height="${alt > 0 ? 34 : 28}"><path d="M16 1.5l2.4 9.5 12.4 7.2v3.2l-12.4-3.6-1.1 6.4 3.6 2.5v2.4L16 27.6l-4.9 1.5v-2.4l3.6-2.5-1.1-6.4-12.4 3.6v-3.2L13.6 11z" fill="${m.color}" stroke="#fff" stroke-width="1.3" stroke-linejoin="round"/></svg>`
+                : `<svg viewBox="0 0 32 32" width="26" height="26"><path d="M16 1.5c5.5 5 6.8 11 6.8 17.5v9.5H9.2V19c0-6.5 1.3-12.5 6.8-17.5z" fill="${m.color}" stroke="#fff" stroke-width="1.4"/><rect x="11.5" y="14" width="9" height="9" rx="1.5" fill="#fff" opacity=".85"/><rect x="13" y="9" width="6" height="4" rx="1" fill="#0f172a" opacity=".7"/></svg>`;
+            return `<div style="transform:rotate(${Math.round(heading)}deg); ${sh}">${body}</div>`;
+        }
+
+        function attachAirSeaVehicle(veh) {
+            const m = getAirSeaModel(veh.modelId);
+            const hub = hubById(veh.curHubId);
+            if (!hub || !map) return;
+            veh.pos = gateCoordsFor(hub, veh);
+            veh.heading = veh.heading || 0;
+            veh.alt = 0;
+            veh.marker = L.marker(veh.pos, { zIndexOffset: 800, icon: L.divIcon({ className: '', html: vehIconHtml(veh, m, veh.heading, 0), iconSize: [30, 30], iconAnchor: [15, 15] }) }).addTo(map);
+            veh.marker.bindTooltip(`<b>${m.kind === 'AIR' ? '✈️' : '🚢'} ${veh.code}</b><br>${m.op} ${m.name}`);
+            veh.state = 'DWELL';
+        }
+
+        function gateCoordsFor(hub, veh) {
+            const base = hubCoords(hub);
+            if (veh.gateIdx === undefined || veh.gateIdx === null) {
+                // cari gate/dock bebas
+                const owners = hub.terminal ? hub.gateOwners : (hub.dockOwners = hub.dockOwners || new Array(hub.docks).fill(null));
+                let gi = owners.findIndex(o => o === null || o === veh.id);
+                if (gi < 0) gi = 0;
+                owners[gi] = veh.id; veh.gateIdx = gi;
+            }
+            const n = hubSize(hub);
+            const off = (veh.gateIdx - (n - 1) / 2) * 0.00018;
+            return hub.terminal ? [base[0] + off, base[1]] : [base[0] + off, base[1] + 0.00035];
+        }
+        function releaseVehicleResources(veh) {
+            const hub = hubById(veh.curHubId);
+            [hubById(veh.curHubId), hubById(veh.destHubId)].forEach(h => {
+                if (!h) return;
+                const owners = h.terminal ? h.gateOwners : h.dockOwners;
+                if (owners) for (let i = 0; i < owners.length; i++) if (owners[i] === veh.id) owners[i] = null;
+                if (h.rwyOwner === veh.id) h.rwyOwner = null;
+            });
+        }
+
+        // ---------- pembangunan rute gerak ----------
+        function buildLegs(veh, route, fromHub, toHub, m) {
+            const legs = [];
+            const push = (a, b, v0, v1, tag, extra) => { const len = airSeaKm(a, b); if (len > 0.0005) legs.push(Object.assign({ a, b, v0, v1, tag, len, alt0: 0, alt1: 0 }, extra || {})); };
+            if (m.kind === 'SEA') {
+                const A = hubCoords(fromHub), B = hubCoords(toHub);
+                const brg = airSeaBearing(A, B);
+                const d = airSeaKm(A, B);
+                const out = airSeaPoint(A, brg, Math.min(0.9, d * 0.1));
+                const inn = airSeaPoint(B, brg + 180, Math.min(0.9, d * 0.1));
+                push(A, out, 6, m.speed * 0.5, 'depart');
+                push(out, inn, m.speed, m.speed, 'cruise');
+                push(inn, B, m.speed * 0.4, 5, 'arrive', { needDock: toHub.id });
+                return legs;
+            }
+            // ---- pesawat ----
+            const tx = fromHub.taxiway;                       // terminal -> R1
+            const gate = gateCoordsFor(fromHub, veh);
+            push(gate, tx[0], 10, 25, 'taxi');
+            for (let i = 1; i < tx.length; i++) push(tx[i - 1], tx[i], 28, 28, 'taxi');
+            const R1 = fromHub.rwy.a, R2 = fromHub.rwy.b;
+            const brgA = airSeaBearing(R1, R2);
+            const lift = airSeaLerp(R1, R2, 0.85);
+            push(R1, lift, 20, 270, 'roll', { needRwy: fromHub.id });
+            const climbEnd = airSeaPoint(R2, brgA, 9);
+            push(lift, climbEnd, 270, m.speed * 0.65, 'climb', { alt0: 0, alt1: 1, releaseRwy: fromHub.id, releaseAfter: false, relAtStart: true });
+            // titik pendekatan landasan tujuan (searah datang dari asal)
+            const B1 = toHub.rwy.a, B2 = toHub.rwy.b;
+            const fromA = hubCoords(fromHub);
+            const touchdown = airSeaKm(fromA, B1) <= airSeaKm(fromA, B2) ? B1 : B2;
+            const far = touchdown === B1 ? B2 : B1;
+            const rwBrg = airSeaBearing(touchdown, far);
+            const approachPt = airSeaPoint(touchdown, rwBrg + 180, 10);
+            push(climbEnd, approachPt, m.speed, m.speed, 'cruise', { alt0: 1, alt1: 1 });
+            push(approachPt, touchdown, m.speed * 0.45, 240, 'approach', { alt0: 1, alt1: 0, needRwy: toHub.id });
+            const rollEnd = airSeaLerp(touchdown, far, 0.75);
+            push(touchdown, rollEnd, 230, 35, 'land');
+            push(rollEnd, toHub.rwy.a, 25, 25, 'backtrack', { releaseRwy: toHub.id });
+            const rt = toHub.taxiway.slice().reverse();
+            for (let i = 1; i < rt.length; i++) push(rt[i - 1], rt[i], 28, 28, 'taxi', i === 1 ? { needGate: toHub.id } : {});
+            return legs;
+        }
+
+        function startDeparture(veh, route, st) {
+            const m = getAirSeaModel(veh.modelId);
+            const from = hubById(veh.curHubId);
+            const to = hubById(veh.curHubId === route.fromId ? route.toId : route.fromId);
+            if (!from || !to) return;
+            if (m.kind === 'AIR' && (!airportReady(from) || !airportReady(to))) return;
+            // naikkan penumpang
+            const waiting = from.waiting[route.id] || 0;
+            const board = Math.min(m.cap, Math.floor(waiting));
+            from.waiting[route.id] = waiting - board;
+            veh.onboard = board;
+            if (board > 0) {
+                const rev = board * route.fare;
+                gameState.money += rev;
+                gameState.passengers += board;
+                gameState.paxToday = (gameState.paxToday || 0) + board;
+                gameState.financeToday.ticketRev += rev;
+                route.paxToday += board; route.revToday += rev; veh.revToday += rev;
+                spawnPaxBubbles(gateCoordsFor(from, veh), board, 0);
+            }
+            veh.destHubId = to.id;
+            veh.legs = buildLegs(veh, route, from, to, m);
+            veh.legIdx = 0; veh.legKm = 0;
+            veh.state = 'MOVING';
+            // lepas gate / dock
+            const owners = from.terminal ? from.gateOwners : from.dockOwners;
+            if (owners && veh.gateIdx !== undefined && veh.gateIdx !== null) owners[veh.gateIdx] = null;
+            veh.gateIdx = null;
+        }
+
+        function legAcquire(veh, leg) {
+            if (leg.needRwy) {
+                const h = hubById(leg.needRwy);
+                if (h.rwyOwner && h.rwyOwner !== veh.id) return false;
+                h.rwyOwner = veh.id;
+            }
+            if (leg.needGate) {
+                const h = hubById(leg.needGate);
+                const gi = h.gateOwners.findIndex(o => o === null);
+                if (gi < 0) return false;
+                h.gateOwners[gi] = veh.id; veh.gateIdx = gi;
+            }
+            if (leg.needDock) {
+                const h = hubById(leg.needDock);
+                h.dockOwners = h.dockOwners || new Array(h.docks).fill(null);
+                const gi = h.dockOwners.findIndex(o => o === null);
+                if (gi < 0) return false;
+                h.dockOwners[gi] = veh.id; veh.gateIdx = gi;
+            }
+            return true;
+        }
+
+        function finishArrival(veh, route) {
+            const m = getAirSeaModel(veh.modelId);
+            const to = hubById(veh.destHubId);
+            veh.curHubId = veh.destHubId;
+            veh.destHubId = null;
+            const alighted = veh.onboard;
+            veh.onboard = 0;
+            veh.pos = gateCoordsFor(to, veh);
+            veh.alt = 0;
+            if (alighted > 0) spawnPaxBubbles(veh.pos, 0, alighted);
+            veh.state = 'DWELL';
+            veh.holdTicks = m.kind === 'AIR' ? 180 : 240;
+            veh.legs = null;
+        }
+
+        function stepAirSeaVehicle(veh, route, opexMult, fuelMult) {
+            const m = getAirSeaModel(veh.modelId);
+            if (!veh.marker) return;
+            if (veh.state === 'DWELL') {
+                const within = isWithinOperatingHours(gameState.gameMinutes, route.startTime, route.endTime);
+                if (!within) return;
+                if (veh.holdTicks > 0) { veh.holdTicks--; return; }
+                startDeparture(veh, route);
+                return;
+            }
+            if (veh.state !== 'MOVING' || !veh.legs) return;
+            let leg = veh.legs[veh.legIdx];
+            if (!leg) { finishArrival(veh, route); return; }
+            if (veh.legKm === 0 && !leg._acq) {
+                if (!legAcquire(veh, leg)) { veh.hold = true; updateVehMarker(veh, m, 'Menunggu antrean landasan/gate/dock…'); return; }
+                leg._acq = true; veh.hold = false;
+            }
+            const frac = leg.len > 0 ? veh.legKm / leg.len : 1;
+            const speed = Math.max(4, leg.v0 + (leg.v1 - leg.v0) * frac);
+            let step = speed / 60 * 0.1;
+            veh.legKm += step;
+            // bahan bakar
+            const fuel = step * m.fuelPerKm * (opexMult || 1) * (fuelMult || 1) * (m.kind === 'AIR' && (leg.tag === 'taxi') ? 0.3 : 1);
+            gameState.money -= fuel;
+            gameState.financeToday.fuelExpense += fuel;
+            if (veh.legKm >= leg.len) {
+                veh.legKm = 0;
+                if (leg.releaseRwy) { const h = hubById(leg.releaseRwy); if (h && h.rwyOwner === veh.id) h.rwyOwner = null; }
+                veh.legIdx++;
+                if (veh.legIdx >= veh.legs.length) { veh.pos = leg.b; finishArrival(veh, route); updateVehMarker(veh, m); return; }
+                leg = veh.legs[veh.legIdx];
+                veh.pos = leg.a;
+            } else {
+                const t = veh.legKm / leg.len;
+                veh.pos = airSeaLerp(leg.a, leg.b, t);
+            }
+            if (leg.relAtStart && leg.releaseRwy) { const h = hubById(leg.releaseRwy); if (h && h.rwyOwner === veh.id) h.rwyOwner = null; }
+            const t2 = leg.len > 0 ? veh.legKm / leg.len : 0;
+            veh.alt = leg.alt0 + (leg.alt1 - leg.alt0) * t2;
+            veh.heading = airSeaBearing(leg.a, leg.b);
+            updateVehMarker(veh, m, null, leg);
+        }
+
+        function updateVehMarker(veh, m, note, leg) {
+            if (!veh.marker) return;
+            veh.marker.setLatLng(veh.pos);
+            const key = Math.round(veh.heading / 3) + '|' + Math.round(veh.alt * 4);
+            if (veh._iconKey !== key) {
+                veh._iconKey = key;
+                veh.marker.setIcon(L.divIcon({ className: '', html: vehIconHtml(veh, m, veh.heading || 0, veh.alt || 0), iconSize: [30, 30], iconAnchor: [15, 15] }));
+            }
+            const phaseLbl = { taxi: 'Taxi', roll: 'Lepas landas', climb: 'Menanjak', cruise: m.kind === 'AIR' ? 'Jelajah' : 'Berlayar', approach: 'Pendekatan', land: 'Mendarat', backtrack: 'Kembali ke taxiway', depart: 'Berangkat', arrive: 'Sandar' };
+            veh.marker.setTooltipContent(`<b>${m.kind === 'AIR' ? '✈️' : '🚢'} ${veh.code}</b> • ${m.op} ${m.name}<br>${note || (leg ? phaseLbl[leg.tag] || '' : '')} • Pnp: ${veh.onboard}/${m.cap}`);
+        }
+
+        function simulateAirSeaTick(opexMult, fuelMult) {
+            const st = gameState.airSea;
+            if (!st || (!st.vehicles.length && !st.routes.length)) return;
+            const holiday = getActiveHolidayAndMultiplier();
+            const band = getTimeBandByMinutes(gameState.gameMinutes);
+            const dm = (holiday.mult || 1) * (band.demandMult || 1) * getModeConfig().demandMult;
+            st.routes.forEach(r => {
+                [r.fromId, r.toId].forEach(hid => {
+                    const h = hubById(hid);
+                    if (!h) return;
+                    if (r.kind === 'AIR' && !airportReady(h)) return;
+                    if (!isWithinOperatingHours(gameState.gameMinutes, r.startTime, r.endTime)) return;
+                    h.waiting[r.id] = Math.min(900, (h.waiting[r.id] || 0) + 0.03 * (1 + 0.5 * hubSize(h)) * dm);
+                });
+            });
+            st.vehicles.forEach(v => {
+                const r = st.routes.find(x => x.id === v.routeId);
+                if (r) stepAirSeaVehicle(v, r, opexMult, fuelMult);
+            });
+        }
+
+        // penumpang turun dari bus/kereta di dekat bandara/pelabuhan -> transit ke hub
+        function transitToHubs(coords, count) {
+            const st = gameState.airSea;
+            if (!st || !count || count <= 0 || !map) return;
+            const hubs = [...st.airports.filter(a => a.terminal), ...st.ports];
+            hubs.forEach(h => {
+                const hc = hubCoords(h);
+                const d = map.distance(coords, hc);
+                if (d > 450) return;
+                const routes = st.routes.filter(r => r.fromId === h.id || r.toId === h.id);
+                if (!routes.length) return;
+                const share = Math.max(1, Math.round(count * 0.35));
+                routes.forEach(r => { h.waiting[r.id] = Math.min(900, (h.waiting[r.id] || 0) + share / routes.length); });
+                if (paxFxVisible(coords)) runPaxWalker(coords, hc, h.terminal ? '#a78bfa' : '#38bdf8', Math.min(4, share), 300);
+            });
+        }
+
+        // ---------- simpan / muat ----------
+        function serializeAirSea() {
+            const st = airSeaState();
+            const clean = (h) => { const c = Object.assign({}, h); delete c._layers; delete c.rwyOwner; delete c.gateOwners; delete c.dockOwners; return c; };
+            return {
+                ports: st.ports.map(clean), airports: st.airports.map(clean), routes: st.routes,
+                vehicles: st.vehicles.map(v => ({ id: v.id, modelId: v.modelId, routeId: v.routeId, code: v.code, curHubId: v.state === 'MOVING' ? (v.destHubId || v.curHubId) : v.curHubId, revToday: v.revToday || 0 }))
+            };
+        }
+        function restoreAirSea(data) {
+            airSeaLayers.forEach(l => { try { if (map.hasLayer(l)) map.removeLayer(l); } catch (e) {} });
+            airSeaLayers.length = 0;
+            const old = gameState.airSea;
+            if (old && old.vehicles) old.vehicles.forEach(v => { try { if (v.marker && map.hasLayer(v.marker)) map.removeLayer(v.marker); } catch (e) {} });
+            gameState.airSea = { ports: [], airports: [], routes: [], vehicles: [] };
+            if (!data) return;
+            const st = gameState.airSea;
+            (data.ports || []).forEach(p => { const o = Object.assign({ waiting: {} }, p); st.ports.push(o); drawSeaPort(o); });
+            (data.airports || []).forEach(a => {
+                const o = Object.assign({ waiting: {}, rwyOwner: null }, a);
+                o.gateOwners = o.terminal ? new Array(o.terminal.gates).fill(null) : [];
+                st.airports.push(o); drawAirport(o);
+            });
+            st.routes = data.routes || [];
+            (data.vehicles || []).forEach(v => {
+                const o = Object.assign({ state: 'DWELL', holdTicks: 30, onboard: 0, revToday: 0 }, v);
+                st.vehicles.push(o);
+                attachAirSeaVehicle(o);
+            });
+        }
+
+        // ---------- interaksi peta ----------
+        function clearAirSeaPreview() { airSeaPreview.forEach(l => { try { if (map.hasLayer(l)) map.removeLayer(l); } catch (e) {} }); airSeaPreview = []; }
+        function startAirSeaTool(type) {
+            const g = (id, d) => { const el = document.getElementById(id); return el ? parseInt(el.value) || d : d; };
+            airSeaTool = { type, docks: g('as-docks', 4), len: g('as-rwylen', 2000), gates: g('as-gates', 4), first: null };
+            document.getElementById('airsea-modal').style.display = 'none';
+            if (window.innerWidth <= 768) toggleSidebar(false);
+            const txt = type === 'PORT' ? '⚓ Ketuk lokasi di tepi pantai untuk membangun pelabuhan'
+                : type === 'RWY' ? '🛬 Ketuk titik AWAL landasan' : '🛫 Ketuk lokasi Port Pesawat (≤ 3,5 km dari landasan)';
+            gameState.airSeaTool = type;
+            setFloatingRouteUI(true, txt + ' • ✕ untuk batal');
+            const bb = document.getElementById('btn-banner-build'); if (bb) { bb.innerText = 'Selesai'; bb.disabled = false; }
+        }
+        function endAirSeaTool(reopen) {
+            airSeaTool = null; gameState.airSeaTool = null;
+            clearAirSeaPreview();
+            setFloatingRouteUI(false);
+            if (reopen) openAirSeaModal('BUILD');
+        }
+        async function handleAirSeaMapClick(coords) {
+            if (!airSeaTool) return;
+            const t = airSeaTool;
+            if (t.type === 'PORT') {
+                if (createSeaPort(coords, t.docks)) { saveGameToLocalStorage(false); endAirSeaTool(true); }
+            } else if (t.type === 'RWY') {
+                if (!t.first) {
+                    t.first = coords;
+                    airSeaPreview.push(L.circle(coords, { radius: 40, color: '#facc15', fillColor: '#facc15', fillOpacity: 0.7, weight: 2, interactive: false }).addTo(map));
+                    setFloatingRouteUI(true, `🛬 Ketuk ARAH landasan (panjang ${t.len} m) • ✕ untuk batal`);
+                } else {
+                    const brg = airSeaBearing(t.first, coords);
+                    const endPt = airSeaPoint(t.first, brg, t.len / 1000);
+                    if (createAirportWithRunway(t.first, endPt)) { saveGameToLocalStorage(false); endAirSeaTool(true); }
+                }
+            } else if (t.type === 'TERM') {
+                if (buildAirportTerminal(coords, t.gates)) { saveGameToLocalStorage(false); endAirSeaTool(true); }
+            }
+        }
+
+        // ---------- modal ----------
+        let airSeaTab = 'BUILD';
+        function ensureAirSeaModal() {
+            if (document.getElementById('airsea-modal')) return;
+            const d = document.createElement('div');
+            d.id = 'airsea-modal'; d.className = 'modal-overlay';
+            d.innerHTML = `<div class="modal-box" style="max-width:520px;">
+                <div class="modal-header"><strong style="font-size:13.5px;color:#38bdf8;">✈️🚢 Pelabuhan, Bandara & Armada</strong><button class="secondary" style="padding:3px 8px;" onclick="closeModal('airsea-modal')">✕</button></div>
+                <div id="airsea-tabs" style="display:flex;gap:4px;margin-bottom:8px;"></div>
+                <div id="airsea-body" style="max-height:62vh;overflow:auto;"></div></div>`;
+            document.body.appendChild(d);
+        }
+        function openAirSeaModal(tab) {
+            ensureAirSeaModal();
+            airSeaTab = tab || airSeaTab;
+            const tabs = [['BUILD', '🏗️ Bangun'], ['ROUTE', '🧭 Rute'], ['FLEET', '🛒 Armada'], ['LIST', '📋 Daftar']];
+            document.getElementById('airsea-tabs').innerHTML = tabs.map(t => `<button class="${t[0] === airSeaTab ? 'success' : 'secondary'}" style="flex:1;padding:6px 2px;font-size:11px;" onclick="openAirSeaModal('${t[0]}')">${t[1]}</button>`).join('');
+            const body = document.getElementById('airsea-body');
+            const st = airSeaState();
+            const sel = (id, opts, val) => `<select id="${id}">${opts.map(o => `<option value="${o[0]}" ${o[0] == val ? 'selected' : ''}>${o[1]}</option>`).join('')}</select>`;
+            let h = '';
+            if (airSeaTab === 'BUILD') {
+                h += `<div class="card" style="margin-bottom:8px;"><b>⚓ Dock Pelabuhan</b><div style="font-size:10px;color:#94a3b8;">Bangun di tepi laut. Kapal tidak butuh jalur khusus. Biaya ${formatJtOrM(AIRSEA_COST.dockBase)} + ${formatJtOrM(AIRSEA_COST.dockEach)}/dock.</div>
+                    <label>Jumlah dock</label>${sel('as-docks', [[2, '2 dock'], [4, '4 dock'], [6, '6 dock'], [8, '8 dock']], 4)}
+                    <button class="success" style="width:100%;margin-top:4px;" onclick="startAirSeaTool('PORT')">⚓ Bangun Pelabuhan di Peta</button></div>`;
+                h += `<div class="card" style="margin-bottom:8px;"><b>🛬 Landasan (Runway)</b><div style="font-size:10px;color:#94a3b8;">Ketuk titik awal lalu arah landasan. ${formatJtOrM(AIRSEA_COST.rwyPerKm)}/km.</div>
+                    <label>Panjang landasan</label>${sel('as-rwylen', [[1400, '1.400 m (ATR / kecil)'], [2000, '2.000 m (narrow-body)'], [2600, '2.600 m'], [3200, '3.200 m (wide-body)']], 2000)}
+                    <button class="success" style="width:100%;margin-top:4px;" onclick="startAirSeaTool('RWY')">🛬 Bangun Landasan di Peta</button></div>`;
+                h += `<div class="card" style="margin-bottom:8px;"><b>🛫 Port Pesawat (Terminal + Gate)</b><div style="font-size:10px;color:#94a3b8;">Letakkan ≤ 3,5 km dari landasan. Lalu bangun Jalur Penghubung dari tab Daftar.</div>
+                    <label>Jumlah gate</label>${sel('as-gates', [[2, '2 gate'], [4, '4 gate'], [8, '8 gate'], [12, '12 gate']], 4)}
+                    <button class="success" style="width:100%;margin-top:4px;" onclick="startAirSeaTool('TERM')">🛫 Bangun Port Pesawat di Peta</button></div>`;
+                h += `<div style="font-size:10px;color:#94a3b8;">🛣️ <b>Jalur Penghubung</b> (taxiway terminal → landasan) dibangun lewat tab <b>Daftar</b> pada kartu bandara. Pesawat memakai: gate → taxiway → ujung landasan → lepas landas, dan sebaliknya saat mendarat.</div>`;
+            } else if (airSeaTab === 'ROUTE') {
+                const mk = (kind) => {
+                    const hubs = hubList(kind);
+                    if (hubs.length < 2) return `<div style="font-size:11px;color:#fbbf24;">Butuh minimal 2 ${kind === 'AIR' ? 'bandara siap (landasan + port pesawat + jalur penghubung)' : 'pelabuhan'}.</div>`;
+                    const opts = hubs.map(x => [x.id, x.name]);
+                    return `<label>Dari</label>${sel('asr-from-' + kind, opts, opts[0][0])}<label>Ke</label>${sel('asr-to-' + kind, opts, opts[1][0])}
+                        <div class="form-row-2"><div><label>Tarif (Rp)</label><input type="number" id="asr-fare-${kind}" value="${kind === 'AIR' ? 650000 : 120000}" step="5000"></div>
+                        <div><label>Interval (menit)</label><input type="number" id="asr-hw-${kind}" value="${kind === 'AIR' ? 120 : 180}" step="10"></div></div>
+                        <div class="form-row-2"><div><label>Jam mulai</label><input type="time" id="asr-st-${kind}" value="06:00"></div><div><label>Jam selesai</label><input type="time" id="asr-en-${kind}" value="21:00"></div></div>
+                        <button class="success" style="width:100%;margin-top:4px;" onclick="createAirSeaRoute('${kind}', document.getElementById('asr-from-${kind}').value, document.getElementById('asr-to-${kind}').value, parseInt(document.getElementById('asr-fare-${kind}').value)||0, document.getElementById('asr-st-${kind}').value, document.getElementById('asr-en-${kind}').value, parseInt(document.getElementById('asr-hw-${kind}').value)||60)">Buat Rute</button>`;
+                };
+                h += `<div class="card" style="margin-bottom:8px;"><b>✈️ Rute Penerbangan</b>${mk('AIR')}</div><div class="card"><b>🚢 Rute Pelayaran</b>${mk('SEA')}</div>`;
+            } else if (airSeaTab === 'FLEET') {
+                if (!st.routes.length) h += `<div style="color:#fbbf24;font-size:11px;">Buat rute dulu di tab Rute.</div>`;
+                const routeOpts = (kind) => st.routes.filter(r => r.kind === kind).map(r => [r.id, r.name]);
+                ['AIR', 'SEA'].forEach(kind => {
+                    const ro = routeOpts(kind);
+                    h += `<div style="margin:6px 0 4px;font-weight:800;">${kind === 'AIR' ? '✈️ Pesawat' : '🚢 Kapal'}</div>`;
+                    if (ro.length) h += sel('asf-route-' + kind, ro, ro[0][0]);
+                    AIR_MODELS.filter(m => m.kind === kind).forEach(m => {
+                        h += `<div class="card" style="margin-top:5px;display:flex;justify-content:space-between;gap:6px;align-items:center;">
+                            <div style="font-size:11px;"><b>${m.op}</b> — ${m.name}<br><span style="color:#94a3b8;">${m.cap} penumpang • ${m.speed} km/j • ${formatJtOrM(m.price)}</span><br><span style="color:#64748b;font-size:9.5px;">${m.desc}</span></div>
+                            <button class="success" style="padding:5px 8px;font-size:10px;" ${ro.length ? '' : 'disabled'} onclick="buyAirSeaVehicle('${m.id}', (document.getElementById('asf-route-${kind}')||{}).value)">Beli</button></div>`;
+                    });
+                });
+            } else {
+                h += `<b>Bandara</b>`;
+                if (!st.airports.length) h += `<div style="font-size:11px;color:#94a3b8;">Belum ada.</div>`;
+                st.airports.forEach(a => {
+                    h += `<div class="card" style="margin:5px 0;font-size:11px;"><b>${a.name}</b> • Landasan ${Math.round(a.rwy.lengthKm * 1000)} m<br>
+                        ${a.terminal ? `Port Pesawat ${a.terminal.gates} gate ✅` : 'Port Pesawat: belum ❌'} • Jalur penghubung: ${a.taxiway ? '✅' : '❌'}
+                        ${a.terminal && !a.taxiway ? `<br><button class="success" style="margin-top:4px;padding:4px 8px;font-size:10px;" onclick="buildAirportTaxiway('${a.id}')">🛣️ Bangun Jalur Penghubung</button>` : ''}
+                        <button class="secondary" style="margin-top:4px;padding:4px 8px;font-size:10px;" onclick="map.setView(${JSON.stringify(a.rwy.a)}, 15); closeModal('airsea-modal')">📍 Lihat</button></div>`;
+                });
+                h += `<b>Pelabuhan</b>`;
+                if (!st.ports.length) h += `<div style="font-size:11px;color:#94a3b8;">Belum ada.</div>`;
+                st.ports.forEach(p => { h += `<div class="card" style="margin:5px 0;font-size:11px;"><b>${p.name}</b> • ${p.docks} dock <button class="secondary" style="padding:4px 8px;font-size:10px;" onclick="map.setView(${JSON.stringify(p.coords)}, 15); closeModal('airsea-modal')">📍 Lihat</button></div>`; });
+                h += `<b>Rute & Armada</b>`;
+                st.routes.forEach(r => {
+                    const vs = st.vehicles.filter(v => v.routeId === r.id);
+                    h += `<div class="card" style="margin:5px 0;font-size:11px;"><b>${r.kind === 'AIR' ? '✈️' : '🚢'} ${r.name}</b> • ${r.distanceKm.toFixed(0)} km • Rp ${r.fare.toLocaleString('id-ID')} • ${r.startTime}-${r.endTime}<br>Hari ini: ${r.paxToday} pnp • Rp ${Math.round(r.revToday).toLocaleString('id-ID')}
+                        ${vs.map(v => { const m = getAirSeaModel(v.modelId); return `<div style="display:flex;justify-content:space-between;margin-top:3px;"><span>${v.code} ${m.op} ${m.name}</span><button class="danger" style="padding:2px 6px;font-size:9px;" onclick="sellAirSeaVehicle('${v.id}')">Jual</button></div>`; }).join('')}
+                        <button class="danger" style="margin-top:4px;padding:3px 7px;font-size:10px;" onclick="deleteAirSeaRoute('${r.id}')">🗑️ Hapus rute</button></div>`;
+                });
+            }
+            body.innerHTML = h;
+            document.getElementById('airsea-modal').style.display = 'flex';
+        }
+
         function checkBusAtStops(bus, currentPos) {
             const routeStops = bus.route.nodes.filter(n => n.type === 'STOP');
             for (let i = 0; i < routeStops.length; i++) {
@@ -10989,7 +11721,7 @@ function computeModalShareBreakdown() {
             }
         }
 
-        function processBusStopBoardingAndAlighting(bus, specificStopId = null) {
+        function processBusStopBoardingAndAlighting(bus, specificStopId = null, forceTerminus = undefined) {
             const routeStops = bus.route.nodes.filter(n => n.type === 'STOP');
             if (routeStops.length === 0) return;
 
@@ -10997,7 +11729,7 @@ function computeModalShareBreakdown() {
             const stopObj = gameState.stops.find(s => s.id === stopId);
             if (!stopObj) return;
 
-            const isTerminus = (stopId === routeStops[routeStops.length - 1].stopId);
+            const isTerminus = forceTerminus !== undefined ? forceTerminus : (stopId === routeStops[routeStops.length - 1].stopId);
             let alightedCount = 0, boardedCount = 0;
             if (isTerminus) {
                 alightedCount = bus.onboardPax.reduce((sm, p) => sm + p.count, 0);
@@ -11198,7 +11930,7 @@ function computeModalShareBreakdown() {
         // ==========================================
         // 15. SUBWAY BUILDER RAIL CONSTRUCTION STUDIO, JARINGAN REL SE-JAWA AKURAT,
         //     BIAYA ADAPTIF TINGKAT KESULITAN, STASIUN MULTI-PERON (2-6 PERON),
-        //     FISIKA SUSUL KA & SINYAL BLOK ANTI-TABRAKAN, PERLINTASAN ELEVASI 0 & TUTORIAL (v17.2)
+        //     FISIKA SUSUL KA & SINYAL BLOK ANTI-TABRAKAN, PERLINTASAN ELEVASI 0 & TUTORIAL (v17.3)
         // ==========================================
         let railTrackLayers = [];
         let draftRailPolyline = null;
@@ -13330,7 +14062,7 @@ function computeModalShareBreakdown() {
 
 
         // ==========================================
-        // v17.2 — JALUR GANDA (SINGLE / DT / DDT), PETAK BLOK & TARIF PER KM
+        // v17.3 — JALUR GANDA (SINGLE / DT / DDT), PETAK BLOK & TARIF PER KM
         // ==========================================
         const RAIL_LANES = {
             1: { name: 'Single', costMult: 1.0,  maintMult: 1.0, hint: 'Single: 1 jalur dipakai dua arah (persilangan hanya di stasiun). Biaya ×1.' },
@@ -14613,6 +15345,7 @@ function computeModalShareBreakdown() {
                             if (d === stNode.stationId || isLineEnd) { alighting += tr.paxByDest[d]; delete tr.paxByDest[d]; }
                         });
                         if (stObj) stObj.alightToday = (stObj.alightToday || 0) + alighting;
+                        if (stObj && alighting > 0) transitToHubs(stObj.coords, alighting);
 
                         const platformCoaches = stObj ? (stObj.coachLength || 8) : 8;
                         const trainCoaches = tr.coachCount || 8;
