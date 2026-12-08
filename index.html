@@ -3998,7 +3998,9 @@ function buildTrainDetailIcon(trainObj, line, zoom) {
                 const core = 0.5 * c.pop * Math.exp(-d2 / (2 * s * s)) / (2 * Math.PI * s * s);
                 dens += uniform + core;
             }
-            return Math.max(dens, rural);
+            // dasar merata: seluruh daratan di area peta game (Jawa, Bali, Sumsel, Lampung, Babel, Kalimantan Selatan, dll.)
+            const inGame = lat >= -9.4 && lat <= -2.2 && lng >= 104.2 && lng <= 116.0;
+            return Math.max(dens, rural, inGame ? 340 : 0);
         }
 
         function getNearestPopCenter(lat, lng) {
@@ -4042,6 +4044,7 @@ function buildTrainDetailIcon(trainObj, line, zoom) {
                 for (let lo = w0; lo < b.getEast() && count < 2600; lo += step) {
                     const d = getLocalPopulationDensity(la + step / 2, lo + step / 2);
                     if (d < 300) continue;
+                    if (airSeaIsWater(la + step / 2, lo + step / 2) === true) continue;
                     count++;
                     feats.push({ type: 'Feature', properties: { d }, geometry: { type: 'Polygon', coordinates: [[[lo, la], [lo + step, la], [lo + step, la + step], [lo, la + step], [lo, la]]] } });
                 }
