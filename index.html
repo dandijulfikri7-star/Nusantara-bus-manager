@@ -1524,6 +1524,12 @@
 
         /* ===== DIAGRAM RUTE: transit & POI ===== */
         .lini-stop-node { flex-wrap: wrap; }
+        .tl-pax { flex: 0 0 100%; width: 100%; margin: 4px 0 0 22px; padding: 5px 7px; background: rgba(15,23,42,.75); border: 1px solid #334155; border-radius: 8px; font-size: 10px; color: #cbd5e1; line-height: 1.5; box-sizing: border-box; max-width: calc(100% - 22px); }
+        .tl-pax b { color: #f8fafc; }
+        .tl-pax-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 2px; }
+        .tl-pax-chip { background: #1e293b; border: 1px solid #475569; border-radius: 10px; padding: 0 6px; font-size: 9.5px; color: #e2e8f0; white-space: nowrap; }
+        .tl-pax-chip.on { border-color: #4ade80; color: #bbf7d0; }
+        .tl-pax-chip.wait { border-color: #38bdf8; color: #bae6fd; }
         .lini-stop-extra { flex: 1 1 100%; display: flex; flex-wrap: wrap; gap: 4px; margin: 3px 0 2px; }
         .info-chip { font-size: 9px; font-weight: 700; padding: 1px 7px; border-radius: 999px; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
         .info-chip i { font-style: normal; opacity: .65; margin-left: 2px; }
@@ -3596,6 +3602,88 @@ const TRAIN_LIVERIES = {
     ka_kai_eks:   { body: '#ffffff', s1: '#f97316', s2: '#1e3a8a', cab: '#1e3a8a' },
     whoosh_kcic:  { body: '#ffffff', s1: '#dc2626', s2: '#0f172a', cab: '#dc2626' }
 };
+// Posisi tiap gerbong mengikuti lengkung jalur (pixel layer peta). Mengembalikan null bila jalur tidak cukup / lipatan tajam (mis. balik arah di terminal).
+function trainArticulatedPoses(trainObj, line, n, pitchPx, headingDeg) {
+    try {
+        const P = line && line.pathCoords;
+        if (!P || P.length < 4 || typeof map === 'undefined' || !map || trainObj.pathIdx === undefined) return null;
+        const Ln = P.length;
+        const i0 = ((Math.round(trainObj.pathIdx) % Ln) + Ln) % Ln;
+        const c = map.latLngToLayerPoint(P[i0]);
+        const need = (n * pitchPx) / 2 + pitchPx * 1.6;
+        const collect = (dir) => {
+            const out = [];
+            let cum = 0, px = c.x, py = c.y, prevLL = P[i0];
+            for (let j = 1; j < 800 && cum < need; j++) {
+                const ll = P[(((i0 + dir * j) % Ln) + Ln) % Ln];
+                // lompatan jauh (sambungan ujung jalur) -> berhenti, jangan disambung
+                const gy = (ll[0] - prevLL[0]) * 110540, gx = (ll[1] - prevLL[1]) * 111320 * Math.cos(prevLL[0] * Math.PI / 180);
+                if (Math.hypot(gx, gy) > 1500) break;
+                prevLL = ll;
+                const q = map.latLngToLayerPoint(ll);
+                const d = Math.hypot(q.x - px, q.y - py);
+                if (d < 0.05) continue;
+                cum += d; px = q.x; py = q.y;
+                out.push({ x: q.x - c.x, y: q.y - c.y, s: dir * cum });
+            }
+            return out;
+        };
+        const behind = collect(-1).reverse();
+        const ahead = collect(1);
+        const poly = [...behind, { x: 0, y: 0, s: 0 }, ...ahead];
+        if (poly.length < 3) return null;
+        const pointAt = (sv) => {
+            const m = poly.length;
+            if (sv <= poly[0].s) {
+                const a0 = poly[0], a1 = poly[1], L0 = (a1.s - a0.s) || 1;
+                const t = (sv - a0.s) / L0;
+                return { x: a0.x + (a1.x - a0.x) * t, y: a0.y + (a1.y - a0.y) * t };
+            }
+            if (sv >= poly[m - 1].s) {
+                const a0 = poly[m - 2], a1 = poly[m - 1], L0 = (a1.s - a0.s) || 1;
+                const t = (sv - a0.s) / L0;
+                return { x: a0.x + (a1.x - a0.x) * t, y: a0.y + (a1.y - a0.y) * t };
+            }
+            let lo = 0, hi = m - 1;
+            while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (poly[mid].s <= sv) lo = mid; else hi = mid; }
+            const a0 = poly[lo], a1 = poly[hi], t = (sv - a0.s) / ((a1.s - a0.s) || 1);
+            return { x: a0.x + (a1.x - a0.x) * t, y: a0.y + (a1.y - a0.y) * t };
+        };
+        const poses = [];
+        let prevAng = null;
+        for (let i = 0; i < n; i++) {
+            const sc = (i - (n - 1) / 2) * pitchPx;
+            const pc = pointAt(sc);
+            const pa = pointAt(sc + pitchPx * 0.5), pb = pointAt(sc - pitchPx * 0.5);
+            let ang = Math.atan2(pa.y - pb.y, pa.x - pb.x) * 180 / Math.PI;
+            if (prevAng !== null) {
+                let dlt = ang - prevAng;
+                while (dlt > 180) dlt -= 360; while (dlt < -180) dlt += 360;
+                if (Math.abs(dlt) > 80) return null;   // lipatan tajam -> pakai rangkaian lurus
+            }
+            prevAng = ang;
+            poses.push({ x: pc.x, y: pc.y, ang });
+        }
+        return poses;
+    } catch (e) { return null; }
+}
+
+function trainCoachSvgInner(first, last, lv, sigCol, cw, H, wall) {
+    const w = cw + (first ? 6 : 0);
+    const rx = first ? 7 : 2;
+    let s = `<rect x="0" y="${H + 1}" width="${w}" height="${wall}" rx="1" fill="${lv.s2}"/>`;
+    s += `<rect x="0" y="${H + 1}" width="${w}" height="1.5" fill="${lv.s1}"/>`;
+    s += `<rect x="0" y="2" width="${w}" height="${H - 1}" rx="${rx}" fill="${lv.body}" stroke="#64748b" stroke-width=".7"/>`;
+    s += `<rect x="2" y="4.4" width="${w - 4 - (first ? 6 : 0)}" height="2.2" rx="1" fill="${lv.s1}"/>`;
+    s += `<rect x="2" y="${H - 5.5}" width="${w - 4 - (first ? 6 : 0)}" height="2.2" rx="1" fill="${lv.s2}"/>`;
+    s += `<rect x="3" y="9" width="${cw - 6}" height="3.6" rx="1.2" fill="#94a3b8"/>`;
+    if (first) s += `<path d="M${w - 6} 5 L${w - 1.4} 7.2 Q${w} ${H / 2 + 2} ${w - 1.4} ${H - 3.5} L${w - 6} ${H - 1.6} Z" fill="#1e293b"/>` +
+        `<rect x="${w - 1.6}" y="5.4" width="1.8" height="2.6" rx=".8" fill="#fef08a"/><rect x="${w - 1.6}" y="${H - 6.2}" width="1.8" height="2.6" rx=".8" fill="#fef08a"/>` +
+        `<rect x="${cw - 5}" y="${H / 2 - 1.8}" width="7" height="3.6" rx="1" fill="${sigCol}" stroke="rgba(15,23,42,.5)" stroke-width=".5"/>`;
+    if (last) s += `<rect x="0" y="5.4" width="1.8" height="2.6" rx=".8" fill="#ef4444"/><rect x="0" y="${H - 6.2}" width="1.8" height="2.6" rx=".8" fill="#ef4444"/>`;
+    return s;
+}
+
 function buildTrainDetailIcon(trainObj, line, zoom) {
     const model = trainObj.model || {};
     const lv = TRAIN_LIVERIES[model.livery] || { body: '#e2e8f0', s1: (line && line.signageColor) || '#0ea5e9', s2: '#1e3a8a', cab: '#1e3a8a' };
@@ -3626,6 +3714,30 @@ function buildTrainDetailIcon(trainObj, line, zoom) {
         if (last) s += `<rect x="${x}" y="5.4" width="1.8" height="2.6" rx=".8" fill="#ef4444"/><rect x="${x}" y="${H - 6.2}" width="1.8" height="2.6" rx=".8" fill="#ef4444"/>`;
     }
     s += `<rect x="${TL - 11}" y="${H / 2 - 1.8}" width="7" height="3.6" rx="1" fill="${sigCol}" stroke="rgba(15,23,42,.5)" stroke-width=".5"/>`;
+    // Rangkaian meliuk: tiap gerbong mengikuti lengkung jalur
+    {
+        const u = lenPx / TL;
+        const pitchPx = (cw + gap) * u;
+        const poses = trainArticulatedPoses(trainObj, line, n, pitchPx, heading);
+        if (poses) {
+            let coaches = '';
+            const hFull = H + wall + 2;
+            for (let i = 0; i < n; i++) {
+                const first = i === n - 1, last = i === 0;
+                const w = cw + (first ? 6 : 0);
+                const ps = poses[i];
+                const left = S / 2 + ps.x - (cw / 2) * u, top = S / 2 + ps.y - (hFull * u) / 2;
+                coaches += `<div style="position:absolute;left:${left.toFixed(1)}px;top:${top.toFixed(1)}px;width:${(w * u).toFixed(1)}px;height:${(hFull * u).toFixed(1)}px;transform-origin:${((cw / 2) * u).toFixed(1)}px 50%;transform:rotate(${ps.ang.toFixed(1)}deg) translateY(${latShift}px);">` +
+                    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${hFull}" width="${(w * u).toFixed(1)}" height="${(hFull * u).toFixed(1)}" style="overflow:visible;display:block">${trainCoachSvgInner(first, last, lv, sigCol, cw, H, wall)}</svg></div>`;
+            }
+            return L.divIcon({
+                className: 'train-map-marker',
+                html: `<div class="bus-top-wrap" style="width:${S}px;height:${S}px;${alert ? `filter:drop-shadow(0 0 3px ${alert});` : ''}">${coaches}</div>`,
+                iconSize: [S, S],
+                iconAnchor: [S / 2, S / 2]
+            });
+        }
+    }
     return L.divIcon({
         className: 'train-map-marker',
         html: `<div class="bus-top-wrap" style="width:${S}px;height:${S}px">
@@ -7695,6 +7807,8 @@ function buildTrainDetailIcon(trainObj, line, zoom) {
         function openLiniDetailModal(routeId, preselectedStopId = null) {
             const route = gameState.routes.find(r => r.id === routeId);
             if (!route) return;
+            window._busInfoRouteId = routeId;
+            window._trainInfoLineId = null;
 
             const sigBg = route.signageColor || '#0284c7';
             const sigFg = route.signageTextColor || '#ffffff';
@@ -7760,6 +7874,7 @@ function buildTrainDetailIcon(trainObj, line, zoom) {
                             <span style="font-size:10.5px; color:#cbd5e1; font-weight:700; min-width:44px; text-align:right;">${dailyBoardEst.toLocaleString('id-ID')} pnp</span>
                         </div>
                         ${buildStopInfoChipsHTML(node.coords, route.id, null)}
+                        <div class="tl-pax" data-bstop="${node.stopId}" onclick="event.stopPropagation()">${buildBusStopPaxHTML(route, node.stopId)}</div>
                     </div>
                 `;
             }).join('');
@@ -7948,7 +8063,9 @@ function buildTrainDetailIcon(trainObj, line, zoom) {
                     opStatusEl.innerText = `🚧 Berhenti Menunggu KA ${bus.blockingTrainCode || ''} Melintas (Perlintasan Elevasi 0)`;
                     opStatusEl.style.color = '#facc15';
                 } else {
-                    opStatusEl.innerText = `🟢 Beroperasi di Trayek (Giliran ${slotStrMod} WIB)`;
+                    opStatusEl.innerText = bus.pendingRestReason
+                        ? '🏁 Menyelesaikan rute sampai ujung, lalu pulang ke depo'
+                        : `🟢 Beroperasi di Trayek (Giliran ${slotStrMod} WIB)`;
                     opStatusEl.style.color = '#4ade80';
                 }
             } else if (bus.opState === 'RETURNING_TO_DEPOT') {
@@ -10820,13 +10937,13 @@ function computeModalShareBreakdown() {
 
                 // 4. Bus tidak diperlukan pada jam ini (di luar jam ops, kelebihan bus dari kebutuhan headway, atau perlu perawatan) -> kembali ke Depo
                 if (!isOp) {
-                    if (bus.opState === 'OPERATING') {
-                        const restReason = needsMaintenance
-                            ? 'MAINTENANCE'
-                            : (!withinHours ? 'OFF_HOURS' : 'HEADWAY_SURPLUS');
-                        sendBusToDepotForRestOrMaint(bus, homeDepot, restReason);
-                    }
-                    return;
+                    if (bus.opState !== 'OPERATING') return;
+                    // Jangan langsung pulang: selesaikan dulu rute sampai ujung, baru istirahat/perawatan di depo
+                    bus.pendingRestReason = needsMaintenance
+                        ? 'MAINTENANCE'
+                        : (!withinHours ? 'OFF_HOURS' : 'HEADWAY_SURPLUS');
+                } else {
+                    bus.pendingRestReason = null;
                 }
 
                 // 5. Sedang dalam jam operasional
@@ -10922,7 +11039,7 @@ function computeModalShareBreakdown() {
                 if (crossedStops.length) {
                     let totB = 0, totA = 0, lastC = null;
                     crossedStops.forEach(c => {
-                        const res = processBusStopBoardingAndAlighting(bus, c.stopId, c.isLast) || { boarded: 0, alighted: 0 };
+                        const res = processBusStopBoardingAndAlighting(bus, c.stopId, c.isLast, c.idx) || { boarded: 0, alighted: 0 };
                         totB += res.boarded; totA += res.alighted; lastC = c;
                     });
                     if (!didWrap && lastC) {
@@ -10939,6 +11056,16 @@ function computeModalShareBreakdown() {
                 bus.lastProcessedIdx = didWrap ? -1 : safeNewIdx;
 
                 // Tiba di ujung rute: layover di titik awal, berangkat lagi sesuai giliran headway (bukan langsung tancap gas)
+                if (didWrap && bus.pendingRestReason) {
+                    // Sudah tiba di ujung rute -> sekarang baru boleh pulang ke depo
+                    const rr = bus.pendingRestReason;
+                    bus.pendingRestReason = null;
+                    bus.pathIdx = 0; bus.direction = 1; bus.lastProcessedIdx = -1; bus.dwellTicks = 0;
+                    bus.lastVisitedStopId = null;
+                    bus.marker.setLatLng(path[path.length - 1]);
+                    sendBusToDepotForRestOrMaint(bus, homeDepot, rr);
+                    return;
+                }
                 if (didWrap) {
                     bus.opState = 'WAITING_START';
                     bus.arrivedStartSeq = (gameState._busSeq = (gameState._busSeq || 0) + 1);
@@ -11359,7 +11486,10 @@ function computeModalShareBreakdown() {
             const label = hub.terminal ? hub.name.replace('Bandara ', '') : hub.name.replace('Pelabuhan ', '');
             const chip = `<div class="hub-chip ${hub.terminal ? 'air' : 'sea'}">${hub.terminal ? '✈' : '⚓'} ${label}</div>`;
             if (map.getZoom() < 13) return `<div class="hub-wrap">${chip}</div>`;
-            const w = Math.round(64 * sc);
+            // Ukuran mengikuti skala dunia nyata (±170 m) tetapi dibatasi 24–52 px agar tidak menutupi layar saat zoom besar
+            const hc = hubCoords(hub);
+            const mpp = 156543.03392 * Math.cos(hc[0] * Math.PI / 180) / Math.pow(2, map.getZoom());
+            const w = Math.round(Math.max(24, Math.min(52, 170 / mpp)));
             return `<div class="hub-wrap">${hub.terminal ? terminalBuildingSvg(hub, w) : portBuildingSvg(hub, w)}${chip}</div>`;
         }
         let _airSeaZoomHooked = false;
@@ -11394,6 +11524,7 @@ function computeModalShareBreakdown() {
             layers.push(mk);
             port._layers = layers;
             airSeaLayers.push(...layers);
+            hookAirSeaZoom();
         }
 
         function runwayDesignator(brg) {
@@ -12379,7 +12510,7 @@ function computeModalShareBreakdown() {
             }
         }
 
-        function processBusStopBoardingAndAlighting(bus, specificStopId = null, forceTerminus = undefined) {
+        function processBusStopBoardingAndAlighting(bus, specificStopId = null, forceTerminus = undefined, stopIdx = null) {
             const routeStops = bus.route.nodes.filter(n => n.type === 'STOP');
             if (routeStops.length === 0) return;
 
@@ -12401,7 +12532,14 @@ function computeModalShareBreakdown() {
             let availableSeats = bus.model.capacity - currentLoad;
 
             if (availableSeats > 0) {
-                const matchingEntries = stopObj.waitingList.filter(w => w.routeId === bus.route.id);
+                let matchingEntries = stopObj.waitingList.filter(w => w.routeId === bus.route.id);
+                if (bus.pendingRestReason) {
+                    // Sedang menyelesaikan rute: hanya angkut penumpang yang tujuannya masih di depan sampai ujung rute
+                    const stopList = getRouteStopPathIdx(bus.route);
+                    const curIdx = stopIdx !== null ? stopIdx : -1;
+                    const ahead = new Set(stopList.filter(x => x.idx > curIdx).map(x => x.stopId));
+                    matchingEntries = matchingEntries.filter(e => ahead.has(e.destStopId));
+                }
                 matchingEntries.forEach(entry => {
                     if (availableSeats <= 0) return;
                     const boardingCount = Math.min(availableSeats, entry.count);
@@ -15797,6 +15935,8 @@ function computeModalShareBreakdown() {
                 const id = seq[(tr.seqPtr + k) % L];
                 out.push(id);
                 if (line.pattern !== 'LOOP' && ends.has(id)) break;
+                // Menyelesaikan rute (lini loop): hanya sampai kembali ke stasiun awal putaran
+                if (tr.endingService && line.pattern === 'LOOP' && (tr.seqPtr + k) % L === 0) break;
             }
             return out;
         }
@@ -15819,7 +15959,9 @@ function computeModalShareBreakdown() {
                     if (!st) return;
                     st.waitList = st.waitList || [];
                     if (!op || !hasTrain) {
-                        if (!op) st.waitList = st.waitList.filter(w => w.lineId !== line.id);
+                        // Penumpang tetap menunggu selama masih ada kereta yang menyelesaikan rute
+                        const stillServing = (gameState.trains || []).some(t => t.lineId === line.id && t.opState === 'OPERATING' && t.endingService);
+                        if (!op && !stillServing) st.waitList = st.waitList.filter(w => w.lineId !== line.id);
                         return;
                     }
                     if (stIds.length < 2) return;
@@ -15942,6 +16084,7 @@ function computeModalShareBreakdown() {
             }
             let status = '🟢 Berjalan normal';
             if (tr.opState !== 'OPERATING') status = '💤 Di depo / di luar jam operasi';
+            else if (tr.endingService && !(tr.dwellTicks > 0)) status = '🏁 Menyelesaikan rute sampai ujung, lalu masuk depo';
             else if (tr.dwellTicks > 0) status = `🚉 Berhenti di ${getTrainStationName(tr.dockedStationId)}`;
             else if (tr.signalState === 'RED_HOLD') status = '🔴 Sinyal merah / menunggu peron';
             else if (tr.signalState === 'YELLOW_CAUTION') status = '🟡 Sinyal kuning (jaga jarak)';
@@ -16003,7 +16146,27 @@ function computeModalShareBreakdown() {
                 const isOp = isWithinOperatingHours(gameState.gameMinutes, line.startTime, line.endTime);
                 const homeDep = (gameState.trainDepots || []).find(d => d.id === tr.homeDepotId) || (gameState.trainDepots || [])[0];
 
+                // Di luar jam operasi: kereta yang masih jalan menyelesaikan rute sampai ujung (stasiun akhir) dulu, baru masuk depo
+                let finishingRoute = false;
                 if (!isOp) {
+                    finishingRoute = tr.opState === 'OPERATING' && !(tr.retireNow && !(tr.dwellTicks > 0));
+                    if (finishingRoute && !tr.endingService) {
+                        tr.endingService = true;
+                        tr._loopWrapped = false;
+                        // Kalau sedang berhenti di stasiun ujung, langsung dianggap selesai
+                        if (tr.dwellTicks > 0 && tr.dockedStationId && line.pattern !== 'LOOP') {
+                            const stAll = line.nodes.filter(n => n.type === 'STATION');
+                            if (stAll.length && (tr.dockedStationId === stAll[0].stationId || tr.dockedStationId === stAll[stAll.length - 1].stationId)) tr.retireNow = true;
+                        }
+                    }
+                } else {
+                    tr.endingService = false;
+                    tr.retireNow = false;
+                    tr._loopWrapped = false;
+                }
+
+                if (!isOp && !finishingRoute) {
+                    tr.endingService = false; tr.retireNow = false; tr._loopWrapped = false;
                     tr.opState = 'AT_DEPOT';
                     tr.onboardPax = 0;
                     tr.paxByDest = {};
@@ -16165,6 +16328,7 @@ function computeModalShareBreakdown() {
                 }
                 const prevIdx = tr.pathIdx;
                 tr.pathIdx = (tr.pathIdx + stepPts) % line.pathCoords.length;
+                if (tr.endingService && line.pattern === 'LOOP' && tr.pathIdx < prevIdx) tr._loopWrapped = true;
                 const newPos = line.pathCoords[tr.pathIdx];
                 const nextPos = line.pathCoords[(tr.pathIdx + 1) % line.pathCoords.length];
 
@@ -16227,7 +16391,8 @@ function computeModalShareBreakdown() {
                         let space = Math.max(0, trainCap - trainPaxTotal(tr));
                         let boarding = 0;
                         let boardRev = 0;
-                        if (stObj && stObj.waitList) {
+                        const willRetire = tr.endingService && (isLineEnd || (line.pattern === 'LOOP' && tr._loopWrapped));
+                        if (stObj && stObj.waitList && !willRetire) {
                             const upcoming = new Set(trainUpcomingStations(tr, line));
                             let boardLimit = Math.ceil(space * platformRatio);
                             stObj.waitList.forEach(w => {
@@ -16243,6 +16408,7 @@ function computeModalShareBreakdown() {
                             stObj.boardToday = (stObj.boardToday || 0) + boarding;
                         }
                         tr.onboardPax = trainPaxTotal(tr);
+                        if (willRetire) tr.retireNow = true;
 
                         if (boarding > 0) {
                             const rev = Math.round(boardRev);
@@ -16448,9 +16614,85 @@ function computeModalShareBreakdown() {
             openTrainLineDetailModal(lineId);
         }
 
+        // Ringkasan penumpang di satu stasiun untuk satu lini: menunggu (per tujuan) + yang sedang di kereta & akan turun di sini
+        function buildTrainStationPaxHTML(line, stationId) {
+            const stObj = (gameState.trainStations || []).find(s => s.id === stationId);
+            const waits = ((stObj && stObj.waitList) || []).filter(w => w.lineId === line.id && w.count > 0);
+            const waitTotal = waits.reduce((a, w) => a + w.count, 0);
+            const byDest = {};
+            waits.forEach(w => { byDest[w.destId] = (byDest[w.destId] || 0) + w.count; });
+            const destRows = Object.entries(byDest).sort((a, b) => b[1] - a[1]);
+            const shown = destRows.slice(0, 4);
+            const more = destRows.length - shown.length;
+            let onboardHere = 0;
+            (gameState.trains || []).forEach(t => {
+                if (t.lineId !== line.id || t.opState !== 'OPERATING') return;
+                onboardHere += (t.paxByDest && t.paxByDest[stationId]) || 0;
+            });
+            const waitHtml = waitTotal > 0
+                ? `<div class="tl-pax-row"><span>👥 Menunggu <b>${waitTotal.toLocaleString('id-ID')}</b> orang • tujuan:</span>${shown.map(([d, c]) => `<span class="tl-pax-chip wait">→ ${getTrainStationName(d)} <b>${c}</b></span>`).join('')}${more > 0 ? `<span class="tl-pax-chip">+${more} tujuan lain</span>` : ''}</div>`
+                : `<div class="tl-pax-row"><span>👥 Belum ada penumpang menunggu</span></div>`;
+            const onHtml = onboardHere > 0
+                ? `<div class="tl-pax-row"><span class="tl-pax-chip on">🚆 ${onboardHere.toLocaleString('id-ID')} penumpang di kereta akan turun di sini</span></div>`
+                : '';
+            return waitHtml + onHtml;
+        }
+
+        // Ringkasan penumpang di satu halte untuk satu trayek bus: menunggu (per tujuan) + yang sedang di bus & akan turun di sini
+        function buildBusStopPaxHTML(route, stopId) {
+            const stObj = (gameState.stops || []).find(s => s.id === stopId);
+            const waits = ((stObj && stObj.waitingList) || []).filter(w => w.routeId === route.id && w.count > 0);
+            const waitTotal = waits.reduce((a, w) => a + w.count, 0);
+            const byDest = {};
+            waits.forEach(w => {
+                const nm = w.destStopName || ((gameState.stops.find(x => x.id === w.destStopId) || {}).name) || 'Halte';
+                byDest[nm] = (byDest[nm] || 0) + w.count;
+            });
+            const destRows = Object.entries(byDest).sort((a, b) => b[1] - a[1]);
+            const shown = destRows.slice(0, 4);
+            const more = destRows.length - shown.length;
+            let onboardHere = 0;
+            (gameState.buses || []).forEach(b => {
+                if (b.route !== route && (!b.route || b.route.id !== route.id)) return;
+                if (b.opState !== 'OPERATING') return;
+                (b.onboardPax || []).forEach(p => { if (p.destStopId === stopId) onboardHere += p.count; });
+            });
+            const waitHtml = waitTotal > 0
+                ? `<div class="tl-pax-row"><span>👥 Menunggu <b>${waitTotal.toLocaleString('id-ID')}</b> orang • tujuan:</span>${shown.map(([d, c]) => `<span class="tl-pax-chip wait">→ ${d} <b>${c}</b></span>`).join('')}${more > 0 ? `<span class="tl-pax-chip">+${more} tujuan lain</span>` : ''}</div>`
+                : `<div class="tl-pax-row"><span>👥 Belum ada penumpang menunggu</span></div>`;
+            const onHtml = onboardHere > 0
+                ? `<div class="tl-pax-row"><span class="tl-pax-chip on">🚌 ${onboardHere.toLocaleString('id-ID')} penumpang di bus akan turun di sini</span></div>`
+                : '';
+            return waitHtml + onHtml;
+        }
+
+        function refreshTrainLinePaxInfo() {
+            const modal = document.getElementById('lini-detail-modal');
+            if (!modal || modal.style.display === 'none') return;
+            const titleEl = document.getElementById('lini-modal-title');
+            if (!titleEl) return;
+            const ttl = titleEl.innerText;
+            if (window._trainInfoLineId && ttl.indexOf('Info Rute Kereta') >= 0) {
+                const line = (gameState.trainLines || []).find(l => l.id === window._trainInfoLineId);
+                if (!line) return;
+                modal.querySelectorAll('.tl-pax[data-st]').forEach(el => {
+                    el.innerHTML = buildTrainStationPaxHTML(line, el.getAttribute('data-st'));
+                });
+            } else if (window._busInfoRouteId && ttl.indexOf('Info Rute') >= 0 && ttl.indexOf('Kereta') < 0) {
+                const route = (gameState.routes || []).find(r => r.id === window._busInfoRouteId);
+                if (!route) return;
+                modal.querySelectorAll('.tl-pax[data-bstop]').forEach(el => {
+                    el.innerHTML = buildBusStopPaxHTML(route, el.getAttribute('data-bstop'));
+                });
+            }
+        }
+        setInterval(refreshTrainLinePaxInfo, 1500);
+
         function openTrainLineDetailModal(lineId) {
             const line = (gameState.trainLines || []).find(l => l.id === lineId);
             if (!line) return;
+            window._trainInfoLineId = lineId;
+            window._busInfoRouteId = null;
 
             const sigBg = line.signageColor || '#0ea5e9';
             const sigText = line.signageText || 'KA';
@@ -16496,6 +16738,7 @@ function computeModalShareBreakdown() {
                             ${coachBadge}
                         </div>
                         ${buildStopInfoChipsHTML(node.coords, null, line.id)}
+                        <div class="tl-pax" data-st="${node.stationId}" onclick="event.stopPropagation()">${buildTrainStationPaxHTML(line, node.stationId)}</div>
                     </div>
                 `;
             }).join('');
