@@ -2804,6 +2804,12 @@
                     Ukuran kotak stasiun di peta otomatis memanjang sesuai jumlah gerbong peron (2 s/d 14 gerbong) dan berubah menjadi titik saat zoom out.
                 </p>
             </div>
+            <div style="display:flex; gap:5px; margin:6px 0;">
+                <button type="button" class="secondary" style="flex:1; padding:5px 4px; font-size:10.5px;" onclick="alignInspectedStation(false)">🧭 Luruskan ke Rel</button>
+                <button type="button" class="secondary" style="flex:1; padding:5px 4px; font-size:10.5px;" onclick="alignInspectedStation(true)">🧭 Semua Stasiun</button>
+            </div>
+            <div style="margin:6px 0;"><button type="button" class="success" style="width:100%; padding:6px; font-size:11px;" onclick="startConnectorFromNode('STATION', gameState.inspectingTrainStationId)">🌉 Buat Jembatan / Penghubung Terintegrasi</button></div>
+            <div id="tstation-conn-box"></div>
             <div id="tstation-lines-and-transit-box"></div>
         </div>
     </div>
@@ -6064,6 +6070,7 @@ function buildTrainDetailIcon(trainObj, line, zoom) {
                     platforms: st.platforms || 2,
                     railType: st.railType || undefined,
                     bearingDeg: st.bearingDeg || 0,
+                    manualBearing: !!st.manualBearing,
                     waitingPax: st.waitingPax || 0,
                     waitList: st.waitList || [],
                     boardToday: st.boardToday || 0,
@@ -8266,6 +8273,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
 
             if (st.marker && map && map.hasLayer(st.marker)) map.removeLayer(st.marker);
             gameState.trainStations.splice(idx, 1);
+            try { redrawConnectors(); } catch (e) {}
             if (fromModal) closeModal('train-station-modal');
             renderRailBuilderTabContent();
             renderTrainTabContent();
@@ -11381,7 +11389,7 @@ function computeModalShareBreakdown() {
             layers.push(L.polyline([a0, a1], { color: '#64748b', weight: 16, opacity: 0.85, interactive: false }).addTo(map));
             const landPos = airSeaPoint(port.coords, (port.seaDir || 90) + 180, 0.045);
             const mk = L.marker(landPos, { zIndexOffset: 500, icon: L.divIcon({ className: '', html: hubIconHtml(port), iconSize: [10, 10], iconAnchor: [0, 0] }) }).addTo(map);
-            mk.on('click', (e) => { L.DomEvent.stopPropagation(e); if (gameState.isBulldozeMode || gameState.airSeaTool) return; openAirSeaHub(port.id); });
+            mk.on('click', (e) => { L.DomEvent.stopPropagation(e); if (connState) { handleConnectorPickNode('PORT', port.id, 'main'); return; } if (gameState.isBulldozeMode || gameState.airSeaTool) return; openAirSeaHub(port.id); });
             port._hubMarker = mk;
             layers.push(mk);
             port._layers = layers;
@@ -11460,12 +11468,12 @@ function computeModalShareBreakdown() {
                 }
                 const bpos = airSeaPoint(T, 270, 0.05);
                 const tm = L.marker(bpos, { zIndexOffset: 520, icon: L.divIcon({ className: '', html: hubIconHtml(ap), iconSize: [10, 10], iconAnchor: [0, 0] }) }).addTo(map);
-                tm.on('click', (e) => { L.DomEvent.stopPropagation(e); if (gameState.isBulldozeMode || gameState.airSeaTool) return; openAirSeaHub(ap.id); });
+                tm.on('click', (e) => { L.DomEvent.stopPropagation(e); if (connState) { handleConnectorPickNode('AIRPORT', ap.id, 'main'); return; } if (gameState.isBulldozeMode || gameState.airSeaTool) return; openAirSeaHub(ap.id); });
                 ap._hubMarker = tm;
                 layers.push(tm);
             } else {
                 const rm = L.marker(airSeaLerp(ap.rwy.a, ap.rwy.b, 0.5), { zIndexOffset: 510, icon: L.divIcon({ className: '', html: `<div class="hub-chip air" style="opacity:.9">🛬 ${ap.name.replace('Bandara ', '')} • landasan</div>`, iconSize: [10, 10], iconAnchor: [0, 0] }) }).addTo(map);
-                rm.on('click', (e) => { L.DomEvent.stopPropagation(e); if (gameState.isBulldozeMode || gameState.airSeaTool) return; openAirSeaHub(ap.id); });
+                rm.on('click', (e) => { L.DomEvent.stopPropagation(e); if (connState) { handleConnectorPickNode('AIRPORT', ap.id, 'main'); return; } if (gameState.isBulldozeMode || gameState.airSeaTool) return; openAirSeaHub(ap.id); });
                 ap._hubMarker = rm;
                 layers.push(rm);
             }
@@ -11990,6 +11998,7 @@ function computeModalShareBreakdown() {
             veh.pos = gateCoordsFor(to, veh);
             veh.alt = 0;
             if (alighted > 0) spawnPaxBubbles(veh.pos, 0, alighted);
+            if (alighted > 0 && to) connTransferFrom(to.rwy ? 'AIRPORT' : 'PORT', to.id, alighted);
             veh.state = 'DWELL';
             veh.holdTicks = m.kind === 'AIR' ? 180 : 240;
             veh.legs = null;
@@ -12229,7 +12238,8 @@ function computeModalShareBreakdown() {
             const routes = st.routes.filter(r => r.fromId === h.id || r.toId === h.id);
             const vehs = st.vehicles.filter(v => v.curHubId === h.id && v.state === 'DWELL');
             const brg = isAir ? airSeaBearing(h.rwy.a, h.rwy.b) : 0;
-            let html = `<div class="card" style="font-size:11.5px;"><div style="font-size:14px;font-weight:800;color:${isAir ? '#a78bfa' : '#38bdf8'};">${isAir ? '🛫' : '⚓'} ${h.name}</div>`;
+            let html = `<div class="card" style="font-size:11.5px;"><div style="font-size:14px;font-weight:800;color:${isAir ? '#a78bfa' : '#38bdf8'};">${isAir ? '🛫' : '⚓'} ${h.name}</div>
+                <div style="display:flex;gap:4px;margin:6px 0;"><input type="text" id="hub-rename-input" maxlength="40" value="${String(h.name).replace(/"/g, '&quot;')}" style="flex:1;"><button class="success" style="padding:3px 9px;" onclick="renameAirSeaHub('${h.id}')">Simpan</button></div>`;
             if (isAir) {
                 html += `<div>Landasan <b>${Math.round(h.rwy.lengthKm * 1000)} m</b> (${runwayDesignator(brg).join('/')}) • Port Pesawat: <b>${h.terminal ? h.terminal.gates + ' gate' : 'belum'}</b> • Jalur penghubung: <b>${h.taxiway ? 'ada' : 'belum'}</b></div>`;
                 if (h.terminal) html += `<div>Gate terpakai: <b>${(h.gateOwners || []).filter(Boolean).length}/${h.terminal.gates}</b> • Landasan: <b>${h.rwyOwner ? 'sedang dipakai' : 'kosong'}</b></div>`;
@@ -12242,7 +12252,22 @@ function computeModalShareBreakdown() {
             routes.forEach(r => { html += `<div>${r.kind === 'AIR' ? '✈️' : '🚢'} ${r.name}: <b>${Math.floor(h.waiting[r.id] || 0)}</b> orang</div>`; });
             if (vehs.length) html += `<div style="margin-top:6px;font-weight:800;">Armada di sini</div>` + vehs.map(v => `<div><a href="#" style="color:#38bdf8;" onclick="openAirSeaVehicle('${v.id}');return false;">${v.code} — ${getAirSeaModel(v.modelId).name}</a></div>`).join('');
             html += `<div style="display:flex;gap:5px;margin-top:8px;"><button class="secondary" style="flex:1;" onclick="map.setView(${JSON.stringify(hubCoords(h))}, 16); closeModal('airsea-modal')">📍 Lihat</button><button class="danger" style="flex:1;" onclick="demolishAirSeaHub('${h.id}')">🗑️ Bongkar</button></div></div>`;
+            if (!isAir || h.terminal) html += `<button class="secondary" style="width:100%;margin-top:6px;" onclick="startConnectorFromNode('${isAir ? 'AIRPORT' : 'PORT'}', '${h.id}')">🌉 Buat Jembatan / Penghubung Terintegrasi</button><div id="hub-conn-box" style="margin-top:6px;">${connNodeListHtml(isAir ? 'AIRPORT' : 'PORT', h.id, "openAirSeaModal('HUB')")}</div>`;
             return html;
+        }
+        function renameAirSeaHub(id) {
+            const h = hubById(id); if (!h) return;
+            const v = (document.getElementById('hub-rename-input').value || '').trim().slice(0, 40);
+            if (!v) { showToast('Nama tidak boleh kosong.'); return; }
+            h.name = v;
+            const st = airSeaState();
+            const short = (n) => n.replace('Bandara ', '').replace('Pelabuhan ', '').split(' ').slice(0, 2).join(' ');
+            st.routes.forEach(r => { const A = hubById(r.fromId), B = hubById(r.toId); if (A && B) r.name = `${short(A.name)} ⇄ ${short(B.name)}`; });
+            if (h.rwy) drawAirport(h); else drawSeaPort(h);
+            try { redrawConnectors(); } catch (e) {}
+            saveGameToLocalStorage(false);
+            showToast(`✏️ Nama diubah menjadi "${v}".`);
+            openAirSeaModal('HUB');
         }
         function demolishAirSeaHub(id) {
             const st = airSeaState();
@@ -12251,6 +12276,7 @@ function computeModalShareBreakdown() {
             if (h._layers) h._layers.forEach(l => { try { if (map.hasLayer(l)) map.removeLayer(l); } catch (e) {} });
             st.ports = st.ports.filter(p => p.id !== id);
             st.airports = st.airports.filter(a => a.id !== id);
+            try { redrawConnectors(); } catch (e) {}
             showToast('🗑️ Fasilitas dibongkar.');
             openAirSeaModal('LIST');
         }
@@ -13155,6 +13181,57 @@ function computeModalShareBreakdown() {
             return bestD <= maxMeters ? bestId : -1;
         }
 
+        // v18.1 — cari rel terdekat (rel terbangun + rencana + rel dunia nyata) untuk menempelkan & meluruskan stasiun
+        function findRailAlignment(coords, maxM, preferType) {
+            if (!map) return null;
+            const kx = 111320 * Math.cos(coords[0] * Math.PI / 180), ky = 110540;
+            let best = null;
+            const scan = (line, penalty) => {
+                for (let i = 0; i < line.length - 1; i++) {
+                    const ax = (line[i][1] - coords[1]) * kx, ay = (line[i][0] - coords[0]) * ky;
+                    const bx = (line[i + 1][1] - coords[1]) * kx, by = (line[i + 1][0] - coords[0]) * ky;
+                    if (Math.min(ax, bx) > maxM || Math.max(ax, bx) < -maxM || Math.min(ay, by) > maxM || Math.max(ay, by) < -maxM) continue;
+                    const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
+                    if (!l2) continue;
+                    const t = Math.max(0, Math.min(1, (-ax * dx - ay * dy) / l2));
+                    const d = Math.hypot(ax + t * dx, ay + t * dy);
+                    if (d > maxM) continue;
+                    const score = d + penalty;
+                    if (!best || score < best.score) best = { score, dist: d, pt: [line[i][0] + (line[i + 1][0] - line[i][0]) * t, line[i][1] + (line[i + 1][1] - line[i][1]) * t], bearingDeg: computeSegmentBearingDeg(line[i], line[i + 1]) };
+                }
+            };
+            const pen = (tk) => (preferType && (tk.railType || 'KA') !== preferType) ? 25 : 0;
+            (gameState.railTracks || []).forEach(tk => scan(tk.coords || [], pen(tk)));
+            (railBlueprint.segments || []).forEach(tk => scan(tk.coords || [], pen(tk)));
+            (existingRailSnapPolylines || []).forEach(l => scan(l, (preferType && preferType !== 'KA') ? 40 : 3));
+            return best;
+        }
+        // luruskan arah stasiun terhadap rel terdekat (hanya arah, posisi tidak digeser)
+        function alignStationToRail(st, maxM) {
+            const al = findRailAlignment(st.coords, maxM || 70, st.railType || null);
+            if (!al) return false;
+            st.bearingDeg = ((al.bearingDeg % 360) + 360) % 360;
+            if (st.marker && map) st.marker.setIcon(buildTrainStationDivIcon(st, map.getZoom(), false));
+            return true;
+        }
+        function alignInspectedStation(all) {
+            if (all) {
+                let n = 0;
+                (gameState.trainStations || []).forEach(st => { if (alignStationToRail(st, 90)) { st.manualBearing = false; n++; } });
+                saveGameToLocalStorage(false);
+                showToast(`🧭 ${n} stasiun diluruskan mengikuti arah rel.`);
+            } else {
+                const st = (gameState.trainStations || []).find(s => s.id === gameState.inspectingTrainStationId);
+                if (!st) return;
+                if (alignStationToRail(st, 120)) {
+                    st.manualBearing = false;
+                    document.getElementById('tstation-bearing-val').innerText = `${Math.round(st.bearingDeg)}°`;
+                    saveGameToLocalStorage(false);
+                    showToast(`🧭 ${st.name} diluruskan mengikuti rel.`);
+                } else showToast('Tidak ada rel dalam 120 m dari stasiun ini.');
+            }
+        }
+
         function snapToRealRailWithMeta(rawCoords) {
             if (!map) return { coords: rawCoords, snapped: false, bearingDeg: 0, lineRef: null, segIdx: -1 };
             const mode = gameState.railSnapMode || 'REAL_RAIL';
@@ -13165,7 +13242,7 @@ function computeModalShareBreakdown() {
             for (const st of [...(gameState.trainStations || []), ...(railBlueprint.stations || [])]) {
                 if (st.railType && st.railType !== buildType) continue;
                 if (map.distance(rawCoords, st.coords) <= (isTouchS ? 55 : 40)) {
-                    return { coords: [...st.coords], snapped: true, bearingDeg: st.bearingDeg || 0, lineRef: null, segIdx: -1 };
+                    return { coords: [...st.coords], snapped: true, isStationSnap: true, bearingDeg: st.bearingDeg || 0, lineRef: null, segIdx: -1 };
                 }
             }
 
@@ -13476,22 +13553,33 @@ function computeModalShareBreakdown() {
                 const coachLen = gameState.stationBuilderCoaches || 8;
                 const platCount = gameState.stationBuilderPlatforms || 2;
                 const stCost = getEffectiveStationBuildCost(coachLen, platCount);
-                const nearbyPois = findNearbyWalkablePOIs(snapMeta.coords);
+                // v18.1: tempel otomatis ke rel terdekat & luruskan sesuai arah jalur
+                let stCoords = snapMeta.coords, stBearing = snapMeta.bearingDeg || 0, aligned = !!snapMeta.lineRef || !!snapMeta.joint;
+                if (!snapMeta.lineRef && !snapMeta.joint) {
+                    const isTouchA = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
+                    const al = findRailAlignment(snapMeta.coords, 150, gameState.railBuildType || 'KA');
+                    if (al) {
+                        stBearing = al.bearingDeg; aligned = true;
+                        const m0 = gameState.railSnapMode || 'REAL_RAIL';
+                        if (!snapMeta.isStationSnap && m0 !== 'FREEHAND' && m0 !== 'ROAD_ALIGN' && al.dist <= (isTouchA ? 80 : 60)) stCoords = al.pt;
+                    }
+                }
+                const nearbyPois = findNearbyWalkablePOIs(stCoords);
                 const areaName = nearbyPois.length > 0
                     ? nearbyPois[0].poi.name.replace(/^Stasiun\s+/i, '')
-                    : getNearestLocalAreaMeta(snapMeta.coords[0], snapMeta.coords[1]);
+                    : getNearestLocalAreaMeta(stCoords[0], stCoords[1]);
                 const stNum = (gameState.trainStations || []).length + railBlueprint.stations.length + 1;
                 const stName = nearbyPois.length > 0 ? `Stasiun ${areaName}` : `Stasiun ${areaName} #${stNum}`;
 
-                let bearing = snapMeta.bearingDeg || 0;
-                if (!snapMeta.snapped && activeRailStrokeCoords.length >= 1) {
+                let bearing = stBearing;
+                if (!aligned && !snapMeta.snapped && activeRailStrokeCoords.length >= 1) {
                     bearing = computeSegmentBearingDeg(activeRailStrokeCoords[activeRailStrokeCoords.length - 1], snapMeta.coords);
                 }
 
                 pendingBlueprintStation = {
                     id: 'bp_sta_' + Date.now() + Math.floor(Math.random() * 900),
                     name: stName,
-                    coords: snapMeta.coords,
+                    coords: stCoords,
                     elevation: elev,
                     railType: gameState.railBuildType || 'KA',
                     coachLength: coachLen,
@@ -13885,6 +13973,7 @@ function computeModalShareBreakdown() {
                 });
                 if (rs0) rs0.railType = st.railType || 'KA';
             });
+            (gameState.trainStations || []).forEach(s0 => { if (!s0.manualBearing) alignStationToRail(s0, 60); });
 
             const builtKm = railBlueprint.segments.reduce((s, x) => s + x.distanceKm, 0);
             const builtStCount = railBlueprint.stations.length;
@@ -14067,6 +14156,7 @@ function computeModalShareBreakdown() {
                 platforms,
                 railType: data.railType || undefined,
                 bearingDeg,
+                manualBearing: !!data.manualBearing,
                 waitingPax: data.waitingPax || 25,
                 waitList: data.waitList || [],
                 boardToday: data.boardToday || 0,
@@ -14088,6 +14178,8 @@ function computeModalShareBreakdown() {
                 L.DomEvent.stopPropagation(e);
                 if (gameState.isBulldozeMode) {
                     bulldozeTrainStationById(stObj.id, false);
+                } else if (connState) {
+                    handleConnectorPickNode('STATION', stObj.id, 'main');
                 } else if (gameState.isRailBuilderActive) {
                     handleRailBuilderMapClick(stObj.coords);
                 } else if (gameState.isBuildingRail) {
@@ -14203,6 +14295,7 @@ function computeModalShareBreakdown() {
         function rotateInspectedStation(deltaDeg) {
             const st = (gameState.trainStations || []).find(s => s.id === gameState.inspectingTrainStationId);
             if (!st) return;
+            st.manualBearing = true;
             st.bearingDeg = ((st.bearingDeg || 0) + deltaDeg + 360) % 360;
             document.getElementById('tstation-bearing-val').innerText = `${Math.round(st.bearingDeg)}°`;
             if (st.marker && map) {
@@ -16125,6 +16218,7 @@ function computeModalShareBreakdown() {
                         });
                         if (stObj) stObj.alightToday = (stObj.alightToday || 0) + alighting;
                         if (stObj && alighting > 0) transitToHubs(stObj.coords, alighting);
+                        if (stObj && alighting > 0) connTransferFrom('STATION', stObj.id, alighting);
 
                         const platformCoaches = stObj ? (stObj.coachLength || 8) : 8;
                         const trainCoaches = tr.coachCount || 8;
@@ -17002,58 +17096,92 @@ async function commitStopMove() {
 // v18 — TAHAP 6: PENGHUBUNG ANTAR HALTE (zebra cross / JPO / terowongan)
 // ==========================================================
 const CONNECTOR_TYPES = {
-  ZEBRA:  { label: 'Zebra Cross', icon: '🦓', base: 25e6,  per100m: 8e6,   share: 0.16, color: '#f8fafc', width: 6 },
-  JPO:    { label: 'Jembatan Penyeberangan (JPO)', icon: '🌉', base: 180e6, per100m: 60e6,  share: 0.26, color: '#a78bfa', width: 5 },
-  TUNNEL: { label: 'Terowongan Pejalan Kaki', icon: '🚇', base: 450e6, per100m: 120e6, share: 0.34, color: '#94a3b8', width: 5 }
+  ZEBRA:  { label: 'Zebra Cross', short: 'Zebra', icon: '🦓', base: 25e6,  per100m: 8e6,   share: 0.16, color: '#f8fafc', width: 6 },
+  JPO:    { label: 'Jembatan Penyeberangan (JPO)', short: 'JPO', icon: '🌉', base: 180e6, per100m: 60e6,  share: 0.26, color: '#a78bfa', width: 5 },
+  TUNNEL: { label: 'Terowongan Pejalan Kaki', short: 'Terowongan', icon: '🚇', base: 450e6, per100m: 120e6, share: 0.34, color: '#94a3b8', width: 5 },
+  SKY:    { label: 'Skybridge Terintegrasi (berAC)', short: 'Skybridge', icon: '🏢', base: 300e6, per100m: 90e6, share: 0.45, color: '#38bdf8', width: 6 }
 };
-const CONNECTOR_MAX_M = 450;
+const CONNECTOR_MAX_M = 450;       // halte ↔ halte
+const CONNECTOR_MAX_HUB_M = 900;   // jika salah satu ujung stasiun / bandara / pelabuhan
+const CONN_KIND_ICON = { STOP: '🚏', STATION: '🚆', AIRPORT: '✈️', PORT: '⚓' };
 let connState = null;       // alur pembuatan
 let connLayers = [];        // lapisan peta
 const connWalkers = {};     // id -> [marker]
 
+// Simpul penghubung: halte bus, stasiun KA, bandara (port pesawat), pelabuhan
+function connNode(kind, id, side) {
+  if (kind === 'STOP') {
+    const s = (gameState.stops || []).find(x => x.id === id); if (!s) return null;
+    return { kind, id, side: side || 'main', name: s.name, stop: s, coords: (side === 'opp' && s.oppCoords) ? s.oppCoords : s.coords };
+  }
+  if (kind === 'STATION') {
+    const s = (gameState.trainStations || []).find(x => x.id === id); if (!s) return null;
+    return { kind, id, side: 'main', name: s.name, coords: s.coords };
+  }
+  const st = gameState.airSea || {};
+  if (kind === 'AIRPORT') {
+    const a = (st.airports || []).find(x => x.id === id); if (!a || !a.terminal) return null;
+    return { kind, id, side: 'main', name: a.name, coords: airSeaPoint(a.terminal.coords, 270, 0.05) };
+  }
+  if (kind === 'PORT') {
+    const p = (st.ports || []).find(x => x.id === id); if (!p) return null;
+    return { kind, id, side: 'main', name: p.name, coords: airSeaPoint(p.coords, (p.seaDir || 90) + 180, 0.045) };
+  }
+  return null;
+}
 function connEnd(c, which) {
-  const stop = (gameState.stops || []).find(s => s.id === (which === 'a' ? c.aStopId : c.bStopId)); if (!stop) return null;
-  const side = which === 'a' ? c.aSide : c.bSide;
-  return { stop, coords: (side === 'opp' && stop.oppCoords) ? stop.oppCoords : stop.coords };
+  return connNode(c[which + 'Kind'] || 'STOP', c[which + 'Id'] || c[which + 'StopId'], c[which + 'Side']);
+}
+function connTouches(c, kind, id) {
+  return ['a', 'b'].some(w => (c[w + 'Kind'] || 'STOP') === kind && (c[w + 'Id'] || c[w + 'StopId']) === id);
 }
 function connCost(type, distM) { const t = CONNECTOR_TYPES[type]; return Math.round(t.base + t.per100m * (distM / 100)); }
 
-function startConnectorFrom(stopId) {
-  const stop = (gameState.stops || []).find(s => s.id === stopId); if (!stop) return;
+function startConnectorFromNode(kind, id) {
+  const n = connNode(kind, id, 'main'); if (!n) { showToast('Bandara perlu Port Pesawat (terminal) dulu sebelum bisa dihubungkan.'); return; }
   if (gameState.isBuildingRoute || gameState.isRailBuilderActive || gameState.isBulldozeMode) { showToast('Selesaikan / tutup mode bangun yang aktif dulu.'); return; }
   cancelStopMove(true); cancelConnector(true);
-  closeModal('stop-modal');
-  connState = { aStopId: stopId, aSide: 'main', type: 'ZEBRA', pick: null, preview: null };
-  try { map.setView(stop.coords, Math.max(map.getZoom(), 17), { animate: true }); } catch (e) {}
+  ['stop-modal', 'train-station-modal', 'airsea-modal'].forEach(m => { try { closeModal(m); } catch (e) {} });
+  if (window.innerWidth <= 768) { try { toggleSidebar(false); } catch (e) {} }
+  connState = { aKind: kind, aId: id, aSide: 'main', type: kind === 'STOP' ? 'ZEBRA' : 'SKY', pick: null, preview: null };
+  try { map.setView(n.coords, Math.max(map.getZoom(), 16), { animate: true }); } catch (e) {}
   refreshConnectorBar();
 }
+function startConnectorFrom(stopId) { startConnectorFromNode('STOP', stopId); }
 function refreshConnectorBar() {
   if (!connState) return;
-  const a = gameState.stops.find(s => s.id === connState.aStopId);
-  const typePills = Object.keys(CONNECTOR_TYPES).map(k => ({ label: CONNECTOR_TYPES[k].icon + ' ' + (k === 'ZEBRA' ? 'Zebra' : k === 'JPO' ? 'JPO' : 'Terowongan'), on: connState.type === k, fn: () => { connState.type = k; refreshConnectorBar(); } }));
+  const a = connNode(connState.aKind, connState.aId, connState.aSide);
+  const onlyStops = connState.aKind === 'STOP' && (!connState.pick || connState.pick.kind === 'STOP');
+  if (!onlyStops && connState.type === 'ZEBRA') connState.type = 'SKY';
+  const typePills = Object.keys(CONNECTOR_TYPES).filter(k => k !== 'ZEBRA' || onlyStops).map(k => ({ label: CONNECTOR_TYPES[k].icon + ' ' + CONNECTOR_TYPES[k].short, on: connState.type === k, fn: () => { connState.type = k; refreshConnectorBar(); } }));
   if (!connState.pick) {
-    showMiniToolBar(`Penghubung dari "${a ? a.name : ''}": ketuk halte tujuan (atau peron seberang) • maks ${CONNECTOR_MAX_M} m`, [...typePills, { label: '✕ Batal', fn: () => cancelConnector(false) }]);
+    showMiniToolBar(`${CONN_KIND_ICON[connState.aKind] || ''} Penghubung dari "${a ? a.name : ''}": ketuk halte / stasiun / bandara / pelabuhan tujuan • maks ${CONNECTOR_MAX_HUB_M} m (halte↔halte ${CONNECTOR_MAX_M} m)`, [...typePills, { label: '✕ Batal', fn: () => cancelConnector(false) }]);
   } else {
     const p = connState.pick;
     showMiniToolBar(`${CONNECTOR_TYPES[connState.type].icon} ${p.aName} ↔ ${p.bName} • ${Math.round(p.dist)} m • ${formatJtOrM(connCost(connState.type, p.dist))}`, [
       ...typePills, { label: '✓ Bangun', primary: true, fn: commitConnector }, { label: '✕ Batal', fn: () => cancelConnector(false) }]);
   }
 }
-function handleConnectorPick(stopId, side) {
+function handleConnectorPickNode(kind, id, side) {
   if (!connState) return false;
-  const a = gameState.stops.find(s => s.id === connState.aStopId), b = gameState.stops.find(s => s.id === stopId);
-  if (!a || !b) return true;
-  if (stopId === connState.aStopId && side === connState.aSide) { showToast('Pilih titik tujuan yang berbeda.'); return true; }
-  const ac = a.coords, bc = (side === 'opp' && b.oppCoords) ? b.oppCoords : b.coords;
-  const dist = map.distance(ac, bc);
-  if (dist > CONNECTOR_MAX_M) { showToast(`Terlalu jauh (${Math.round(dist)} m). Maks ${CONNECTOR_MAX_M} m.`); return true; }
-  if ((gameState.connectors || []).some(c => c.aStopId === connState.aStopId && c.bStopId === stopId && c.aSide === connState.aSide && c.bSide === side)) { showToast('Penghubung ini sudah ada.'); return true; }
-  connState.pick = { stopId, side, dist, aName: a.name, bName: b.name + (side === 'opp' ? ' (seberang)' : '') };
+  side = side || 'main';
+  const a = connNode(connState.aKind, connState.aId, connState.aSide), b = connNode(kind, id, side);
+  if (!a) return true;
+  if (!b) { showToast('Bandara perlu Port Pesawat (terminal) agar bisa dihubungkan.'); return true; }
+  if (a.kind === b.kind && a.id === b.id && a.side === b.side) { showToast('Pilih titik tujuan yang berbeda.'); return true; }
+  const dist = map.distance(a.coords, b.coords);
+  const maxM = (a.kind === 'STOP' && b.kind === 'STOP') ? CONNECTOR_MAX_M : CONNECTOR_MAX_HUB_M;
+  if (dist > maxM) { showToast(`Terlalu jauh (${Math.round(dist)} m). Maks ${maxM} m.`); return true; }
+  const same = (c) => { const x = connEnd(c, 'a'), y = connEnd(c, 'b'); if (!x || !y) return false;
+    const eq = (p, q) => p.kind === q.kind && p.id === q.id && p.side === q.side; return (eq(x, a) && eq(y, b)) || (eq(x, b) && eq(y, a)); };
+  if ((gameState.connectors || []).some(same)) { showToast('Penghubung ini sudah ada.'); return true; }
+  connState.pick = { kind, id, side, dist, aName: a.name, bName: b.name + (side === 'opp' ? ' (seberang)' : '') };
   if (connState.preview) { try { map.removeLayer(connState.preview); } catch (e) {} }
-  connState.preview = L.polyline([ac, bc], { color: '#fbbf24', weight: 4, dashArray: '6, 6', interactive: false }).addTo(map);
+  connState.preview = L.polyline([a.coords, b.coords], { color: '#fbbf24', weight: 4, dashArray: '6, 6', interactive: false }).addTo(map);
   refreshConnectorBar();
   return true;
 }
+function handleConnectorPick(stopId, side) { return handleConnectorPickNode('STOP', stopId, side); }
 function cancelConnector(silent) {
   if (!connState) return;
   if (connState.preview) { try { map.removeLayer(connState.preview); } catch (e) {} }
@@ -17065,12 +17193,15 @@ function commitConnector() {
   const cost = connCost(cs.type, cs.pick.dist);
   if (!spendInfra(cost)) return;
   gameState.connectors = gameState.connectors || [];
-  const c = { id: 'conn_' + Date.now() + Math.floor(Math.random() * 999), type: cs.type, aStopId: cs.aStopId, aSide: cs.aSide, bStopId: cs.pick.stopId, bSide: cs.pick.side, cost, paxTotal: 0 };
+  const c = { id: 'conn_' + Date.now() + Math.floor(Math.random() * 999), type: cs.type,
+    aKind: cs.aKind, aId: cs.aId, aStopId: cs.aKind === 'STOP' ? cs.aId : null, aSide: cs.aSide,
+    bKind: cs.pick.kind, bId: cs.pick.id, bStopId: cs.pick.kind === 'STOP' ? cs.pick.id : null, bSide: cs.pick.side,
+    cost, paxTotal: 0 };
   gameState.connectors.push(c);
   cancelConnector(true);
   redrawConnectors();
   saveGameToLocalStorage(false);
-  showToast(`${CONNECTOR_TYPES[c.type].icon} ${CONNECTOR_TYPES[c.type].label} dibangun (${formatJtOrM(cost)}) — penumpang kini bisa berpindah halte lewat penghubung.`);
+  showToast(`${CONNECTOR_TYPES[c.type].icon} ${CONNECTOR_TYPES[c.type].label} dibangun (${formatJtOrM(cost)}) — penumpang kini bisa berpindah moda lewat penghubung.`);
 }
 function demolishConnector(id) {
   const i = (gameState.connectors || []).findIndex(c => c.id === id); if (i < 0) return;
@@ -17095,12 +17226,16 @@ function redrawConnectors() {
     } else if (c.type === 'JPO') {
       connLayers.push(L.polyline(pts, { color: '#4c1d95', weight: t.width + 4, opacity: 0.9, interactive: false }).addTo(map));
       connLayers.push(L.polyline(pts, { color: t.color, weight: t.width, opacity: 1, interactive: false }).addTo(map));
+    } else if (c.type === 'SKY') {
+      connLayers.push(L.polyline(pts, { color: '#0c4a6e', weight: t.width + 5, opacity: 0.92, interactive: false, lineCap: 'butt' }).addTo(map));
+      connLayers.push(L.polyline(pts, { color: '#e0f2fe', weight: t.width + 1, opacity: 1, interactive: false, lineCap: 'butt' }).addTo(map));
+      connLayers.push(L.polyline(pts, { color: t.color, weight: 2, opacity: 1, dashArray: '10, 6', interactive: false, lineCap: 'butt' }).addTo(map));
     } else {
       connLayers.push(L.polyline(pts, { color: t.color, weight: t.width, opacity: 0.85, dashArray: '8, 5', interactive: false }).addTo(map));
     }
     const mid = [(A.coords[0] + B.coords[0]) / 2, (A.coords[1] + B.coords[1]) / 2];
     const mk = L.marker(mid, { zIndexOffset: 420, icon: L.divIcon({ className: '', html: `<div style="background:rgba(15,23,42,.92);border:1.5px solid ${t.color};border-radius:9px;padding:1px 4px;font-size:11px;white-space:nowrap;">${t.icon}</div>`, iconSize: [26, 20], iconAnchor: [13, 10] }) }).addTo(map);
-    mk.bindTooltip(`<b>${t.label}</b><br>${A.stop.name} ↔ ${B.stop.name}<br>${Math.round(map.distance(A.coords, B.coords))} m • ${c.paxTotal || 0} penumpang berpindah<br><i>Ketuk untuk membongkar</i>`);
+    mk.bindTooltip(`<b>${t.label}</b><br>${CONN_KIND_ICON[A.kind]} ${A.name} ↔ ${CONN_KIND_ICON[B.kind]} ${B.name}<br>${Math.round(map.distance(A.coords, B.coords))} m • ${c.paxTotal || 0} penumpang berpindah<br><i>Ketuk untuk membongkar</i>`);
     mk.on('click', (e) => { L.DomEvent.stopPropagation(e); demolishConnector(c.id); });
     connLayers.push(mk);
   });
@@ -17109,39 +17244,83 @@ function restoreConnectors(list) {
   gameState.connectors = (list || []).map(c => Object.assign({ paxTotal: 0 }, c));
   setTimeout(redrawConnectors, 0);
 }
-function serializeConnectors() { return (gameState.connectors || []).map(c => ({ id: c.id, type: c.type, aStopId: c.aStopId, aSide: c.aSide, bStopId: c.bStopId, bSide: c.bSide, cost: c.cost, paxTotal: c.paxTotal || 0 })); }
+function serializeConnectors() { return (gameState.connectors || []).map(c => ({ id: c.id, type: c.type, aKind: c.aKind || 'STOP', aId: c.aId || c.aStopId, aStopId: c.aStopId || null, aSide: c.aSide, bKind: c.bKind || 'STOP', bId: c.bId || c.bStopId, bStopId: c.bStopId || null, bSide: c.bSide, cost: c.cost, paxTotal: c.paxTotal || 0 })); }
 
-// penumpang turun di halte yang punya penghubung -> sebagian pindah ke halte seberang/tujuan
-function applyConnectorTransfer(stopObj, alighted) {
+// kirim n penumpang ke simpul tujuan (halte -> antri trayek; stasiun -> antri lini KA; bandara/pelabuhan -> antri rute)
+function connDeliver(end, n) {
+  if (n <= 0) return 0;
+  if (end.kind === 'STOP') {
+    const dest = end.stop;
+    const cap = STOP_TIERS[dest.tierLevel].capacity - dest.waitingList.reduce((s, w) => s + w.count, 0);
+    n = Math.min(n, cap); if (n <= 0) return 0;
+    const opts = [];
+    gameState.routes.forEach(r => {
+      if (!isWithinOperatingHours(gameState.gameMinutes, r.startTime, r.endTime)) return;
+      const rs = r.nodes.filter(nd => nd.type === 'STOP'); const idx = rs.findIndex(nd => nd.stopId === dest.id);
+      if (idx < 0) return; const ds = rs.slice(idx + 1).filter(nd => nd.stopId !== dest.id);
+      if (ds.length) opts.push({ r, ds });
+    });
+    if (!opts.length) return 0;
+    const o = opts[Math.floor(Math.random() * opts.length)];
+    addWaitingPassengers(dest, o.r, o.ds[Math.floor(Math.random() * o.ds.length)], n);
+    refreshStopMarkerVisual(dest);
+    return n;
+  }
+  if (end.kind === 'STATION') {
+    const st = (gameState.trainStations || []).find(s => s.id === end.id); if (!st) return 0;
+    st.waitList = st.waitList || [];
+    if (st.waitList.reduce((a, w) => a + w.count, 0) > 2500) return 0;
+    const opts = [];
+    (gameState.trainLines || []).forEach(line => {
+      if (!isWithinOperatingHours(gameState.gameMinutes, line.startTime, line.endTime)) return;
+      const ids = [...new Set((line.nodes || []).filter(x => x.type === 'STATION').map(x => x.stationId))];
+      if (ids.includes(st.id) && ids.length >= 2 && (gameState.trains || []).some(t => t.lineId === line.id)) opts.push({ line, dests: ids.filter(x => x !== st.id) });
+    });
+    if (!opts.length) return 0;
+    const o = opts[Math.floor(Math.random() * opts.length)], d = o.dests[Math.floor(Math.random() * o.dests.length)];
+    const ex = st.waitList.find(w => w.lineId === o.line.id && w.destId === d);
+    if (ex) ex.count += n; else st.waitList.push({ lineId: o.line.id, destId: d, count: n });
+    return n;
+  }
+  const h = hubById(end.id); if (!h) return 0;
+  const routes = airSeaState().routes.filter(r => r.fromId === h.id || r.toId === h.id);
+  if (!routes.length) return 0;
+  h.waiting = h.waiting || {};
+  routes.forEach(r => { h.waiting[r.id] = Math.min(900, (h.waiting[r.id] || 0) + n / routes.length); });
+  return n;
+}
+// penumpang turun di sebuah simpul (halte / stasiun / bandara / pelabuhan) yang punya penghubung -> sebagian pindah ke ujung lainnya
+function connTransferFrom(kind, id, alighted) {
   try {
     if (!alighted || !(gameState.connectors || []).length) return;
     gameState.connectors.forEach(c => {
-      const aIsMe = c.aStopId === stopObj.id, bIsMe = c.bStopId === stopObj.id;
-      if (!aIsMe && !bIsMe) return;
       const A = connEnd(c, 'a'), B = connEnd(c, 'b'); if (!A || !B) return;
-      const from = aIsMe ? A : B, to = aIsMe ? B : A;
-      const t = CONNECTOR_TYPES[c.type];
+      const aMe = A.kind === kind && A.id === id, bMe = B.kind === kind && B.id === id;
+      if (!aMe && !bMe) return;
+      const from = aMe ? A : B, to = aMe ? B : A, t = CONNECTOR_TYPES[c.type];
       let n = Math.floor(alighted * t.share + Math.random());
-      if (n <= 0) return;
-      const dest = to.stop;
-      const cap = STOP_TIERS[dest.tierLevel].capacity - dest.waitingList.reduce((s, w) => s + w.count, 0);
-      n = Math.min(n, cap); if (n <= 0) return;
-      const opts = [];
-      gameState.routes.forEach(r => {
-        if (!isWithinOperatingHours(gameState.gameMinutes, r.startTime, r.endTime)) return;
-        const rs = r.nodes.filter(nd => nd.type === 'STOP'); const idx = rs.findIndex(nd => nd.stopId === dest.id);
-        if (idx < 0) return; const ds = rs.slice(idx + 1).filter(nd => nd.stopId !== dest.id);
-        if (ds.length) opts.push({ r, ds });
-      });
-      if (!opts.length) return;
-      const o = opts[Math.floor(Math.random() * opts.length)];
-      addWaitingPassengers(dest, o.r, o.ds[Math.floor(Math.random() * o.ds.length)], n);
-      refreshStopMarkerVisual(dest);
+      n = connDeliver(to, n); if (n <= 0) return;
       c.paxTotal = (c.paxTotal || 0) + n; c.lastTransferAt = Date.now();
       gameState.financeToday.walkingTransitPaxToday = (gameState.financeToday.walkingTransitPaxToday || 0) + n;
       if (paxFxVisible(from.coords) || paxFxVisible(to.coords)) runPaxWalker(from.coords, to.coords, c.type === 'ZEBRA' ? '#fde68a' : '#c4b5fd', Math.min(4, n), 150);
     });
   } catch (e) { console.warn('connector transfer', e); }
+}
+function applyConnectorTransfer(stopObj, alighted) { connTransferFrom('STOP', stopObj.id, alighted); }
+
+// daftar penghubung untuk stasiun / bandara / pelabuhan
+function connNodeListHtml(kind, id, refreshJs) {
+  const mine = (gameState.connectors || []).filter(c => connTouches(c, kind, id));
+  if (!mine.length) return '';
+  return `<div class="card" style="background:#131b2e;border-color:#a78bfa;"><strong style="font-size:11px;color:#c4b5fd;">🔗 Penghubung Terpasang:</strong>` + mine.map(c => {
+    const A = connEnd(c, 'a'), B = connEnd(c, 'b'); if (!A || !B) return '';
+    const other = (A.kind === kind && A.id === id) ? B : A, t = CONNECTOR_TYPES[c.type];
+    return `<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:10px;margin-top:4px;"><span>${t.icon} ${t.short} → ${CONN_KIND_ICON[other.kind]} <b>${other.name}</b> • ${Math.round(map.distance(A.coords, B.coords))} m • ${c.paxTotal || 0} pnp</span><button class="danger" style="padding:2px 6px;font-size:10px;" onclick="demolishConnector('${c.id}'); ${refreshJs}">Bongkar</button></div>`;
+  }).join('') + `</div>`;
+}
+function renderStationConnBox(id) {
+  const box = document.getElementById('tstation-conn-box'); if (!box) return;
+  box.innerHTML = connNodeListHtml('STATION', id, `renderStationConnBox('${id}')`);
 }
 
 // animasi pejalan kaki menyeberang (zebra: berhenti-jalan bergelombang; JPO/terowongan: berjalan terus)
@@ -17178,17 +17357,19 @@ function animateConnectors() {
 function renderStopConnectorsBox() {
   const box = document.getElementById('stop-connectors-box'); if (!box) return;
   const sid = gameState.inspectingStopId;
-  const mine = (gameState.connectors || []).filter(c => c.aStopId === sid || c.bStopId === sid);
+  const mine = (gameState.connectors || []).filter(c => connTouches(c, 'STOP', sid));
   if (!mine.length) { box.style.display = 'none'; box.innerHTML = ''; return; }
   box.style.display = 'block';
   box.innerHTML = `<strong style="font-size:11px;color:#c4b5fd;">🔗 Penghubung Terpasang:</strong>` + mine.map(c => {
     const A = connEnd(c, 'a'), B = connEnd(c, 'b'); if (!A || !B) return '';
-    const other = c.aStopId === sid ? B : A, t = CONNECTOR_TYPES[c.type];
-    return `<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:10px;margin-top:4px;"><span>${t.icon} ${t.label} → <b>${other.stop.name}</b> • ${Math.round(map.distance(A.coords, B.coords))} m • ${c.paxTotal || 0} pnp</span><button class="danger" style="padding:2px 6px;font-size:10px;" onclick="demolishConnector('${c.id}')">Bongkar</button></div>`;
+    const other = (A.kind === 'STOP' && A.id === sid) ? B : A, t = CONNECTOR_TYPES[c.type];
+    return `<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:10px;margin-top:4px;"><span>${t.icon} ${t.label} → ${CONN_KIND_ICON[other.kind]} <b>${other.name}</b> • ${Math.round(map.distance(A.coords, B.coords))} m • ${c.paxTotal || 0} pnp</span><button class="danger" style="padding:2px 6px;font-size:10px;" onclick="demolishConnector('${c.id}')">Bongkar</button></div>`;
   }).join('');
 }
 
 (function () {
+  const _os = openTrainStationInspector;
+  openTrainStationInspector = function (id) { _os.apply(this, arguments); renderStationConnBox(id); };
   const _orig = refreshStopInspectorContent;
   refreshStopInspectorContent = function () { _orig.apply(this, arguments); renderStopConnectorsBox(); };
   const mb = document.getElementById('mini-tool-bar');
