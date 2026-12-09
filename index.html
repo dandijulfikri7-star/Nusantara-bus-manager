@@ -453,33 +453,23 @@
         }
 
         /* Zoom-responsive POI Pin & Stop Icons */
-        .gmaps-poi-wrap {
-            display: flex; flex-direction: column; align-items: center;
-            transition: transform 0.15s ease;
+        .gm-poi { position: relative; width: 100%; height: 100%; }
+        .gm-poi-dot {
+            display: flex; align-items: center; justify-content: center; box-sizing: border-box;
+            border-radius: 50%; border: 1.5px solid #ffffff; cursor: pointer;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.45);
         }
-        .gmaps-poi-pin {
-            display: flex; align-items: center; justify-content: center;
-            width: 24px; height: 24px; border-radius: 50% 50% 50% 0;
-            transform: rotate(-45deg); border: 1.5px solid #ffffff;
-            box-shadow: 0 2px 6px rgba(0,0,0,0.75); cursor: pointer;
+        .gm-poi-dot.tiny { border-width: 1px; box-shadow: 0 0 2px rgba(0,0,0,0.5); }
+        .gm-poi-dot svg { display: block; pointer-events: none; }
+        .gm-poi-label {
+            position: absolute; left: calc(100% + 3px); top: 50%; transform: translateY(-50%);
+            font: 600 11px/1.15 Roboto, system-ui, -apple-system, sans-serif; letter-spacing: .1px;
+            white-space: nowrap; max-width: 150px; overflow: hidden; text-overflow: ellipsis; pointer-events: none;
+            text-shadow: -1px -1px 0 #fff, 1px -1px 0 #fff, -1px 1px 0 #fff, 1px 1px 0 #fff, 0 0 4px #fff, 0 0 4px #fff;
         }
-        .gmaps-poi-pin span {
-            transform: rotate(45deg); font-size: 12px; line-height: 1;
+        .gm-poi-label.dark {
+            text-shadow: -1px -1px 0 #202124, 1px -1px 0 #202124, -1px 1px 0 #202124, 1px 1px 0 #202124, 0 0 4px #202124, 0 0 4px #202124;
         }
-        .gmaps-poi-label {
-            background: rgba(15, 23, 42, 0.88); color: #f8fafc; border: 1px solid rgba(255,255,255,0.22);
-            padding: 1px 4px; border-radius: 4px; font-size: 8.5px; font-weight: 700;
-            white-space: nowrap; margin-top: 2px; text-align: center; pointer-events: none;
-        }
-        /* Zoom-out compact POI */
-        .gmaps-poi-wrap.poi-zoom-mid .gmaps-poi-pin { width: 15px; height: 15px; border-width: 1px; }
-        .gmaps-poi-wrap.poi-zoom-mid .gmaps-poi-pin span { font-size: 8px; }
-        .gmaps-poi-wrap.poi-zoom-mid .gmaps-poi-label { display: none; }
-        .gmaps-poi-wrap.poi-zoom-far .gmaps-poi-pin {
-            width: 8px; height: 8px; border-radius: 50%; transform: none; border-width: 1px;
-        }
-        .gmaps-poi-wrap.poi-zoom-far .gmaps-poi-pin span,
-        .gmaps-poi-wrap.poi-zoom-far .gmaps-poi-label { display: none; }
 
         /* Stop icons scaled by zoom */
         .transit-hub-icon {
@@ -4014,17 +4004,44 @@ function buildTrainDetailIcon(trainObj, line, zoom) {
         // 3. DATA TITIK KERAMAIAN NYATA (GOOGLE MAPS STYLE POI)
         // ==========================================
         const POI_CATEGORIES = {
-            STATION:    { label: 'Stasiun KA / KRL / KCIC', icon: '🚆', pinColor: '#0284c7', defaultBoost: 38 },
-            AIRPORT:    { label: 'Bandara Internasional / Domestik', icon: '✈️', pinColor: '#0ea5e9', defaultBoost: 45 },
-            TERMINAL:   { label: 'Terminal Bus / Pelabuhan', icon: '🚌', pinColor: '#d97706', defaultBoost: 40 },
-            UNIVERSITY: { label: 'Universitas / Kampus', icon: '🎓', pinColor: '#7c3aed', defaultBoost: 30 },
-            SCHOOL:     { label: 'Sekolah Menengah / Kompleks Pendidikan', icon: '🏫', pinColor: '#6366f1', defaultBoost: 24 },
-            HOSPITAL:   { label: 'Rumah Sakit Umum / Rujukan', icon: '🏥', pinColor: '#dc2626', defaultBoost: 28 },
-            MARKET:     { label: 'Pasar Induk / Pusat Belanja', icon: '🛍️', pinColor: '#ea580c', defaultBoost: 32 },
-            MUSEUM:     { label: 'Museum / Wisata Sejarah', icon: '🏛️', pinColor: '#b45309', defaultBoost: 25 },
-            WORSHIP:    { label: 'Tempat Ibadah Agung', icon: '🕌', pinColor: '#059669', defaultBoost: 28 },
-            PARK:       { label: 'Taman Kota / Alun-Alun / Rekreasi', icon: '🌳', pinColor: '#16a34a', defaultBoost: 26 }
+            STATION:    { label: 'Stasiun KA / KRL / KCIC', icon: '🚆', pinColor: '#1558B0', glyph: 'train', defaultBoost: 38 },
+            AIRPORT:    { label: 'Bandara Internasional / Domestik', icon: '✈️', pinColor: '#1558B0', glyph: 'plane', defaultBoost: 45 },
+            TERMINAL:   { label: 'Terminal Bus / Pelabuhan', icon: '🚌', pinColor: '#1558B0', glyph: 'bus', defaultBoost: 40 },
+            UNIVERSITY: { label: 'Universitas / Kampus', icon: '🎓', pinColor: '#6C84C8', glyph: 'cap', defaultBoost: 30 },
+            SCHOOL:     { label: 'Sekolah / Kompleks Pendidikan', icon: '🏫', pinColor: '#6C84C8', glyph: 'school', defaultBoost: 24 },
+            HOSPITAL:   { label: 'Rumah Sakit Umum / Rujukan', icon: '🏥', pinColor: '#D93025', glyph: 'cross', defaultBoost: 28 },
+            MARKET:     { label: 'Pasar Tradisional / Pusat Belanja', icon: '🛍️', pinColor: '#4285F4', glyph: 'bag', defaultBoost: 32 },
+            MALL:       { label: 'Mall / Pusat Perbelanjaan', icon: '🏬', pinColor: '#4285F4', glyph: 'cart', defaultBoost: 34 },
+            MUSEUM:     { label: 'Museum / Galeri', icon: '🏛️', pinColor: '#12A4B8', glyph: 'museum', defaultBoost: 25 },
+            HISTORIC:   { label: 'Situs Bersejarah / Monumen', icon: '🏯', pinColor: '#8D6E63', glyph: 'historic', defaultBoost: 24 },
+            TOURISM:    { label: 'Tempat Wisata', icon: '🏞️', pinColor: '#12A4B8', glyph: 'camera', defaultBoost: 34 },
+            GOV:        { label: 'Kantor Pemerintahan', icon: '🏢', pinColor: '#5F6F8A', glyph: 'gov', defaultBoost: 24 },
+            OFFICE:     { label: 'Perkantoran Umum / Pusat Bisnis', icon: '🏙️', pinColor: '#78909C', glyph: 'office', defaultBoost: 26 },
+            WORSHIP:    { label: 'Tempat Ibadah Agung', icon: '🕌', pinColor: '#6D7B8D', glyph: 'mosque', defaultBoost: 28 },
+            PARK:       { label: 'Taman Kota / Alun-Alun / Rekreasi', icon: '🌳', pinColor: '#188038', glyph: 'tree', defaultBoost: 26 }
         };
+
+        // Glyph putih 24x24 bergaya Google Maps (Material)
+        const POI_GLYPHS = {
+            train: 'M12 2c-4 0-8 .5-8 4v9.5C4 17.43 5.57 19 7.5 19L6 20.5v.5h2.23l2-2H14l2 2h2v-.5L16.5 19c1.93 0 3.5-1.57 3.5-3.5V6c0-3.5-3.58-4-8-4zM7.5 17c-.83 0-1.5-.67-1.5-1.5S6.67 14 7.5 14s1.5.67 1.5 1.5S8.33 17 7.5 17zm3.5-7H6V6h5v4zm2 0V6h5v4h-5zm3.5 7c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5z',
+            plane: 'M21 16v-2l-8-5V3.5c0-.83-.67-1.5-1.5-1.5S10 2.67 10 3.5V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5l8 2.5z',
+            bus: 'M4 16c0 .88.39 1.67 1 2.22V20c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-1h8v1c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-1.78c.61-.55 1-1.34 1-2.22V6c0-3.5-3.58-4-8-4s-8 .5-8 4v10zm3.5 1c-.83 0-1.5-.67-1.5-1.5S6.67 14 7.5 14s1.5.67 1.5 1.5S8.33 17 7.5 17zm9 0c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zm1.5-6H6V6h12v5z',
+            cap: 'M5 13.18v4L12 21l7-3.82v-4L12 17l-7-3.82zM12 3L1 9l11 6 9-4.91V17h2V9L12 3z',
+            school: 'M5 13.18v4L12 21l7-3.82v-4L12 17l-7-3.82zM12 3L1 9l11 6 9-4.91V17h2V9L12 3z',
+            cross: 'M19 3H5c-1.1 0-1.99.9-1.99 2L3 19c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-1 11h-4v4h-4v-4H6v-4h4V6h4v4h4v4z',
+            bag: 'M18 6h-2c0-2.21-1.79-4-4-4S8 3.79 8 6H6c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2zm-6-2c1.1 0 2 .9 2 2h-4c0-1.1.9-2 2-2zm0 10c-2.76 0-5-2.24-5-5h2c0 1.66 1.34 3 3 3s3-1.34 3-3h2c0 2.76-2.24 5-5 5z',
+            cart: 'M7 18c-1.1 0-1.99.9-1.99 2S5.9 22 7 22s2-.9 2-2-.9-2-2-2zM1 2v2h2l3.6 7.59-1.35 2.45c-.16.28-.25.61-.25.96 0 1.1.9 2 2 2h12v-2H7.42c-.14 0-.25-.11-.25-.25l.03-.12.9-1.63h7.45c.75 0 1.41-.41 1.75-1.03l3.58-6.49A1.003 1.003 0 0020 4H5.21l-.94-2H1zm16 16c-1.1 0-1.99.9-1.99 2s.89 2 1.99 2 2-.9 2-2-.9-2-2-2z',
+            museum: 'M4 10v7h3v-7H4zm6 0v7h3v-7h-3zM2 22h19v-3H2v3zm14-12v7h3v-7h-3zm-4.5-9L2 6v2h19V6l-9.5-5z',
+            historic: 'M12 1l3 5v3H9V6l3-5zM8 10h8v2H8v-2zm1 3h6l1 6H8l1-6zM5 20h14v2H5v-2z',
+            camera: 'M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z',
+            gov: 'M4 10v7h3v-7H4zm6 0v7h3v-7h-3zM2 22h19v-3H2v3zm14-12v7h3v-7h-3zm-4.5-9L2 6v2h19V6l-9.5-5z',
+            office: 'M12 7V3H2v18h20V7H12zM6 19H4v-2h2v2zm0-4H4v-2h2v2zm0-4H4V9h2v2zm0-4H4V5h2v2zm4 12H8v-2h2v2zm0-4H8v-2h2v2zm0-4H8V9h2v2zm0-4H8V5h2v2zm10 12h-8v-2h2v-2h-2v-2h2v-2h-2V9h8v10zm-2-8h-2v2h2v-2zm0 4h-2v2h2v-2z',
+            mosque: 'M12 1.5c-.9 1.3-1.8 2-1.8 3S11 6 12 6s1.8-.5 1.8-1.5S12.9 2.8 12 1.5zM12 7c-3.3 0-6.2 2.6-6.2 6v1h12.4v-1c0-3.4-2.9-6-6.2-6zM3 15h18v2h-2v5h-3v-3h-2v3H9v-3H7v3H4v-5H3v-2z',
+            church: 'M11 1v3H8v2h3v2.3L6 12v10h5v-5h2v5h5V12l-5-3.7V6h3V4h-3V1z',
+            temple: 'M12 1l3 4h-1.5l3 4H15l3.5 4H5.5L9 9H7l3-4H9l3-4zM5 14h14v2H5v-2zM7 17h2v5H7v-5zm8 0h2v5h-2v-5z',
+            tree: 'M17 12h2L12 2 5.05 12H7l-3.9 6h6.92v4h3.96v-4H21l-4-6z'
+        };
+        function poiEsc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 
         const REAL_POIS = [
             // --- STASIUN, BANDARA, TERMINAL & PELABUHAN ---
@@ -4111,7 +4128,104 @@ function buildTrainDetailIcon(trainObj, line, zoom) {
             { id: 'poi_simpang_lima', name: 'Lapangan Pancasila Simpang Lima Semarang', cat: 'PARK', coords: [-6.9903, 110.4229], demandBoost: 36 },
             { id: 'poi_alun_kidul_jogja', name: 'Alun-Alun Kidul Yogyakarta', cat: 'PARK', coords: [-7.8119, 110.3633], demandBoost: 35 },
             { id: 'poi_taman_bungkul', name: 'Taman Bungkul Surabaya', cat: 'PARK', coords: [-7.2914, 112.7397], demandBoost: 35 },
-            { id: 'poi_alun_malang', name: 'Alun-Alun Tugu & Merdeka Malang', cat: 'PARK', coords: [-7.9772, 112.6339], demandBoost: 34 }
+            { id: 'poi_alun_malang', name: 'Alun-Alun Tugu & Merdeka Malang', cat: 'PARK', coords: [-7.9772, 112.6339], demandBoost: 34 },
+            // --- TAMBAHAN: pemerintahan, wisata, situs bersejarah, mall, perkantoran, dll ---
+            { id: 'poi_x_balaikota_dki', name: 'Balai Kota DKI Jakarta', cat: 'GOV', coords: [-6.181, 106.8283], demandBoost: 28 },
+            { id: 'poi_x_istana_merdeka', name: 'Istana Merdeka & Istana Negara', cat: 'GOV', coords: [-6.17, 106.8231], demandBoost: 30 },
+            { id: 'poi_x_gedung_dpr', name: 'Gedung DPR/MPR RI', cat: 'GOV', coords: [-6.2108, 106.8004], demandBoost: 30 },
+            { id: 'poi_x_gbk', name: 'Gelora Bung Karno Senayan', cat: 'PARK', coords: [-6.2186, 106.8019], demandBoost: 40 },
+            { id: 'poi_x_sunda_kelapa', name: 'Pelabuhan Sunda Kelapa', cat: 'HISTORIC', coords: [-6.1253, 106.81], demandBoost: 32 },
+            { id: 'poi_x_museum_bahari', name: 'Museum Bahari Jakarta', cat: 'MUSEUM', coords: [-6.127, 106.8091], demandBoost: 28 },
+            { id: 'poi_x_museum_wayang', name: 'Museum Wayang', cat: 'MUSEUM', coords: [-6.1348, 106.813], demandBoost: 28 },
+            { id: 'poi_x_museum_bi', name: 'Museum Bank Indonesia', cat: 'MUSEUM', coords: [-6.1365, 106.8138], demandBoost: 28 },
+            { id: 'poi_x_pasar_senen', name: 'Pasar Senen', cat: 'MARKET', coords: [-6.1766, 106.8442], demandBoost: 36 },
+            { id: 'poi_x_pasar_baru_jkt', name: 'Pasar Baru Jakarta', cat: 'MARKET', coords: [-6.165, 106.835], demandBoost: 34 },
+            { id: 'poi_x_pasar_glodok', name: 'Pasar Glodok & Petak Sembilan', cat: 'MARKET', coords: [-6.145, 106.816], demandBoost: 34 },
+            { id: 'poi_x_pasar_mayestik', name: 'Pasar Mayestik', cat: 'MARKET', coords: [-6.244, 106.799], demandBoost: 30 },
+            { id: 'poi_x_pasar_minggu', name: 'Pasar Minggu', cat: 'MARKET', coords: [-6.284, 106.845], demandBoost: 32 },
+            { id: 'poi_x_pasar_jatinegara', name: 'Pasar Jatinegara', cat: 'MARKET', coords: [-6.215, 106.87], demandBoost: 32 },
+            { id: 'poi_x_pasar_kramat_jati', name: 'Pasar Induk Kramat Jati', cat: 'MARKET', coords: [-6.2825, 106.87], demandBoost: 40 },
+            { id: 'poi_x_grand_indonesia', name: 'Grand Indonesia & Plaza Indonesia', cat: 'MALL', coords: [-6.1952, 106.8196], demandBoost: 38 },
+            { id: 'poi_x_senayan_city', name: 'Senayan City & Plaza Senayan', cat: 'MALL', coords: [-6.2274, 106.7973], demandBoost: 34 },
+            { id: 'poi_x_pim', name: 'Pondok Indah Mall', cat: 'MALL', coords: [-6.2656, 106.7836], demandBoost: 36 },
+            { id: 'poi_x_kokas', name: 'Kota Kasablanka', cat: 'MALL', coords: [-6.2243, 106.8433], demandBoost: 34 },
+            { id: 'poi_x_mkg', name: 'Mall Kelapa Gading', cat: 'MALL', coords: [-6.157, 106.9066], demandBoost: 34 },
+            { id: 'poi_x_central_park', name: 'Central Park & Neo Soho Jakarta', cat: 'MALL', coords: [-6.1774, 106.7906], demandBoost: 34 },
+            { id: 'poi_x_gandaria_city', name: 'Gandaria City', cat: 'MALL', coords: [-6.2441, 106.7833], demandBoost: 32 },
+            { id: 'poi_x_scbd', name: 'Kawasan SCBD Sudirman', cat: 'OFFICE', coords: [-6.225, 106.81], demandBoost: 40 },
+            { id: 'poi_x_kuningan', name: 'Kawasan Kuningan - Rasuna Said', cat: 'OFFICE', coords: [-6.229, 106.831], demandBoost: 38 },
+            { id: 'poi_x_thamrin', name: 'Kawasan Perkantoran Thamrin - Sudirman', cat: 'OFFICE', coords: [-6.195, 106.823], demandBoost: 40 },
+            { id: 'poi_x_bsd_gop', name: 'BSD City - Green Office Park', cat: 'OFFICE', coords: [-6.3, 106.655], demandBoost: 34 },
+            { id: 'poi_x_trisakti', name: 'Universitas Trisakti Grogol', cat: 'UNIVERSITY', coords: [-6.1667, 106.793], demandBoost: 32 },
+            { id: 'poi_x_unj', name: 'Universitas Negeri Jakarta (UNJ)', cat: 'UNIVERSITY', coords: [-6.1927, 106.8828], demandBoost: 32 },
+            { id: 'poi_x_uin_jkt', name: 'UIN Syarif Hidayatullah Ciputat', cat: 'UNIVERSITY', coords: [-6.3058, 106.7561], demandBoost: 32 },
+            { id: 'poi_x_binus', name: 'BINUS University Kemanggisan', cat: 'UNIVERSITY', coords: [-6.2018, 106.7819], demandBoost: 32 },
+            { id: 'poi_x_atmajaya', name: 'Universitas Atma Jaya Semanggi', cat: 'UNIVERSITY', coords: [-6.2183, 106.8185], demandBoost: 28 },
+            { id: 'poi_x_ui_salemba', name: 'Universitas Indonesia Kampus Salemba', cat: 'UNIVERSITY', coords: [-6.198, 106.846], demandBoost: 30 },
+            { id: 'poi_x_taman_safari', name: 'Taman Safari Indonesia Cisarua', cat: 'TOURISM', coords: [-6.7126, 106.9514], demandBoost: 38 },
+            { id: 'poi_x_istana_bogor', name: 'Istana Kepresidenan Bogor', cat: 'HISTORIC', coords: [-6.5972, 106.797], demandBoost: 30 },
+            { id: 'poi_x_museum_zoologi', name: 'Museum Zoologi & Prasasti Bogor', cat: 'MUSEUM', coords: [-6.6, 106.801], demandBoost: 24 },
+            { id: 'poi_x_tangsel_balkot', name: 'Pusat Pemerintahan Kota Tangerang Selatan (Setu)', cat: 'GOV', coords: [-6.334, 106.681], demandBoost: 24 },
+            { id: 'poi_x_balaikota_bdg', name: 'Balai Kota Bandung', cat: 'GOV', coords: [-6.9136, 107.6097], demandBoost: 28 },
+            { id: 'poi_x_tangkuban', name: 'Gunung Tangkuban Parahu', cat: 'TOURISM', coords: [-6.7596, 107.6098], demandBoost: 38 },
+            { id: 'poi_x_kawah_putih', name: 'Kawah Putih Ciwidey', cat: 'TOURISM', coords: [-7.1662, 107.402], demandBoost: 38 },
+            { id: 'poi_x_farmhouse', name: 'Farmhouse Susu Lembang', cat: 'TOURISM', coords: [-6.8335, 107.6044], demandBoost: 34 },
+            { id: 'poi_x_trans_studio_bdg', name: 'Trans Studio Bandung', cat: 'TOURISM', coords: [-6.9253, 107.636], demandBoost: 36 },
+            { id: 'poi_x_kebun_binatang_bdg', name: 'Kebun Binatang Bandung', cat: 'TOURISM', coords: [-6.8905, 107.6081], demandBoost: 34 },
+            { id: 'poi_x_pantai_pangandaran', name: 'Pantai Pangandaran', cat: 'TOURISM', coords: [-7.6969, 108.6544], demandBoost: 38 },
+            { id: 'poi_x_keraton_kasepuhan', name: 'Keraton Kasepuhan Cirebon', cat: 'HISTORIC', coords: [-6.727, 108.568], demandBoost: 32 },
+            { id: 'poi_x_borobudur', name: 'Candi Borobudur', cat: 'HISTORIC', coords: [-7.6079, 110.2038], demandBoost: 44 },
+            { id: 'poi_x_mendut', name: 'Candi Mendut', cat: 'HISTORIC', coords: [-7.6046, 110.2294], demandBoost: 28 },
+            { id: 'poi_x_prambanan', name: 'Candi Prambanan', cat: 'HISTORIC', coords: [-7.752, 110.4915], demandBoost: 42 },
+            { id: 'poi_x_taman_sari', name: 'Taman Sari Yogyakarta', cat: 'HISTORIC', coords: [-7.81, 110.3594], demandBoost: 32 },
+            { id: 'poi_x_tugu_jogja', name: 'Tugu Yogyakarta & Jalan Malioboro', cat: 'HISTORIC', coords: [-7.7829, 110.3671], demandBoost: 40 },
+            { id: 'poi_x_monjali', name: 'Monumen Jogja Kembali (Monjali)', cat: 'MUSEUM', coords: [-7.749, 110.369], demandBoost: 28 },
+            { id: 'poi_x_kepatihan', name: 'Kantor Gubernur DIY (Kepatihan)', cat: 'GOV', coords: [-7.792, 110.368], demandBoost: 26 },
+            { id: 'poi_x_parangtritis', name: 'Pantai Parangtritis', cat: 'TOURISM', coords: [-8.025, 110.33], demandBoost: 38 },
+            { id: 'poi_x_breksi', name: 'Tebing Breksi', cat: 'TOURISM', coords: [-7.7842, 110.5088], demandBoost: 30 },
+            { id: 'poi_x_gembiraloka', name: 'Kebun Binatang Gembira Loka', cat: 'TOURISM', coords: [-7.8062, 110.3961], demandBoost: 34 },
+            { id: 'poi_x_dieng', name: 'Kawasan Dieng & Candi Arjuna', cat: 'TOURISM', coords: [-7.2, 109.914], demandBoost: 34 },
+            { id: 'poi_x_kota_lama_smg', name: 'Kota Lama Semarang (Gereja Blenduk)', cat: 'HISTORIC', coords: [-6.9684, 110.4281], demandBoost: 34 },
+            { id: 'poi_x_sam_poo_kong', name: 'Klenteng Sam Poo Kong', cat: 'HISTORIC', coords: [-6.9984, 110.3961], demandBoost: 32, kind: 'temple' },
+            { id: 'poi_x_keraton_solo', name: 'Keraton Kasunanan Surakarta', cat: 'HISTORIC', coords: [-7.578, 110.8283], demandBoost: 32 },
+            { id: 'poi_x_mangkunegaran', name: 'Pura Mangkunegaran Solo', cat: 'HISTORIC', coords: [-7.5662, 110.8222], demandBoost: 28 },
+            { id: 'poi_x_grojogan_sewu', name: 'Grojogan Sewu Tawangmangu', cat: 'TOURISM', coords: [-7.6613, 111.1281], demandBoost: 30 },
+            { id: 'poi_x_masjid_menara_kudus', name: 'Masjid Menara Kudus', cat: 'WORSHIP', coords: [-6.8046, 110.833], demandBoost: 32 },
+            { id: 'poi_x_masjid_agung_demak', name: 'Masjid Agung Demak', cat: 'WORSHIP', coords: [-6.8944, 110.6393], demandBoost: 34 },
+            { id: 'poi_x_benteng_pendem', name: 'Benteng Pendem Cilacap', cat: 'HISTORIC', coords: [-7.744, 109.023], demandBoost: 26 },
+            { id: 'poi_x_balaikota_sby', name: 'Balai Kota Surabaya', cat: 'GOV', coords: [-7.2575, 112.7467], demandBoost: 28 },
+            { id: 'poi_x_grahadi', name: 'Gedung Negara Grahadi Surabaya', cat: 'GOV', coords: [-7.262, 112.751], demandBoost: 26 },
+            { id: 'poi_x_gubernur_jatim', name: 'Kantor Gubernur Jawa Timur', cat: 'GOV', coords: [-7.267, 112.751], demandBoost: 28 },
+            { id: 'poi_x_balaikota_mlg', name: 'Balai Kota Malang', cat: 'GOV', coords: [-7.979, 112.632], demandBoost: 26 },
+            { id: 'poi_x_kebun_binatang_sby', name: 'Kebun Binatang Surabaya', cat: 'TOURISM', coords: [-7.2954, 112.7367], demandBoost: 36 },
+            { id: 'poi_x_kenjeran', name: 'Pantai Kenjeran & Jembatan Suroboyo', cat: 'TOURISM', coords: [-7.24, 112.7978], demandBoost: 30 },
+            { id: 'poi_x_masjid_ampel', name: 'Masjid Sunan Ampel Surabaya', cat: 'WORSHIP', coords: [-7.231, 112.743], demandBoost: 34 },
+            { id: 'poi_x_bromo', name: 'Gunung Bromo (Penanjakan)', cat: 'TOURISM', coords: [-7.9425, 112.953], demandBoost: 40 },
+            { id: 'poi_x_jatim_park', name: 'Jatim Park 1 Batu', cat: 'TOURISM', coords: [-7.8826, 112.5276], demandBoost: 36 },
+            { id: 'poi_x_alun_batu', name: 'Alun-Alun Kota Batu', cat: 'PARK', coords: [-7.871, 112.526], demandBoost: 28 },
+            { id: 'poi_x_candi_penataran', name: 'Candi Penataran Blitar', cat: 'HISTORIC', coords: [-8.0189, 112.2096], demandBoost: 28 },
+            { id: 'poi_x_makam_bungkarno', name: 'Makam Bung Karno Blitar', cat: 'HISTORIC', coords: [-8.084, 112.165], demandBoost: 32 },
+            { id: 'poi_x_candi_singosari', name: 'Candi Singosari', cat: 'HISTORIC', coords: [-7.887, 112.665], demandBoost: 24 },
+            { id: 'poi_x_kawah_ijen', name: 'Kawah Ijen', cat: 'TOURISM', coords: [-8.0583, 114.242], demandBoost: 34 },
+            { id: 'poi_x_pulau_merah', name: 'Pantai Pulau Merah Banyuwangi', cat: 'TOURISM', coords: [-8.39, 114.031], demandBoost: 30 },
+            { id: 'poi_x_niti_mandala', name: 'Kantor Gubernur Bali (Niti Mandala)', cat: 'GOV', coords: [-8.67, 115.237], demandBoost: 26 },
+            { id: 'poi_x_tanah_lot', name: 'Pura Tanah Lot', cat: 'TOURISM', coords: [-8.6212, 115.0868], demandBoost: 42 },
+            { id: 'poi_x_uluwatu', name: 'Pura Uluwatu', cat: 'TOURISM', coords: [-8.8291, 115.0849], demandBoost: 40 },
+            { id: 'poi_x_gwk', name: 'Garuda Wisnu Kencana', cat: 'TOURISM', coords: [-8.8105, 115.1675], demandBoost: 38 },
+            { id: 'poi_x_monkey_forest', name: 'Ubud Monkey Forest', cat: 'TOURISM', coords: [-8.5188, 115.2587], demandBoost: 38 },
+            { id: 'poi_x_tegallalang', name: 'Sawah Terasering Tegallalang', cat: 'TOURISM', coords: [-8.4312, 115.2793], demandBoost: 34 },
+            { id: 'poi_x_kuta_beach', name: 'Pantai Kuta', cat: 'TOURISM', coords: [-8.718, 115.1686], demandBoost: 42 },
+            { id: 'poi_x_sanur', name: 'Pantai Sanur', cat: 'TOURISM', coords: [-8.69, 115.263], demandBoost: 34 },
+            { id: 'poi_x_besakih', name: 'Pura Besakih', cat: 'HISTORIC', coords: [-8.3744, 115.4515], demandBoost: 36, kind: 'temple' },
+            { id: 'poi_x_ulun_danu', name: 'Pura Ulun Danu Bratan', cat: 'TOURISM', coords: [-8.2753, 115.1668], demandBoost: 36 },
+            { id: 'poi_x_tirta_empul', name: 'Pura Tirta Empul', cat: 'HISTORIC', coords: [-8.4152, 115.3153], demandBoost: 32, kind: 'temple' },
+            { id: 'poi_x_taman_ayun', name: 'Pura Taman Ayun', cat: 'HISTORIC', coords: [-8.544, 115.174], demandBoost: 28, kind: 'temple' },
+            { id: 'poi_x_ampera', name: 'Jembatan Ampera Palembang', cat: 'TOURISM', coords: [-2.9922, 104.7623], demandBoost: 38 },
+            { id: 'poi_x_bkb_palembang', name: 'Benteng Kuto Besak Palembang', cat: 'HISTORIC', coords: [-2.993, 104.7712], demandBoost: 34 },
+            { id: 'poi_x_museum_smb2', name: 'Museum Sultan Mahmud Badaruddin II', cat: 'MUSEUM', coords: [-2.9886, 104.7609], demandBoost: 28 },
+            { id: 'poi_x_masjid_agung_plg', name: 'Masjid Agung Palembang', cat: 'WORSHIP', coords: [-2.9876, 104.7599], demandBoost: 34 },
+            { id: 'poi_x_pulau_kemaro', name: 'Pulau Kemaro Palembang', cat: 'TOURISM', coords: [-2.9757, 104.811], demandBoost: 28 },
+            { id: 'poi_x_jakabaring', name: 'Jakabaring Sport City', cat: 'PARK', coords: [-3.0161, 104.7899], demandBoost: 34 }
         ];
 
         // ==========================================
@@ -6110,6 +6224,7 @@ function buildTrainDetailIcon(trainObj, line, zoom) {
         function applyMapThemeFilter() {
             if (!map || !map._gl) return;
             map._gl.getCanvas().style.filter = gameState.darkMap ? 'invert(100%) hue-rotate(180deg) brightness(95%) contrast(92%)' : 'none';
+            try { if (gameState.pois && gameState.pois.length) refreshAllPoisVisual(); } catch (e) {}
         }
 
         function addTrainsWorldCityControl() {
@@ -6178,6 +6293,7 @@ function buildTrainDetailIcon(trainObj, line, zoom) {
             // Pasang semua titik keramaian nyata (POI bergaya Google Maps) — BUKAN halte yang sudah tertempel
             gameState.pois = [];
             REAL_POIS.forEach(p => renderPoiMarkerOnMap(p));
+            hydrateOsmPoiCache();
 
             map.on('moveend', () => {
                 if (gameState.isBuildingRoute || editingMapRouteId || (gameState.isRailBuilderActive && gameState.railSnapMode === 'ROAD_ALIGN')) {
@@ -6187,6 +6303,8 @@ function buildTrainDetailIcon(trainObj, line, zoom) {
                     refreshRealRailwayGuides(false);
                 }
                 refreshStationTransitBubbles();
+                schedulePoiRefresh();
+                scheduleOsmPoiLoad();
                 if (potentialHeatOn) { refreshPotentialHeat(); updatePotentialChip(); }
             });
 
@@ -6198,6 +6316,7 @@ function buildTrainDetailIcon(trainObj, line, zoom) {
                 refreshAllDepotVisuals();
             });
             setTimeout(() => refreshAllPoisVisual(), 250);
+            setTimeout(() => scheduleOsmPoiLoad(), 1500);
 
             setupMapClick();
         }
@@ -6231,47 +6350,46 @@ function buildTrainDetailIcon(trainObj, line, zoom) {
         let walkingTransitLinks = [];
         let walkingDotMarkers = [];
 
+        // Aturan zoom-minimum per peringkat (gaya Google Maps: yang penting muncul lebih dulu)
+        function poiMinZoom(poi) {
+            if (poi.src !== 'osm') return 0;
+            return poi.rank === 1 ? 11.5 : (poi.rank === 2 ? 13 : 14.5);
+        }
+        function poiPixelSize(zoom) { return zoom <= 10 ? 8 : (zoom <= 13 ? 16 : (zoom < 17 ? 22 : 26)); }
+
         function getPoiDivIconByZoom(poiData, zoom) {
             const catMeta = POI_CATEGORIES[poiData.cat] || POI_CATEGORIES.STATION;
-            if (zoom <= 10) {
+            const dark = !!gameState.darkMap;
+            const s = poiPixelSize(zoom);
+            if (s === 8) {
                 return L.divIcon({
-                    className: '',
-                    html: `<div class="gmaps-poi-wrap poi-zoom-far"><div class="gmaps-poi-pin" style="background:${catMeta.pinColor};"></div></div>`,
-                    iconSize: [10, 10],
-                    iconAnchor: [5, 5]
+                    className: 'gm-poi-icon',
+                    html: `<div class="gm-poi"><div class="gm-poi-dot tiny" style="width:8px;height:8px;background:${catMeta.pinColor};"></div></div>`,
+                    iconSize: [8, 8], iconAnchor: [4, 4]
                 });
             }
-            if (zoom <= 15.5) {
-                return L.divIcon({
-                    className: '',
-                    html: `<div class="gmaps-poi-wrap poi-zoom-mid"><div class="gmaps-poi-pin" style="background:${catMeta.pinColor};"><span>${catMeta.icon}</span></div></div>`,
-                    iconSize: [18, 18],
-                    iconAnchor: [9, 16]
-                });
-            }
+            const path = POI_GLYPHS[poiData.kind] || POI_GLYPHS[catMeta.glyph] || POI_GLYPHS.camera;
+            const g = Math.round(s * 0.62);
+            const label = poiData._lbl
+                ? `<div class="gm-poi-label${dark ? ' dark' : ''}" style="color:${dark ? '#e8eaed' : _shade(catMeta.pinColor, 0.78)};">${poiEsc(poiData.name)}</div>` : '';
             return L.divIcon({
-                className: '',
-                html: `
-                    <div class="gmaps-poi-wrap">
-                        <div class="gmaps-poi-pin" style="background:${catMeta.pinColor};">
-                            <span>${catMeta.icon}</span>
-                        </div>
-                        <div class="gmaps-poi-label">${poiData.name}</div>
-                    </div>
-                `,
-                iconSize: [110, 38],
-                iconAnchor: [55, 22]
+                className: 'gm-poi-icon',
+                html: `<div class="gm-poi"><div class="gm-poi-dot" style="width:${s}px;height:${s}px;background:${catMeta.pinColor};"><svg viewBox="0 0 24 24" width="${g}" height="${g}"><path fill="#fff" d="${path}"/></svg></div>${label}</div>`,
+                iconSize: [s, s], iconAnchor: [s / 2, s / 2]
             });
         }
 
-        function renderPoiMarkerOnMap(poiData) {
+        function renderPoiMarkerOnMap(poiData, skipAdd) {
             const catMeta = POI_CATEGORIES[poiData.cat] || POI_CATEGORIES.STATION;
             const zoom = map ? map.getZoom() : 11;
+            if (!poiData.src) poiData.src = 'static';
+            if (!poiData.rank) poiData.rank = 1;
             const icon = getPoiDivIconByZoom(poiData, zoom);
 
-            const marker = L.marker(poiData.coords, { icon, zIndexOffset: 100 }).addTo(map);
-            marker.bindTooltip(`
-                <b>${catMeta.icon} ${poiData.name}</b><br>
+            const marker = L.marker(poiData.coords, { icon, zIndexOffset: 100 });
+            if (!skipAdd) marker.addTo(map);
+            marker.bindTooltip(() => `
+                <b>${catMeta.icon} ${poiEsc(poiData.name)}</b><br>
                 Kategori: ${catMeta.label}<br>
                 Bonus Demand: <b>+${poiData.demandBoost} Pnp</b><br>
                 <span style="color:#38bdf8;">Tempel halte di jalan ≤ ${WALKING_RADIUS_METERS}m untuk transit jalan kaki!</span>
@@ -6291,18 +6409,246 @@ function buildTrainDetailIcon(trainObj, line, zoom) {
                 showToast(`${catMeta.icon} ${poiData.name}: Radius transit pejalan kaki maks ${WALKING_RADIUS_METERS}m. Zoom in (≥14) untuk melihat bubble buram transit!`);
             });
 
-            gameState.pois.push({ ...poiData, marker });
+            const rec = { ...poiData, marker };
+            gameState.pois.push(rec);
+            return rec;
         }
 
+        let _poiRefreshTimer = null;
+        function schedulePoiRefresh() {
+            clearTimeout(_poiRefreshTimer);
+            _poiRefreshTimer = setTimeout(refreshAllPoisVisual, 120);
+        }
+
+        // Tampilkan hanya POI dalam layar & sesuai zoom; sembunyikan yang bertabrakan; label hanya bila muat (seperti Google Maps)
         function refreshAllPoisVisual() {
             if (!map) return;
             const zoom = map.getZoom();
-            getCombinedPoisAndPlayerStations().forEach(poi => {
-                if (poi.marker) {
-                    poi.marker.setIcon(getPoiDivIconByZoom(poi, zoom));
+            const s = poiPixelSize(zoom);
+            const bounds = map.getBounds().pad(0.2);
+            const cand = [];
+            (gameState.pois || []).forEach(poi => {
+                if (!poi.marker) return;
+                const show = zoom >= poiMinZoom(poi) && bounds.contains(poi.coords);
+                if (show) cand.push(poi);
+                else if (map.hasLayer(poi.marker)) map.removeLayer(poi.marker);
+            });
+            cand.sort((a, b) => (a.rank - b.rank) || ((b.demandBoost || 0) - (a.demandBoost || 0)));
+            const placed = [];
+            const hit = (r) => { for (let i = 0; i < placed.length; i++) { const q = placed[i]; if (r[0] < q[2] && r[2] > q[0] && r[1] < q[3] && r[3] > q[1]) return true; } return false; };
+            const labelRank = zoom >= 15.5 ? 3 : (zoom >= 13.5 ? 1 : 0);
+            const half = s / 2 + 1;
+            const dark = !!gameState.darkMap;
+            cand.forEach(poi => {
+                const pt = map.latLngToContainerPoint(poi.coords);
+                const ir = [pt.x - half, pt.y - half, pt.x + half, pt.y + half];
+                let visible = true;
+                if (zoom < 17 && s > 8 && hit(ir)) visible = false;          // ikon menimpa ikon yang lebih penting
+                if (!visible) { if (map.hasLayer(poi.marker)) map.removeLayer(poi.marker); return; }
+                placed.push(ir);
+                let lbl = false;
+                if (s > 8 && poi.rank <= labelRank) {
+                    const w = Math.min(150, poi.name.length * 5.9 + 6);
+                    const lr = [pt.x + half + 1, pt.y - 8, pt.x + half + 4 + w, pt.y + 8];
+                    if (!hit(lr)) { lbl = true; placed.push(lr); }
                 }
+                const sig = s + '|' + (lbl ? 1 : 0) + '|' + (dark ? 1 : 0);
+                if (poi._sig !== sig) { poi._lbl = lbl; poi._sig = sig; poi.marker.setIcon(getPoiDivIconByZoom(poi, zoom)); }
+                if (!map.hasLayer(poi.marker)) poi.marker.addTo(map);
             });
             refreshStationTransitBubbles();
+        }
+
+        // ==========================================
+        // POI DINAMIS DARI OPENSTREETMAP (merata di tiap daerah, dimuat per sel peta & disimpan di cache)
+        // ==========================================
+        const OSM_POI_CELL = 0.12;                 // ≈13 km per sel
+        const OSM_POI_LS_KEY = 'nst_osm_poi_v1';
+        const OSM_POI_TTL_MS = 14 * 24 * 3600 * 1000;
+        const osmPoiCells = new Map();             // "iy_ix" -> { t, A:[], B:[] , doneA, doneB }
+        const osmPoiSeen = new Set();
+        let osmPoiTimer = null, osmPoiBusy = false, osmPoiGen = 0;
+
+        function osmPoiNorm(s) { return String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(); }
+
+        // Kembalikan {cat, rank, boost, kind} atau null bila tidak layak jadi POI
+        function osmPoiClassify(tags) {
+            const nm = tags.name || '';
+            if (!nm || nm.length < 3) return null;
+            const am = tags.amenity, tu = tags.tourism, hi = tags.historic, sh = tags.shop, le = tags.leisure, of = tags.office, bu = tags.building;
+            const wd = !!(tags.wikidata || tags.wikipedia);
+            if (am === 'university') return { cat: 'UNIVERSITY', rank: 1, boost: 34 };
+            if (am === 'college') return { cat: 'UNIVERSITY', rank: wd ? 1 : 2, boost: 28 };
+            if (tu === 'museum') return { cat: 'MUSEUM', rank: 1, boost: 28 };
+            if (tu === 'gallery') return { cat: 'MUSEUM', rank: 2, boost: 20 };
+            if (tu === 'attraction' || tu === 'zoo' || tu === 'theme_park' || tu === 'aquarium') return { cat: 'TOURISM', rank: (wd || tu !== 'attraction') ? 1 : 2, boost: tu === 'attraction' ? 26 : 34 };
+            if (tu === 'viewpoint') return { cat: 'TOURISM', rank: 2, boost: 22 };
+            if (hi) {
+                if (['monument', 'castle', 'archaeological_site', 'fort', 'temple', 'palace', 'manor'].includes(hi)) return { cat: 'HISTORIC', rank: wd ? 1 : 2, boost: 26 };
+                return { cat: 'HISTORIC', rank: wd ? 2 : 3, boost: 18 };
+            }
+            if (am === 'marketplace') return { cat: 'MARKET', rank: /induk|besar|raya|baru|modern|central|pusat/i.test(nm) ? 1 : 2, boost: 32 };
+            if (sh === 'mall') return { cat: 'MALL', rank: 1, boost: 34 };
+            if (am === 'hospital') return { cat: 'HOSPITAL', rank: /^(rsup|rsud|rs umum|rumah sakit umum)/i.test(nm) ? 1 : 2, boost: 28 };
+            if (am === 'townhall' || am === 'courthouse' || of === 'government' || bu === 'government')
+                return { cat: 'GOV', rank: /bupati|walikota|wali kota|gubernur|dprd|balai kota|pemkot|pemkab|pemda|kantor pemerintah/i.test(nm) ? 1 : 2, boost: 24 };
+            if (am === 'bus_station') return { cat: 'TERMINAL', rank: 1, boost: 30 };
+            if (am === 'school') return { cat: 'SCHOOL', rank: 3, boost: /sma|smk|man |madrasah aliyah|smp|mts/i.test(nm) ? 22 : 15 };
+            if (am === 'place_of_worship') {
+                const rel = tags.religion;
+                const big = /agung|raya|besar|jami|katedral|cathedral|kelenteng|klenteng|pura |vihara|basilika|gereja katolik/i.test(nm);
+                if (!wd && !big) return null;
+                return { cat: 'WORSHIP', rank: wd ? 2 : 3, boost: 26, kind: rel === 'christian' ? 'church' : (rel === 'hindu' || rel === 'buddhist' || rel === 'taoist' ? 'temple' : 'mosque') };
+            }
+            if (le === 'park') return { cat: 'PARK', rank: wd ? 2 : 3, boost: 18 };
+            if (bu === 'office') return { cat: 'OFFICE', rank: 3, boost: 22 };
+            return null;
+        }
+
+        function osmPoiQuery(s, w, n, e, tier) {
+            const bb = `(${s},${w},${n},${e})`;
+            if (tier === 'A') return `[out:json][timeout:40];(
+nwr["amenity"~"^(university|college|marketplace|hospital|townhall|courthouse|bus_station)$"]["name"]${bb};
+nwr["tourism"~"^(museum|attraction|zoo|theme_park|gallery|viewpoint|aquarium)$"]["name"]${bb};
+nwr["historic"~"^(monument|memorial|castle|archaeological_site|ruins|fort|temple|palace|manor|building)$"]["name"]${bb};
+nwr["shop"="mall"]["name"]${bb};
+nwr["office"="government"]["name"]${bb};
+nwr["amenity"="place_of_worship"]["name"]["wikidata"]${bb};
+);out center tags 600;`;
+            return `[out:json][timeout:40];(
+nwr["amenity"="school"]["name"]${bb};
+nwr["leisure"="park"]["name"]${bb};
+nwr["building"="government"]["name"]${bb};
+nwr["building"="office"]["name"]${bb};
+nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedral|Kelenteng|Klenteng|Pura |Vihara|Basilika",i]${bb};
+);out center tags 700;`;
+        }
+
+        // Batas per kategori dalam 1 sel agar sebaran merata & tidak menumpuk
+        const OSM_CAT_CAP = { SCHOOL: 14, PARK: 8, WORSHIP: 8, GOV: 12, OFFICE: 8, HISTORIC: 20, TOURISM: 25, MUSEUM: 15, MARKET: 15, MALL: 10, HOSPITAL: 12, UNIVERSITY: 15, TERMINAL: 5 };
+
+        function osmPoiParse(json, cellKey) {
+            const out = [], cnt = {};
+            const els = (json && json.elements) || [];
+            const rows = [];
+            els.forEach(el => {
+                const tags = el.tags || {};
+                const lat = el.lat !== undefined ? el.lat : (el.center && el.center.lat);
+                const lng = el.lon !== undefined ? el.lon : (el.center && el.center.lon);
+                if (lat === undefined || lng === undefined) return;
+                const cl = osmPoiClassify(tags);
+                if (!cl) return;
+                rows.push({ id: 'osm_' + el.type[0] + el.id, name: String(tags.name).slice(0, 60), cat: cl.cat, rank: cl.rank, boost: cl.boost, kind: cl.kind || null, lat: +lat.toFixed(5), lng: +lng.toFixed(5), wd: !!(tags.wikidata || tags.wikipedia) });
+            });
+            rows.sort((a, b) => (a.rank - b.rank) || ((b.wd ? 1 : 0) - (a.wd ? 1 : 0)) || (b.boost - a.boost));
+            rows.forEach(r => {
+                const cap = OSM_CAT_CAP[r.cat] || 10;
+                cnt[r.cat] = (cnt[r.cat] || 0) + 1;
+                if (cnt[r.cat] > cap) return;
+                out.push([r.id, r.name, r.cat, r.rank, r.boost, r.lat, r.lng, r.kind]);
+            });
+            return out;
+        }
+
+        function osmPoiAdd(rows) {
+            if (!map) return 0;
+            let added = 0;
+            rows.forEach(r => {
+                const [id, name, cat, rank, boost, lat, lng, kind] = r;
+                if (osmPoiSeen.has(id)) return;
+                osmPoiSeen.add(id);
+                const nn = osmPoiNorm(name);
+                // jangan dobel dengan POI bawaan / yang sudah ada (nama mirip & berdekatan, atau satu kategori < 60 m)
+                const dup = gameState.pois.some(p => {
+                    const dLat = Math.abs(p.coords[0] - lat), dLng = Math.abs(p.coords[1] - lng);
+                    if (dLat > 0.004 || dLng > 0.004) return false;
+                    const pn = osmPoiNorm(p.name);
+                    const d = map.distance(p.coords, [lat, lng]);
+                    if (d < 400 && pn && nn && (pn.includes(nn) || nn.includes(pn))) return true;
+                    return d < 60 && p.cat === cat;
+                });
+                if (dup) return;
+                renderPoiMarkerOnMap({ id, name, cat, coords: [lat, lng], demandBoost: boost, rank, kind: kind || undefined, src: 'osm' }, true);
+                added++;
+            });
+            return added;
+        }
+
+        function osmPoiSave() {
+            try {
+                const now = Date.now(), cells = {};
+                let total = 0;
+                [...osmPoiCells.entries()].sort((a, b) => b[1].t - a[1].t).forEach(([k, c]) => {
+                    const n = c.A.length + c.B.length;
+                    if (total + n > 9000) return;
+                    total += n; cells[k] = { t: c.t, a: c.doneA ? c.A : null, b: c.doneB ? c.B : null };
+                });
+                localStorage.setItem(OSM_POI_LS_KEY, JSON.stringify({ v: 1, cells }));
+            } catch (e) { /* penyimpanan penuh / diblokir: abaikan */ }
+        }
+
+        function hydrateOsmPoiCache() {
+            try {
+                const raw = localStorage.getItem(OSM_POI_LS_KEY);
+                if (!raw) return;
+                const data = JSON.parse(raw);
+                if (!data || data.v !== 1) return;
+                const now = Date.now();
+                Object.keys(data.cells || {}).forEach(k => {
+                    const c = data.cells[k];
+                    if (!c || now - c.t > OSM_POI_TTL_MS) return;
+                    const cell = { t: c.t, A: c.a || [], B: c.b || [], doneA: !!c.a, doneB: !!c.b };
+                    osmPoiCells.set(k, cell);
+                    osmPoiAdd(cell.A); osmPoiAdd(cell.B);
+                });
+            } catch (e) {}
+        }
+
+        function scheduleOsmPoiLoad() {
+            clearTimeout(osmPoiTimer);
+            osmPoiTimer = setTimeout(osmPoiPump, 700);
+        }
+
+        async function osmPoiPump() {
+            if (!map || osmPoiBusy) return;
+            const zoom = map.getZoom();
+            if (zoom < 11 || navigator.onLine === false) return;
+            const tier = zoom >= 13 ? 'B' : 'A';
+            const gen = ++osmPoiGen;
+            osmPoiBusy = true;
+            try {
+                for (let guard = 0; guard < 40; guard++) {
+                    if (gen !== osmPoiGen) break;
+                    const b = map.getBounds(), c = map.getCenter();
+                    const y0 = Math.floor(b.getSouth() / OSM_POI_CELL), y1 = Math.floor(b.getNorth() / OSM_POI_CELL);
+                    const x0 = Math.floor(b.getWest() / OSM_POI_CELL), x1 = Math.floor(b.getEast() / OSM_POI_CELL);
+                    const todo = [];
+                    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+                        const k = y + '_' + x, cell = osmPoiCells.get(k);
+                        const needA = !cell || !cell.doneA, needB = tier === 'B' && (!cell || !cell.doneB);
+                        if (!needA && !needB) continue;
+                        const cy = (y + 0.5) * OSM_POI_CELL, cx = (x + 0.5) * OSM_POI_CELL;
+                        todo.push({ k, y, x, needA, needB, d: Math.hypot(cy - c.lat, cx - c.lng) });
+                    }
+                    if (!todo.length || todo.length > 36) break;
+                    todo.sort((a, b2) => a.d - b2.d);
+                    const job = todo[0];
+                    const s = job.y * OSM_POI_CELL, w = job.x * OSM_POI_CELL, n = s + OSM_POI_CELL, e = w + OSM_POI_CELL;
+                    const cell = osmPoiCells.get(job.k) || { t: Date.now(), A: [], B: [], doneA: false, doneB: false };
+                    const which = job.needA ? 'A' : 'B';
+                    const json = await fetchOverpassWithMirrors(osmPoiQuery(s, w, n, e, which));
+                    if (!json) { await new Promise(r => setTimeout(r, 4000)); break; }   // server sibuk: coba lagi saat peta digeser
+                    const rows = osmPoiParse(json, job.k);
+                    if (which === 'A') { cell.A = rows; cell.doneA = true; } else { cell.B = rows; cell.doneB = true; }
+                    cell.t = Date.now();
+                    osmPoiCells.set(job.k, cell);
+                    if (osmPoiAdd(rows) > 0) refreshAllPoisVisual();
+                    osmPoiSave();
+                    await new Promise(r => setTimeout(r, 600));    // sopan ke server Overpass
+                }
+            } catch (err) { /* abaikan, tidak boleh mengganggu game */ }
+            osmPoiBusy = false;
+            if (gen !== osmPoiGen) scheduleOsmPoiLoad();
         }
 
         function refreshStationTransitBubbles() {
@@ -7676,7 +8022,7 @@ function buildTrainDetailIcon(trainObj, line, zoom) {
                 const sortedPois = [...gameState.pois].sort((a, b) =>
                     map.distance(gameState.region.coords, a.coords) - map.distance(gameState.region.coords, b.coords)
                 );
-                sortedPois.forEach(poi => {
+                sortedPois.slice(0, 200).forEach(poi => {
                     const catMeta = POI_CATEGORIES[poi.cat] || POI_CATEGORIES.STATION;
                     const connectedStop = gameState.stops.find(s => map.distance(s.coords, poi.coords) <= WALKING_RADIUS_METERS);
                     const item = document.createElement('div');
