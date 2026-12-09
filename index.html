@@ -15398,8 +15398,10 @@ function computeModalShareBreakdown() {
                 let lanes = 99;
                 for (let k = from; k <= to; k += 12) lanes = Math.min(lanes, getRailLanesAt(path[k]));
                 lanes = Math.min(lanes, getRailLanesAt(path[to]));
+                const ordSt = [A.st, B.st].sort((q, w) => (String(q.id) < String(w.id) ? -1 : 1));
                 const pet = {
                     from, to,
+                    ref: [(ordSt[1].coords[0] - ordSt[0].coords[0]) * 110540, (ordSt[1].coords[1] - ordSt[0].coords[1]) * 111320 * Math.cos(ordSt[0].coords[0] * Math.PI / 180)],
                     key: [A.st.id, B.st.id].sort().join('~'),
                     lanes: lanes === 99 ? 1 : lanes,
                     bigStation: (A.st.platforms || 2) >= 3 || (B.st.platforms || 2) >= 3
@@ -15411,10 +15413,30 @@ function computeModalShareBreakdown() {
         }
 
         let pkOcc = new Map();
+        function pathHeadingAt(line, idx) {
+            const p = line.pathCoords || [], n = p.length;
+            if (n < 2) return 0;
+            const i = Math.max(0, Math.min(n - 1, idx | 0));
+            const j = Math.min(n - 1, i + 3);
+            return j > i ? computeSegmentBearingDeg(p[i], p[j]) : computeSegmentBearingDeg(p[Math.max(0, i - 3)], p[i]);
+        }
+        // Arah fisik: +1 / -1 relatif terhadap petak (stasiun A->B). Konsisten antar lini yang berbagi rel.
         function trainDirOnLine(tr, line, idx) {
-            if (line.pattern === 'LOOP') return 1;
-            const half = Math.max(2, Math.ceil((line.pathCoords || []).length / 2));
-            return (idx === undefined ? tr.pathIdx : idx) < half ? 1 : -1;
+            const i = (idx === undefined ? tr.pathIdx : idx) | 0;
+            const hr = pathHeadingAt(line, i) * Math.PI / 180;
+            const vx = Math.sin(hr), vy = Math.cos(hr);
+            const pk = line._pk;
+            if (pk && pk.owner && pk.owner.length) {
+                const ow = pk.owner[Math.max(0, Math.min(pk.owner.length - 1, i))];
+                const pet = ow >= 0 ? pk.petaks[ow] : null;
+                if (pet && pet.ref) return (vx * pet.ref[1] + vy * pet.ref[0]) >= 0 ? 1 : -1;
+            }
+            return vx >= 0 ? 1 : -1;
+        }
+        function trainsHeadOpposite(tr, line, other, otherLine) {
+            const a = pathHeadingAt(line, tr.pathIdx), b = pathHeadingAt(otherLine, other.pathIdx);
+            const d = Math.abs(((a - b + 540) % 360) - 180);
+            return d > 110;
         }
         function trainTier(tr) { let h = 0; const id = tr.lineId || ''; for (let i = 0; i < id.length; i++) h += id.charCodeAt(i); return h % 2; }
         function pkOccRemove(tr) {
@@ -15903,9 +15925,9 @@ function computeModalShareBreakdown() {
         }
         function getBusDepotIcon(dep, zoom) {
             const meta = getDepotTypeMeta(dep.typeId);
-            if (zoom < 12.5) return L.divIcon({ className: 'depot-map-marker', html: `<div class="depot-badge-pin" style="border-color:${meta.color};">${meta.icon}</div>`, iconSize: [28, 28], iconAnchor: [14, 14] });
+            if (zoom < 14.5) { const d = zoom < 12.5 ? 9 : 13; return L.divIcon({ className: '', html: `<div style="width:${d}px;height:${d}px;border-radius:50%;background:${meta.color};border:2px solid #0f172a;box-shadow:0 0 0 1.5px #fff,0 1px 4px rgba(0,0,0,.6);"></div>`, iconSize: [d + 4, d + 4], iconAnchor: [(d + 4) / 2, (d + 4) / 2] }); }
             const parked = (gameState.buses || []).filter(b => b.homeDepotId === dep.id && b.opState === 'AT_DEPOT').length;
-            const w = zoom >= 15 ? 108 : 70, h = Math.round(w * 110 / 150);
+            const w = Math.round(50 + (Math.min(zoom, 17) - 14.5) / 2.5 * 58), h = Math.round(w * 110 / 150);
             return L.divIcon({
                 className: 'depot-map-marker',
                 html: `<div class="depot-building" style="width:${w}px; height:${h}px; --dc:${meta.color};">${buildBusDepotSVG(dep.typeId, parked, meta.capacity)}<span class="depot-count">${parked}/${meta.capacity}</span></div>`,
@@ -16087,7 +16109,7 @@ function computeModalShareBreakdown() {
             tr._releaseWait = 0;
             tr._parked = false;
             const idx = Math.max(0, Math.min(line.pathCoords.length - 1, tr._parkIdx || 0));
-            tr.pathIdx = idx; tr._carryKm = 0;
+            tr.pathIdx = idx; tr._carryKm = 0; tr.headingDeg = pathHeadingAt(line, idx);
             tr.lastStationId = null; tr.dockedStationId = null; tr.dwellTicks = 0; tr.seqPtr = null;
             tr.signalState = 'GREEN';
             if (tr.marker) { tr.marker.setLatLng(line.pathCoords[idx]); tr.marker.setIcon(buildTrainDivIcon(tr, line)); }
@@ -16217,9 +16239,9 @@ function computeModalShareBreakdown() {
         // ---------- ikon peta depo ----------
         function getTrainDepotIcon(dep, zoom) {
             const tier = getTrainDepotTier(dep.tier);
-            if (zoom < 12.5) return L.divIcon({ className: '', html: `<div class="train-depot-pin" style="background:#0f172a; border-color:${tier.color};">${tier.icon} ${tier.short}</div>`, iconSize: [78, 22], iconAnchor: [39, 11] });
+            if (zoom < 14.5) { const d = zoom < 12.5 ? 9 : 13; return L.divIcon({ className: '', html: `<div style="width:${d}px;height:${d}px;border-radius:50%;background:${tier.color};border:2px solid #0f172a;box-shadow:0 0 0 1.5px #fff,0 1px 4px rgba(0,0,0,.6);"></div>`, iconSize: [d + 4, d + 4], iconAnchor: [(d + 4) / 2, (d + 4) / 2] }); }
             const parked = trainDepotParkedCount(dep);
-            const w = zoom >= 15 ? 124 : 80, h = Math.round(w * 100 / 160);
+            const w = Math.round(56 + (Math.min(zoom, 17) - 14.5) / 2.5 * 68), h = Math.round(w * 100 / 160);
             const lvl = TRAIN_DEPOT_TIERS.findIndex(t => t.id === tier.id) + 1;
             return L.divIcon({
                 className: '',
@@ -17183,6 +17205,11 @@ function computeModalShareBreakdown() {
                 }
 
                 // 2. Fisika Anti-Tabrakan & Sinyal Blok + Menyusul di Stasiun Multi-Peron (>= 3 Peron)
+                if (tr.signalState === 'RED_HOLD') {
+                    tr._redTicks = (tr._redTicks || 0) + 1;
+                    if (tr._redTicks > 300) { tr._forceGo = 80; tr._redTicks = 0; }
+                } else tr._redTicks = 0;
+                if (tr._forceGo > 0) tr._forceGo -= 1;
                 let speedFactor = 1.0;
                 tr.signalState = 'GREEN';
                 tr.isOvertaking = false;
@@ -17234,7 +17261,7 @@ function computeModalShareBreakdown() {
                 }
 
                 // Cek jarak aman dengan kereta lain di jalur utama (Mainline Block Signaling)
-                if (speedFactor > 0 && !tr.isOvertaking) {
+                if (speedFactor > 0 && !tr.isOvertaking && !(tr._forceGo > 0)) {
                     for (const other of gameState.trains) {
                         if (other.id === tr.id || other.opState !== 'OPERATING') continue;
                         const otherLine = (gameState.trainLines || []).find(l => l.id === other.lineId);
@@ -17246,11 +17273,11 @@ function computeModalShareBreakdown() {
                         const otherElev = getTrainCurrentElevation(other);
                         if (Math.abs(myElev - otherElev) > 0) continue;
                         // Jalur ganda: kereta arah berlawanan ada di jalur lain -> tidak saling menghalangi
-                        if (trainDirOnLine(other, otherLine) !== trainDirOnLine(tr, line) && getRailLanesAt(curPos) >= 2) continue;
+                        if (trainsHeadOpposite(tr, line, other, otherLine) && getRailLanesAt(curPos) >= 2) continue;
 
                         // Cek apakah kereta lain berada di depan arah gerak kereta ini
                         const bearingToOther = computeSegmentBearingDeg(curPos, otherPos);
-                        const angleDiff = Math.abs(((bearingToOther - (tr.headingDeg || 0) + 540) % 360) - 180);
+                        const angleDiff = Math.abs(((bearingToOther - pathHeadingAt(line, tr.pathIdx) + 540) % 360) - 180);
                         if (angleDiff < 55) {
                             if (distM < 420) {
                                 // Aspek Sinyal Merah -> Rem penuh mencegah tabrakan
@@ -17279,7 +17306,7 @@ function computeModalShareBreakdown() {
                 // Petak blok: kereta hanya boleh masuk petak (antar stasiun) bila kosong / jalurnya bebas
                 {
                     const pkx = ensureLinePetak(line);
-                    if (pkx.petaks.length) {
+                    if (pkx.petaks.length && !(tr._forceGo > 0)) {
                         const tentIdx = advanceAlongPath(line.pathCoords, tr.pathIdx, tr._carryKm, stepKmT, 1, true).idx;
                         const tOw = pkx.owner[tentIdx], cOw = pkx.owner[Math.min(pkx.owner.length - 1, tr.pathIdx)];
                         if (tOw >= 0 && tOw !== cOw) {
