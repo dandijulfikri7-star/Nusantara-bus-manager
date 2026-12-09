@@ -1775,6 +1775,7 @@
                 <button class="secondary" onclick="toggleBulldozeMode()" id="btn-bulldoze" title="Mode Bulldoze: Klik halte, stasiun, rel, pool bus, atau depo KA di peta untuk menghapus">🚜 Hapus</button>
                 <button style="background:#0284c7;" onclick="openTutorialModal()" id="btn-tutorial" title="Panduan Gameplay & Cara Menggunakan Tools">📖 Tutorial</button>
                 <button class="secondary" onclick="togglePotentialHeat()" id="btn-potensi" title="Peta potensi penumpang berdasarkan jumlah penduduk tiap wilayah">🔥 Potensi</button>
+                <button class="secondary" onclick="openRegionDataModal()" id="btn-regiondata" title="Data penduduk & pengguna transportasi per wilayah dan nasional">📊 Data Wilayah</button>
                 <button class="secondary" onclick="openAirSeaModal('BUILD')" id="btn-airsea" title="Pelabuhan, bandara, kapal laut & pesawat">✈️🚢 Udara/Laut</button>
                 <button class="secondary" onclick="toggleRouteLines()" id="btn-routelines" title="Sembunyikan / tampilkan garis rute di peta agar bus terlihat jelas">〰️ Garis Rute</button>
                 <button class="secondary" onclick="toggleMapTheme()" id="btn-theme">🌗</button>
@@ -2707,6 +2708,20 @@
             </div>
             <p style="font-size:10px; color:#94a3b8; margin-bottom:8px;">Diurutkan dari jumlah penduduk &amp; kepadatan (data Sensus BPS 2020, dibulatkan). Demand halte otomatis mengikuti kepadatan di sekitarnya. Ketuk wilayah untuk terbang ke sana.</p>
             <div id="potensi-list" style="max-height:340px; overflow-y:auto; display:flex; flex-direction:column; gap:6px;"></div>
+        </div>
+    </div>
+
+    <!-- MODAL: DATA WILAYAH (penduduk & pengguna transportasi per wilayah / nasional) -->
+    <div id="regiondata-modal" class="modal-overlay">
+        <div class="modal-box" style="max-width:640px;">
+            <div class="modal-header">
+                <strong style="font-size:14px; color:#38bdf8;">📊 Data Wilayah &amp; Pengguna Transportasi</strong>
+                <button class="danger" style="padding:3px 8px;" onclick="closeModal('regiondata-modal')">✕</button>
+            </div>
+            <div style="font-size:10px; color:#94a3b8; margin-bottom:6px;">Pilih periode dan wilayah yang ingin dilihat (boleh lebih dari satu). Pengguna dihitung dari penumpang yang naik di halte/stasiun/bandara/pelabuhan wilayah tersebut.</div>
+            <div id="rd-period" style="display:flex; gap:4px; margin-bottom:8px;"></div>
+            <div id="rd-chips" style="display:flex; flex-wrap:wrap; gap:4px; margin-bottom:8px;"></div>
+            <div id="rd-body" style="display:flex; flex-direction:column; gap:8px;"></div>
         </div>
     </div>
 
@@ -4145,6 +4160,205 @@ function buildTrainDetailIcon(trainObj, line, zoom) {
         }
 
         // ==========================================
+        // 3A-2. DATA WILAYAH: PENDUDUK & PENGGUNA TRANSPORTASI PER WILAYAH + NASIONAL
+        // Wilayah = 9 zona awal + Bali + Sumsel & Lampung. Tiap pusat penduduk (POP_CENTERS) masuk tepat satu wilayah.
+        // ==========================================
+        const REGION_GROUPS = (function () {
+            const L = (str) => str.split('|');
+            const defs = [
+                { id: 'jabodetabek', name: 'Jabodetabek', desc: 'Jakarta, Bogor, Depok, Tangerang, Bekasi', coords: [-6.2088, 106.8456],
+                  m: L('Jakarta Pusat|Jakarta Utara|Jakarta Barat|Jakarta Selatan|Jakarta Timur|Kota Tangerang|Tangerang Selatan|Kab. Tangerang|Kab. Bogor|Kota Bogor|Kota Depok|Kota Bekasi|Kab. Bekasi') },
+                { id: 'banten', name: 'Banten', desc: 'Serang, Cilegon, Lebak, Pandeglang', coords: [-6.12, 106.1503],
+                  m: L('Kota Serang|Kab. Serang|Kota Cilegon|Kab. Lebak|Kab. Pandeglang') },
+                { id: 'jabar', name: 'Jawa Barat', desc: 'Bandung Raya, Karawang, Cirebon, Priangan', coords: [-6.9175, 107.6191],
+                  m: L('Kab. Karawang|Kab. Purwakarta|Kab. Subang|Kab. Indramayu|Kab. Sukabumi|Kota Sukabumi|Kab. Cianjur|Kota Bandung|Kab. Bandung|Kab. Bandung Barat|Kota Cimahi|Kab. Sumedang|Kab. Garut|Kab. Tasikmalaya|Kota Tasikmalaya|Kab. Ciamis|Kota Banjar|Kab. Pangandaran|Kab. Kuningan|Kab. Cirebon|Kota Cirebon|Kab. Majalengka') },
+                { id: 'jateng_barat', name: 'Jawa Tengah Barat', desc: 'Banyumas, Cilacap, Tegal, Pekalongan', coords: [-7.15, 109.1402],
+                  m: L('Kab. Cilacap|Kab. Banyumas|Kab. Purbalingga|Kab. Banjarnegara|Kab. Kebumen|Kab. Brebes|Kab. Tegal|Kota Tegal|Kab. Pemalang|Kab. Pekalongan|Kota Pekalongan|Kab. Batang') },
+                { id: 'jateng_timur', name: 'Jawa Tengah Timur', desc: 'Semarang, Solo, Magelang, Kudus', coords: [-7.0051, 110.4381],
+                  m: L('Kota Semarang|Kab. Semarang|Kota Salatiga|Kab. Demak|Kab. Kendal|Kab. Temanggung|Kab. Kudus|Kab. Jepara|Kab. Pati|Kab. Rembang|Kab. Blora|Kab. Grobogan|Kota Surakarta|Kab. Sukoharjo|Kab. Karanganyar|Kab. Sragen|Kab. Boyolali|Kab. Klaten|Kab. Wonogiri|Kota Magelang|Kab. Magelang|Kab. Wonosobo|Kab. Purworejo') },
+                { id: 'jogja', name: 'D.I. Yogyakarta', desc: 'Kota Jogja, Sleman, Bantul, Kulon Progo', coords: [-7.7956, 110.3695],
+                  m: L('Kota Yogyakarta|Kab. Sleman|Kab. Bantul|Kab. Kulon Progo|Kab. Gunungkidul') },
+                { id: 'jatim_barat', name: 'Jawa Timur Barat', desc: 'Madiun, Kediri, Blitar, Bojonegoro', coords: [-7.6298, 111.5239],
+                  m: L('Kab. Jombang|Kab. Nganjuk|Kota Madiun|Kab. Madiun|Kab. Magetan|Kab. Ngawi|Kab. Ponorogo|Kab. Pacitan|Kab. Trenggalek|Kab. Tulungagung|Kab. Blitar|Kota Blitar|Kab. Kediri|Kota Kediri|Kab. Bojonegoro|Kab. Tuban') },
+                { id: 'jatim_timur', name: 'Jawa Timur Timur', desc: 'Malang, Jember, Banyuwangi, Probolinggo', coords: [-7.9666, 112.6326],
+                  m: L('Kota Malang|Kab. Malang|Kota Batu|Kab. Pasuruan|Kota Pasuruan|Kab. Probolinggo|Kota Probolinggo|Kab. Lumajang|Kab. Jember|Kab. Bondowoso|Kab. Situbondo|Kab. Banyuwangi') },
+                { id: 'suramadu', name: 'Surabaya & Madura', desc: 'Surabaya, Sidoarjo, Gresik, Madura', coords: [-7.2575, 112.7521],
+                  m: L('Kota Surabaya|Kab. Sidoarjo|Kab. Gresik|Kab. Mojokerto|Kota Mojokerto|Kab. Lamongan|Kab. Bangkalan|Kab. Sampang|Kab. Pamekasan|Kab. Sumenep') },
+                { id: 'bali', name: 'Bali', desc: 'Denpasar, Badung, Gianyar, Buleleng, dll.', coords: [-8.4095, 115.1889],
+                  m: L('Kota Denpasar|Kab. Badung|Kab. Gianyar|Kab. Tabanan|Kab. Buleleng|Kab. Klungkung|Kab. Karangasem|Kab. Bangli|Kab. Jembrana') },
+                { id: 'sumatera', name: 'Sumsel & Lampung', desc: 'Palembang, Bandar Lampung, Lampung Selatan', coords: [-4.2, 105.0],
+                  m: L('Kota Bandar Lampung|Kab. Lampung Selatan|Kota Palembang') }
+            ];
+            const byName = {};
+            defs.forEach(g => { g.pop = 0; g.area = 0; g.n = 0; g.m.forEach(n => { byName[n] = g.id; }); });
+            POP_CENTERS.forEach(c => {
+                const g = defs.find(d => d.id === byName[c.name]);
+                if (g) { g.pop += c.pop; g.area += c.area; g.n++; }
+            });
+            defs.byName = byName;
+            return defs;
+        })();
+        const RD_MODES = [
+            { k: 'brt', label: 'Bus BRT / Kota', icon: '🚍', color: '#0284c7' },
+            { k: 'akap', label: 'Bus AKAP / AKDP', icon: '🛣️', color: '#f59e0b' },
+            { k: 'feeder', label: 'Feeder / Mikrotrans', icon: '🚐', color: '#14b8a6' },
+            { k: 'railLocal', label: 'Kereta Komuter', icon: '🚆', color: '#a855f7' },
+            { k: 'railLong', label: 'KA Jarak Jauh / Whoosh', icon: '🚄', color: '#ec4899' },
+            { k: 'air', label: 'Pesawat', icon: '✈️', color: '#e2e8f0' },
+            { k: 'sea', label: 'Kapal Laut', icon: '🚢', color: '#6366f1' }
+        ];
+        const _rgCache = {};
+        function regionGroupOf(lat, lng) {
+            const key = lat.toFixed(2) + ',' + lng.toFixed(2);
+            if (_rgCache[key]) return _rgCache[key];
+            const c = getNearestPopCenter(lat, lng);
+            const gid = (c && REGION_GROUPS.byName[c.name]) || 'jabar';
+            return (_rgCache[key] = gid);
+        }
+        function busRdMode(route) {
+            if (route.type === 'MIKROTRANS') return 'feeder';
+            if (route.type === 'AKAP' || route.type === 'AKDP') return 'akap';
+            return 'brt';
+        }
+        // Catat penumpang naik di suatu titik → masuk statistik wilayahnya (hari ini & keseluruhan)
+        function recordRegionPax(coords, mode, n) {
+            try {
+                if (!coords || !(n > 0)) return;
+                if (!gameState.regionStats) gameState.regionStats = {};
+                const gid = regionGroupOf(coords[0], coords[1]);
+                const e = gameState.regionStats[gid] || (gameState.regionStats[gid] = { today: {}, yday: {}, total: {} });
+                e.today[mode] = (e.today[mode] || 0) + n;
+                e.total[mode] = (e.total[mode] || 0) + n;
+            } catch (err) { /* statistik tidak boleh mengganggu game */ }
+        }
+        function rollRegionStatsDaily() {
+            const st = gameState.regionStats || {};
+            Object.keys(st).forEach(k => { st[k].yday = st[k].today || {}; st[k].today = {}; });
+        }
+
+        const rdUI = { period: 'today', sel: null, timer: null };
+        const RD_PERIODS = [['today', 'Hari Ini'], ['yday', 'Kemarin'], ['total', 'Keseluruhan']];
+        function rdFmtPop(n) {
+            if (n >= 1e6) return (n / 1e6).toLocaleString('id-ID', { maximumFractionDigits: 2 }) + ' juta';
+            return Math.round(n).toLocaleString('id-ID');
+        }
+        function rdNetworkCount(gid) {
+            const inG = (c) => c && regionGroupOf(c[0], c[1]) === gid;
+            let stops = 0, stations = 0, hubs = 0;
+            (gameState.stops || []).forEach(x => { if (inG(x.coords)) stops++; });
+            (gameState.trainStations || []).forEach(x => { if (inG(x.coords)) stations++; });
+            const as = gameState.airSea;
+            if (as) [...(as.airports || []), ...(as.ports || [])].forEach(h => { try { if (inG(hubCoords(h))) hubs++; } catch (e) {} });
+            return { stops, stations, hubs };
+        }
+        function rdCollect(gid) {
+            // gid 'NAS' = gabungan seluruh wilayah di area game
+            const groups = gid === 'NAS' ? REGION_GROUPS : REGION_GROUPS.filter(g => g.id === gid);
+            const pop = groups.reduce((s, g) => s + g.pop, 0), area = groups.reduce((s, g) => s + g.area, 0);
+            const per = { today: {}, yday: {}, total: {} };
+            groups.forEach(g => {
+                const e = (gameState.regionStats || {})[g.id];
+                if (!e) return;
+                ['today', 'yday', 'total'].forEach(p => RD_MODES.forEach(m => { per[p][m.k] = (per[p][m.k] || 0) + ((e[p] || {})[m.k] || 0); }));
+            });
+            const net = { stops: 0, stations: 0, hubs: 0 };
+            groups.forEach(g => { const n = rdNetworkCount(g.id); net.stops += n.stops; net.stations += n.stations; net.hubs += n.hubs; });
+            return { pop, area, per, net };
+        }
+        function rdCompute(gid, period) {
+            const d = rdCollect(gid);
+            const modes = d.per[period] || {};
+            let pax = 0; RD_MODES.forEach(m => { pax += modes[m.k] || 0; });
+            const dayFrac = Math.min(1, Math.max(0.08, ((gameState.gameMinutes || 0) % 1440) / 1440));
+            const daysElapsed = Math.max(1, (gameState.day - 1) + dayFrac);
+            let perDayPax = pax, travelers = d.pop * TRAVEL_RATE;
+            if (period === 'today') travelers = d.pop * TRAVEL_RATE * dayFrac;
+            if (period === 'total') { perDayPax = pax / daysElapsed; travelers = d.pop * TRAVEL_RATE; }
+            travelers = Math.max(travelers, perDayPax);
+            return { ...d, modes, pax, perDayPax, travelers, dailyTravelers: d.pop * TRAVEL_RATE,
+                pctPop: d.pop > 0 ? perDayPax / d.pop * 100 : 0, pctTrav: travelers > 0 ? perDayPax / travelers * 100 : 0 };
+        }
+        function rdPct(v) { return v <= 0 ? '0%' : v < 0.01 ? '<0,01%' : (v >= 10 ? Math.round(v * 10) / 10 : Math.round(v * 100) / 100).toLocaleString('id-ID') + '%'; }
+        function rdCard(gid, period) {
+            const meta = gid === 'NAS' ? { name: '🇮🇩 Nasional (seluruh area game)', desc: REGION_GROUPS.length + ' wilayah • Jawa, Bali, Sumsel & Lampung' } : REGION_GROUPS.find(g => g.id === gid);
+            const r = rdCompute(gid, period);
+            const nf = (n) => Math.round(n).toLocaleString('id-ID');
+            const dens = r.area > 0 ? r.pop / r.area : 0;
+            const segs = RD_MODES.map(m => {
+                const scale = r.pax > 0 ? r.perDayPax / r.pax : 0;   // 'keseluruhan' → rata-rata per hari
+                const share = r.travelers > 0 ? (r.modes[m.k] || 0) * scale / r.travelers * 100 : 0;
+                return { m, share, n: r.modes[m.k] || 0 };
+            });
+            const used = segs.reduce((s, x) => s + x.share, 0);
+            const bar = segs.filter(x => x.share > 0).map(x => `<div style="width:${Math.max(x.share, 0.6)}%; background:${x.m.color}; height:100%;" title="${x.m.label}"></div>`).join('')
+                + `<div style="flex:1; background:#475569; height:100%;" title="Kendaraan pribadi / jalan kaki / lainnya"></div>`;
+            const rows = segs.map(x => `<div style="display:flex; justify-content:space-between; gap:6px; font-size:10px; border-left:3px solid ${x.m.color}; padding:2px 6px; background:#0b1220; border-radius:4px;">
+                    <span>${x.m.icon} ${x.m.label}</span><span><b style="color:#f8fafc;">${nf(x.n)}</b> <span style="color:#94a3b8;">(${rdPct(x.share)})</span></span></div>`).join('');
+            const lblPax = period === 'total' ? 'Total perjalanan sejak awal' : (period === 'yday' ? 'Pengguna kemarin' : 'Pengguna hari ini (s/d jam ini)');
+            const extra = period === 'total' ? `<div>📈 Rata-rata per hari: <b style="color:#4ade80;">${nf(r.perDayPax)} pnp</b></div>` : '';
+            return `<div class="card" style="border-left:4px solid ${gid === 'NAS' ? '#facc15' : '#38bdf8'}; padding:8px 10px;">
+                <div style="display:flex; justify-content:space-between; align-items:baseline; gap:6px;"><strong style="font-size:12px;">${meta.name}</strong>
+                <span style="font-size:9px; color:#64748b;">${meta.desc}</span></div>
+                <div style="font-size:10.5px; color:#cbd5e1; line-height:1.55; margin-top:4px;">
+                    <div>👥 Penduduk estimasi: <b style="color:#f8fafc;">${rdFmtPop(r.pop)} jiwa</b> <span style="color:#64748b;">• ${nf(r.area)} km² • ${nf(dens)}/km²</span></div>
+                    <div>🧭 Perkiraan bepergian: <b style="color:#38bdf8;">${rdFmtPop(period === 'today' ? r.travelers : r.dailyTravelers)} orang${period === 'today' ? ' s/d jam ini' : '/hari'}</b></div>
+                    <div>🚏 ${lblPax}: <b style="color:#4ade80;">${nf(r.pax)} pnp</b></div>
+                    ${extra}
+                    <div>📊 Pengguna transum${period === 'total' ? ' (rata-rata harian)' : ''}: <b style="color:#facc15;">${rdPct(r.pctPop)}</b> dari penduduk • <b style="color:#facc15;">${rdPct(r.pctTrav)}</b> dari yang bepergian</div>
+                    <div style="color:#94a3b8;">🏗️ Jaringan Anda: ${r.net.stops} halte • ${r.net.stations} stasiun • ${r.net.hubs} bandara/pelabuhan</div>
+                </div>
+                <div style="display:flex; height:9px; border-radius:5px; overflow:hidden; background:#334155; margin:6px 0 4px;">${bar}</div>
+                ${period === 'total' ? '<div style="font-size:9px; color:#64748b; margin-bottom:2px;">Angka = total perjalanan sejak awal; persen = rata-rata harian dari yang bepergian.</div>' : ''}
+                <div style="display:grid; grid-template-columns:1fr 1fr; gap:3px;">${rows}
+                    <div style="display:flex; justify-content:space-between; font-size:10px; border-left:3px solid #475569; padding:2px 6px; background:#0b1220; border-radius:4px;"><span>🚗🏍️🚶 Pribadi / jalan kaki / lainnya</span><b>${rdPct(Math.max(0, 100 - used))}</b></div>
+                </div>
+            </div>`;
+        }
+        function renderRegionData() {
+            if (!rdUI.sel) {
+                const home = gameState.region && gameState.region.id;
+                rdUI.sel = new Set(['NAS']);
+                if (home && REGION_GROUPS.some(g => g.id === home)) rdUI.sel.add(home);
+            }
+            document.getElementById('rd-period').innerHTML = RD_PERIODS.map(([k, l]) =>
+                `<button class="${rdUI.period === k ? 'success' : 'secondary'}" style="flex:1; padding:5px 4px; font-size:11px;" onclick="rdSetPeriod('${k}')">${l}</button>`).join('');
+            const chip = (id, label) => `<button class="${rdUI.sel.has(id) ? 'active-pill' : 'secondary'}" style="padding:3px 8px; font-size:10px; border-radius:12px;" onclick="rdToggle('${id}')">${rdUI.sel.has(id) ? '✓ ' : ''}${label}</button>`;
+            document.getElementById('rd-chips').innerHTML = chip('NAS', '🇮🇩 Nasional') + REGION_GROUPS.map(g => chip(g.id, g.name)).join('')
+                + `<button class="secondary" style="padding:3px 8px; font-size:10px; border-radius:12px;" onclick="rdSelectAll(true)">Pilih semua</button>`
+                + `<button class="secondary" style="padding:3px 8px; font-size:10px; border-radius:12px;" onclick="rdSelectAll(false)">Kosongkan</button>`;
+            const ids = ['NAS'].concat(REGION_GROUPS.map(g => g.id)).filter(id => rdUI.sel.has(id));
+            const body = document.getElementById('rd-body');
+            if (!ids.length) { body.innerHTML = '<div style="font-size:11px; color:#94a3b8; text-align:center; padding:14px;">Pilih minimal satu wilayah di atas.</div>'; return; }
+            let html = ids.map(id => rdCard(id, rdUI.period)).join('');
+            if (ids.length > 1) {
+                const rows = ids.map(id => {
+                    const r = rdCompute(id, rdUI.period);
+                    const nm = id === 'NAS' ? '🇮🇩 Nasional' : REGION_GROUPS.find(g => g.id === id).name;
+                    return `<tr><td>${nm}</td><td style="text-align:right;">${rdFmtPop(r.pop)}</td><td style="text-align:right;">${Math.round(r.pax).toLocaleString('id-ID')}</td><td style="text-align:right;">${rdPct(r.pctPop)}</td><td style="text-align:right;">${rdPct(r.pctTrav)}</td></tr>`;
+                }).join('');
+                html += `<div class="card" style="padding:8px 10px;"><strong style="font-size:11px;">Perbandingan wilayah terpilih</strong>
+                    <table class="sched-table"><tr><th>Wilayah</th><th>Penduduk</th><th>Pengguna</th><th>% penduduk</th><th>% bepergian</th></tr>${rows}</table></div>`;
+            }
+            html += `<div style="font-size:9px; color:#64748b; line-height:1.4;">Catatan: penduduk memakai data Sensus BPS 2020 (dibulatkan) dan hanya mencakup area yang ada di game, jadi "Nasional" = gabungan semua wilayah game. Perkiraan bepergian = ${Math.round(TRAVEL_RATE * 100)}% penduduk per hari. Satu orang yang naik dua kali dihitung dua pengguna.</div>`;
+            body.innerHTML = html;
+        }
+        function rdSetPeriod(k) { rdUI.period = k; renderRegionData(); }
+        function rdToggle(id) { if (rdUI.sel.has(id)) rdUI.sel.delete(id); else rdUI.sel.add(id); renderRegionData(); }
+        function rdSelectAll(on) { rdUI.sel = new Set(on ? ['NAS'].concat(REGION_GROUPS.map(g => g.id)) : []); renderRegionData(); }
+        function openRegionDataModal() {
+            renderRegionData();
+            const m = document.getElementById('regiondata-modal');
+            m.style.display = 'flex';
+            if (rdUI.timer) clearInterval(rdUI.timer);
+            rdUI.timer = setInterval(() => {
+                if (m.style.display !== 'flex') { clearInterval(rdUI.timer); rdUI.timer = null; return; }
+                const sc = m.querySelector('.modal-box').scrollTop;
+                renderRegionData();
+                m.querySelector('.modal-box').scrollTop = sc;
+            }, 2000);
+        }
+
+        // ==========================================
         // 3B. KALENDER HARI BESAR DUNIA NYATA & DEMAND MULTIPLIER
         // ==========================================
         const REAL_WORLD_HOLIDAYS = [
@@ -5434,6 +5648,7 @@ function buildTrainDetailIcon(trainObj, line, zoom) {
             gameMode: 'EASY',
             money: 800000000,
             passengers: 0,
+            regionStats: {},
             financeToday: {
                 ticketRev: 0,
                 subsidyTicketRev: 0,
@@ -5826,6 +6041,7 @@ function buildTrainDetailIcon(trainObj, line, zoom) {
 
         function startGame(selectedRegion, loadedData = null) {
             if (!loadedData) {
+                gameState.regionStats = {};
                 gameState.gameMode = selectedStartMode || 'EASY';
                 const modeCfg = getModeConfig();
                 gameState.money = modeCfg.startMoney;
@@ -6136,6 +6352,7 @@ function buildTrainDetailIcon(trainObj, line, zoom) {
                 passengers: gameState.passengers,
                 paxToday: gameState.paxToday || 0,
                 paxHistory: gameState.paxHistory || [],
+                regionStats: gameState.regionStats || {},
                 subsidyStats: gameState.subsidyStats,
                 financeToday: gameState.financeToday,
                 financeYesterday: gameState.financeYesterday,
@@ -6352,6 +6569,7 @@ function buildTrainDetailIcon(trainObj, line, zoom) {
             gameState.passengers = data.passengers || 0;
             gameState.paxToday = data.paxToday || 0;
             gameState.paxHistory = Array.isArray(data.paxHistory) ? data.paxHistory : [];
+            gameState.regionStats = (data.regionStats && typeof data.regionStats === 'object') ? data.regionStats : {};
             gameState.subsidyStats = data.subsidyStats && data.subsidyStats.tierId !== undefined
                 ? data.subsidyStats
                 : { modalSharePct: 0, ticketSubsidyPct: 0, fuelDiscountPct: 0, dailyGrantRp: 0, tierId: null, tierName: 'Belum Ada Subsidi' };
@@ -10312,78 +10530,171 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
         // ==========================================
         // 13B. PANEL LAPORAN KEUANGAN PO (PEMASUKAN, PENGELUARAN & UNTUNG RUGI RUTE)
         // ==========================================
-function computeModalShareBreakdown() {
-            let brtPax = 0;
-            let akapAkdpPax = 0;
-            let feederPax = 0;
+// Wilayah layanan = wilayah (data BPS) yang tersentuh jaringan PO (halte, stasiun, bandara, pelabuhan) dalam radius wilayah + 3 km
+        let _svcAreaCache = { sig: '', data: null };
+        function getServiceAreaPopulation() {
+            const pts = [];
+            (gameState.stops || []).forEach(x => { if (x && x.coords) pts.push(x.coords); });
+            (gameState.trainStations || []).forEach(x => { if (x && x.coords) pts.push(x.coords); });
+            const as = gameState.airSea;
+            if (as) [...(as.airports || []), ...(as.ports || [])].forEach(h => { try { const c = hubCoords(h); if (c) pts.push(c); } catch (e) {} });
+            const sig = pts.length + '|' + (pts.length ? pts[0].join(',') + '|' + pts[pts.length - 1].join(',') : '');
+            if (_svcAreaCache.sig === sig && _svcAreaCache.data) return _svcAreaCache.data;
+            let pop = 0; const names = [];
+            if (pts.length) {
+                POP_CENTERS.forEach(c => {
+                    const reachKm = c.R + 3;
+                    for (let i = 0; i < pts.length; i++) {
+                        if (haversineMeters(pts[i][0], pts[i][1], c.lat, c.lng) / 1000 <= reachKm) { pop += c.pop; names.push(c.name); break; }
+                    }
+                });
+            }
+            const data = { pop, names };
+            _svcAreaCache = { sig, data };
+            return data;
+        }
+
+        const TRAVEL_RATE = 0.55; // ~55% penduduk melakukan perjalanan di luar rumah pada hari biasa (imajiner)
+
+        function computeModalShareBreakdown() {
+            let brtPax = 0, akapAkdpPax = 0, feederPax = 0;
+            let brtRev = 0, akapAkdpRev = 0, feederRev = 0;
 
             gameState.routes.forEach(r => {
                 const p = (r.paxToday || 0) + r.assignedBuses.reduce((s, b) => s + b.onboardPax.reduce((x, k) => x + k.count, 0), 0);
-                if (r.type === 'MIKROTRANS') feederPax += p;
-                else if (r.type === 'AKAP' || r.type === 'AKDP') akapAkdpPax += p;
-                else brtPax += p;
+                const rv = r.revToday || 0;
+                if (r.type === 'MIKROTRANS') { feederPax += p; feederRev += rv; }
+                else if (r.type === 'AKAP' || r.type === 'AKDP') { akapAkdpPax += p; akapAkdpRev += rv; }
+                else { brtPax += p; brtRev += rv; }
             });
 
-            const totalTransumPax = brtPax + akapAkdpPax + feederPax;
-            const walkTransitPax = Math.max(
+            // Kereta: komuter lokal (Trem/KRL/KA Lokal/MRT/LRT) vs jarak jauh (KA Antar Kota/Whoosh)
+            let railLocalPax = 0, railLongPax = 0, railLocalRev = 0, railLongRev = 0;
+            (gameState.trainLines || []).forEach(l => {
+                const p = (l.paxToday || 0) + (gameState.trains || [])
+                    .filter(t => t.lineId === l.id && t.opState === 'OPERATING')
+                    .reduce((x, t) => x + (t.onboardPax || 0), 0);
+                const rv = l.revToday || 0;
+                if (l.serviceType === 'KA_JARAK_JAUH' || l.serviceType === 'HSR') { railLongPax += p; railLongRev += rv; }
+                else { railLocalPax += p; railLocalRev += rv; }
+            });
+
+            // Pesawat & kapal
+            let airPax = 0, seaPax = 0, airRev = 0, seaRev = 0;
+            const asSt = gameState.airSea || { routes: [], vehicles: [] };
+            (asSt.routes || []).forEach(r => {
+                const onboard = (asSt.vehicles || []).filter(v => v.routeId === r.id).reduce((x, v) => x + (v.onboard || 0), 0);
+                const p = (r.paxToday || 0) + onboard;
+                if (r.kind === 'AIR') { airPax += p; airRev += (r.revToday || 0); } else { seaPax += p; seaRev += (r.revToday || 0); }
+            });
+
+            const totalTransumPax = brtPax + akapAkdpPax + feederPax + railLocalPax + railLongPax + airPax + seaPax;
+            const totalTransumRev = brtRev + akapAkdpRev + feederRev + railLocalRev + railLongRev + airRev + seaRev;
+
+            // Penduduk wilayah layanan -> jumlah orang yang bepergian (dihitung sampai jam game saat ini)
+            const area = getServiceAreaPopulation();
+            const dayFrac = Math.min(1, Math.max(0.08, ((gameState.gameMinutes || 0) % 1440) / 1440));
+            const servicePop = area.pop;
+            const travelersToday = Math.max(totalTransumPax, Math.round(servicePop * TRAVEL_RATE * dayFrac));
+            const travelersFullDay = Math.round(servicePop * TRAVEL_RATE);
+
+            const walkTransitPax = Math.min(totalTransumPax, Math.max(
                 gameState.financeToday.walkingTransitPaxToday || 0,
                 Math.round(totalTransumPax * Math.min(0.65, walkingTransitLinks.length * 0.14))
-            );
+            ));
+            // sisa pelaku perjalanan memakai kendaraan pribadi / moda lain di luar PO
+            const privateCarTrips = Math.max(0, travelersToday - totalTransumPax - walkTransitPax);
+            const grand = Math.max(1, travelersToday);
 
-            const baseRegionalTrips = 1200;
-            const privateCarTrips = Math.max(120, baseRegionalTrips - Math.round(totalTransumPax * 0.72) - Math.round(walkTransitPax * 0.45));
-            const grandTotal = Math.max(1, walkTransitPax + privateCarTrips + totalTransumPax);
-
-            const pctWalk = Math.round((walkTransitPax / grandTotal) * 1000) / 10;
-            const pctCar = Math.round((privateCarTrips / grandTotal) * 1000) / 10;
-            const pctTransum = Math.max(0, Math.round((100 - pctWalk - pctCar) * 10) / 10);
-
-            const pctBrt = Math.round((brtPax / grandTotal) * 1000) / 10;
-            const pctAkapAkdp = Math.round((akapAkdpPax / grandTotal) * 1000) / 10;
-            const pctFeeder = Math.round((feederPax / grandTotal) * 1000) / 10;
+            const pct = (v) => Math.round((v / grand) * 10000) / 100;      // % dari orang yang bepergian
 
             return {
-                walkTransitPax, privateCarTrips, totalTransumPax,
-                brtPax, akapAkdpPax, feederPax,
-                pctWalk, pctCar, pctTransum,
-                pctBrt, pctAkapAkdp, pctFeeder
+                servicePop, serviceNames: area.names, travelersToday, travelersFullDay,
+                pctTravelOfPop: servicePop > 0 ? Math.round(travelersToday / servicePop * 10000) / 100 : 0,
+                pctTransumOfPop: servicePop > 0 ? Math.round(totalTransumPax / servicePop * 10000) / 100 : 0,
+                walkTransitPax, privateCarTrips, totalTransumPax, totalTransumRev,
+                brtPax, akapAkdpPax, feederPax, railLocalPax, railLongPax, airPax, seaPax,
+                brtRev, akapAkdpRev, feederRev, railLocalRev, railLongRev, airRev, seaRev,
+                pctWalk: pct(walkTransitPax), pctCar: pct(privateCarTrips), pctTransum: pct(totalTransumPax),
+                pctBrt: pct(brtPax), pctAkapAkdp: pct(akapAkdpPax), pctFeeder: pct(feederPax),
+                pctRailLocal: pct(railLocalPax), pctRailLong: pct(railLongPax),
+                pctAir: pct(airPax), pctSea: pct(seaPax)
             };
+        }
+
+        function fmtPctShare(v) {
+            if (!v) return '0%';
+            if (v < 0.01) return '<0,01%';
+            return String(v >= 10 ? Math.round(v * 10) / 10 : v).replace('.', ',') + '%';
         }
 
         function renderModalShareBreakdownHTML() {
             const ms = computeModalShareBreakdown();
+            const f = fmtPctShare;
+            const rev = (v) => v > 0 ? ` • <span style="color:#4ade80;">+${formatJtOrM(Math.round(v))}</span>` : '';
+            const nf = (n) => Math.round(n).toLocaleString('id-ID');
+            const minW = (v) => v > 0 ? Math.max(v, 0.6) : 0; // segmen kecil tetap terlihat di bar
+            const header = ms.servicePop > 0
+                ? `<div style="font-size:10px; color:#cbd5e1; line-height:1.45; background:#0b1220; border:1px solid #334155; border-radius:6px; padding:6px 8px; margin-bottom:4px;">
+                        👥 Penduduk wilayah layanan: <b style="color:#f8fafc;">${nf(ms.servicePop)} jiwa</b> <span style="color:#64748b;">(${ms.serviceNames.length} wilayah tersentuh jaringan Anda)</span><br>
+                        🧭 Bepergian s/d jam ini: <b style="color:#38bdf8;">${nf(ms.travelersToday)} orang</b> (${f(ms.pctTravelOfPop)} penduduk; target ${nf(ms.travelersFullDay)}/hari)<br>
+                        🚏 Terlayani PO Anda: <b style="color:#4ade80;">${nf(ms.totalTransumPax)} pnp</b> = ${f(ms.pctTransumOfPop)} dari seluruh penduduk • ${f(ms.pctTransum)} dari yang bepergian${rev(ms.totalTransumRev)}
+                   </div>`
+                : `<div style="font-size:10px; color:#94a3b8; background:#0b1220; border:1px solid #334155; border-radius:6px; padding:6px 8px; margin-bottom:4px;">ℹ️ Belum ada halte/stasiun/bandara/pelabuhan, jadi wilayah layanan & jumlah penduduk belum bisa dihitung.</div>`;
             return `
-                <div class="modal-share-bar" title="Distribusi Moda: Jalan Kaki ${ms.pctWalk}% | Transum ${ms.pctTransum}% | Mobil Pribadi ${ms.pctCar}%">
+                ${header}
+                <div style="font-size:9px; color:#94a3b8; margin-bottom:2px;">Persentase di bawah = porsi moda dari seluruh orang yang bepergian.</div>
+                <div class="modal-share-bar" title="Porsi moda dari orang yang bepergian: Jalan Kaki ${f(ms.pctWalk)} | Transum ${f(ms.pctTransum)} (Bus ${f(ms.pctBrt + ms.pctAkapAkdp + ms.pctFeeder)} • KA ${f(ms.pctRailLocal + ms.pctRailLong)} • Pesawat ${f(ms.pctAir)} • Kapal ${f(ms.pctSea)}) | Kendaraan pribadi/lainnya ${f(ms.pctCar)}">
                     <div class="ms-seg" style="width:${ms.pctWalk}%; background:#4ade80;"></div>
-                    <div class="ms-seg" style="width:${ms.pctBrt}%; background:#0284c7;"></div>
-                    <div class="ms-seg" style="width:${ms.pctAkapAkdp}%; background:#f59e0b;"></div>
-                    <div class="ms-seg" style="width:${ms.pctFeeder}%; background:#14b8a6;"></div>
-                    <div class="ms-seg" style="width:${ms.pctCar}%; background:#ef4444;"></div>
+                    <div class="ms-seg" style="width:${minW(ms.pctBrt)}%; background:#0284c7;"></div>
+                    <div class="ms-seg" style="width:${minW(ms.pctAkapAkdp)}%; background:#f59e0b;"></div>
+                    <div class="ms-seg" style="width:${minW(ms.pctFeeder)}%; background:#14b8a6;"></div>
+                    <div class="ms-seg" style="width:${minW(ms.pctRailLocal)}%; background:#a855f7;"></div>
+                    <div class="ms-seg" style="width:${minW(ms.pctRailLong)}%; background:#ec4899;"></div>
+                    <div class="ms-seg" style="width:${minW(ms.pctAir)}%; background:#e2e8f0;"></div>
+                    <div class="ms-seg" style="width:${minW(ms.pctSea)}%; background:#6366f1;"></div>
+                    <div class="ms-seg" style="flex:1; background:#ef4444;"></div>
                 </div>
                 <div class="ms-legend-grid">
                     <div class="ms-item" style="border-left:3px solid #4ade80;">
                         <span>🚶 Transit Jalan Kaki</span>
-                        <strong style="color:#4ade80;">${ms.pctWalk}%</strong>
+                        <strong style="color:#4ade80;">${f(ms.pctWalk)}</strong>
                     </div>
                     <div class="ms-item" style="border-left:3px solid #ef4444;">
-                        <span>🚗 Mobil Pribadi</span>
-                        <strong style="color:#f87171;">${ms.pctCar}%</strong>
+                        <span>🚗🏍️ Kendaraan Pribadi / Lainnya</span>
+                        <strong style="color:#f87171;">${f(ms.pctCar)}</strong>
                     </div>
                     <div class="ms-item" style="grid-column: span 2; border-left:3px solid #38bdf8; background:#0b1220;">
-                        <span>🚌 <b>Total Naik Transum</b> (${ms.totalTransumPax.toLocaleString('id-ID')} pnp)</span>
-                        <strong style="color:#38bdf8; font-size:11px;">${ms.pctTransum}%</strong>
+                        <span>🚌 <b>Total Naik Transum</b> (${nf(ms.totalTransumPax)} pnp)${rev(ms.totalTransumRev)}</span>
+                        <strong style="color:#38bdf8; font-size:11px;">${f(ms.pctTransum)}</strong>
                     </div>
                     <div class="ms-item" style="border-left:3px solid #0284c7;">
-                        <span>🚍 Bus BRT / Kota</span>
-                        <strong style="color:#38bdf8;">${ms.pctBrt}%</strong>
+                        <span>🚍 Bus BRT / Kota${rev(ms.brtRev)}</span>
+                        <strong style="color:#38bdf8;">${f(ms.pctBrt)}</strong>
                     </div>
                     <div class="ms-item" style="border-left:3px solid #f59e0b;">
-                        <span>🛣️ Bus AKAP / AKDP</span>
-                        <strong style="color:#facc15;">${ms.pctAkapAkdp}%</strong>
+                        <span>🛣️ Bus AKAP / AKDP${rev(ms.akapAkdpRev)}</span>
+                        <strong style="color:#facc15;">${f(ms.pctAkapAkdp)}</strong>
                     </div>
                     <div class="ms-item" style="grid-column: span 2; border-left:3px solid #14b8a6;">
-                        <span>🚐 Feeder / Mikrotrans (${walkingTransitLinks.length} koneksi stasiun ≤200m)</span>
-                        <strong style="color:#2dd4bf;">${ms.pctFeeder}%</strong>
+                        <span>🚐 Feeder / Mikrotrans (${walkingTransitLinks.length} koneksi stasiun ≤200m)${rev(ms.feederRev)}</span>
+                        <strong style="color:#2dd4bf;">${f(ms.pctFeeder)}</strong>
+                    </div>
+                    <div class="ms-item" style="grid-column: span 2; border-left:3px solid #a855f7;">
+                        <span>🚆 Kereta Komuter Lokal (Trem/KRL/KA Lokal/MRT/LRT) • ${nf(ms.railLocalPax)} pnp${rev(ms.railLocalRev)}</span>
+                        <strong style="color:#c084fc;">${f(ms.pctRailLocal)}</strong>
+                    </div>
+                    <div class="ms-item" style="grid-column: span 2; border-left:3px solid #ec4899;">
+                        <span>🚄 KA Jarak Jauh / Whoosh • ${nf(ms.railLongPax)} pnp${rev(ms.railLongRev)}</span>
+                        <strong style="color:#f472b6;">${f(ms.pctRailLong)}</strong>
+                    </div>
+                    <div class="ms-item" style="border-left:3px solid #e2e8f0;">
+                        <span>✈️ Pesawat${rev(ms.airRev)}</span>
+                        <strong style="color:#e2e8f0;">${f(ms.pctAir)}</strong>
+                    </div>
+                    <div class="ms-item" style="border-left:3px solid #6366f1;">
+                        <span>🚢 Kapal${rev(ms.seaRev)}</span>
+                        <strong style="color:#818cf8;">${f(ms.pctSea)}</strong>
                     </div>
                 </div>
             `;
@@ -10877,10 +11188,13 @@ function computeModalShareBreakdown() {
                     r.fuelToday = 0;
                     r.paxToday = 0;
                 });
+                (gameState.trainLines || []).forEach(l => { l.paxToday = 0; l.revToday = 0; });
+                ((gameState.airSea && gameState.airSea.routes) || []).forEach(r => { r.paxToday = 0; r.revToday = 0; });
                 (gameState.trainStations || []).forEach(st => {
                     st.boardYesterday = st.boardToday || 0; st.alightYesterday = st.alightToday || 0;
                     st.boardToday = 0; st.alightToday = 0; st.destToday = {};
                 });
+                rollRegionStatsDaily();
                 gameState.day++;
                 saveGameToLocalStorage(false); // Auto-save tiap pergantian hari!
             }
@@ -12179,6 +12493,7 @@ function computeModalShareBreakdown() {
                 gameState.paxToday = (gameState.paxToday || 0) + board;
                 gameState.financeToday.ticketRev += rev;
                 route.paxToday += board; route.revToday += rev; veh.revToday += rev;
+                recordRegionPax(hubCoords(from), route.kind === 'AIR' ? 'air' : 'sea', board);
                 spawnPaxBubbles(gateCoordsFor(from, veh), board, 0);
             }
             veh.destHubId = to.id;
@@ -12664,6 +12979,7 @@ function computeModalShareBreakdown() {
                         bus.revenueToday += ticketRev;
                         bus.route.revToday = (bus.route.revToday || 0) + ticketRev;
                         bus.route.paxToday = (bus.route.paxToday || 0) + boardingCount;
+                        recordRegionPax(stopObj.coords, busRdMode(bus.route), boardingCount);
                         gameState.financeToday.ticketRev += baseTicketRev;
                         gameState.financeToday.subsidyTicketRev += subsidyAddRev;
                     }
@@ -17436,6 +17752,7 @@ function computeModalShareBreakdown() {
                             gameState.paxToday = (gameState.paxToday || 0) + boarding;
                             line.revToday = (line.revToday || 0) + rev;
                             line.paxToday = (line.paxToday || 0) + boarding;
+                            recordRegionPax(stObj ? stObj.coords : null, (line.serviceType === 'KA_JARAK_JAUH' || line.serviceType === 'HSR') ? 'railLong' : 'railLocal', boarding);
                             gameState.financeToday.ticketRev += rev;
                         }
                         break;
