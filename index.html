@@ -15467,6 +15467,11 @@ function computeModalShareBreakdown() {
                 if (tr.opState !== 'OPERATING') return;
                 const line = (gameState.trainLines || []).find(l => l.id === tr.lineId);
                 if (!line || !line.pathCoords) return;
+                // Kereta yang sedang berhenti di peron stasiun >= 3 peron tidak menghalangi jalur utama/petak
+                if (tr.dwellTicks > 0 && tr.dockedStationId) {
+                    const dSt = (gameState.trainStations || []).find(s => s.id === tr.dockedStationId);
+                    if (dSt && (dSt.platforms || 2) >= 3) return;
+                }
                 const pk = ensureLinePetak(line);
                 const ow = pk.owner[Math.min(pk.owner.length - 1, Math.max(0, tr.pathIdx || 0))];
                 if (ow >= 0) pkOccAdd(tr, pk.petaks[ow], trainDirOnLine(tr, line));
@@ -17218,52 +17223,64 @@ function computeModalShareBreakdown() {
                 const myElev = getTrainCurrentElevation(tr);
                 const stationsOnLine = line.nodes.filter(n => n.type === 'STATION');
 
-                // Cek apakah di depan kereta ada stasiun tempat kereta lain sedang berhenti
+                // Cek stasiun terdekat di sekitar kereta (zona pendekatan 700 m) tempat kereta lain sedang berhenti
+                const APPROACH_M = 700;
+                let nearSt = null, nearD = APPROACH_M + 1;
                 for (const st of (gameState.trainStations || [])) {
-                    const distToSt = map.distance(curPos, st.coords);
-                    if (distToSt <= 360) {
-                        const occCount = stationOccupancy.get(st.id) || 0;
-                        const totalPlats = st.platforms || 2;
-                        const stopsHere = stationsOnLine.some(sn => sn.stationId === st.id);
-
-                        if (occCount > 0) {
-                            if (!stopsHere) {
-                                // Kereta ini TIDAK berhenti di stasiun ini (Ekspres / Langsung)
-                                if (totalPlats >= 3 && occCount < totalPlats) {
-                                    // Stasiun punya >= 3 Peron -> Kereta ekspres pindah ke jalur susul & menyusul kereta yang berhenti!
-                                    tr.isOvertaking = true;
-                                    tr.overtakeOffsetPx = 7;
-                                    tr.signalState = 'OVERTAKING';
-                                    speedFactor = 1.05;
-                                    if (Date.now() - lastOvertakeToastAt > 14000) {
-                                        lastOvertakeToastAt = Date.now();
-                                        showToast(`⚡ ${tr.code} menyusul kereta yang berhenti di ${st.name} (${totalPlats} Peron)!`);
-                                    }
-                                } else {
-                                    // Hanya 2 peron atau semua peron penuh -> Tahan sinyal merah di luar stasiun agar tidak menabrak
-                                    tr.signalState = 'RED_HOLD';
-                                    speedFactor = 0;
+                    const dd = map.distance(curPos, st.coords);
+                    if (dd <= APPROACH_M && dd < nearD) { nearD = dd; nearSt = st; }
+                }
+                // Stasiun >= 3 peron yang masih punya peron kosong: kereta yang berhenti di situ TIDAK menahan kereta lain
+                const bypassDocked = new Set();
+                for (const st of (gameState.trainStations || [])) {
+                    const totalP = st.platforms || 2;
+                    if (totalP < 3) continue;
+                    if ((stationOccupancy.get(st.id) || 0) >= totalP) continue;
+                    if (map.distance(curPos, st.coords) > 1000) continue;
+                    gameState.trains.forEach(o => {
+                        if (o !== tr && o.opState === 'OPERATING' && o.dwellTicks > 0 && o.dockedStationId === st.id) bypassDocked.add(o.id);
+                    });
+                }
+                if (nearSt) {
+                    const st = nearSt;
+                    const occCount = stationOccupancy.get(st.id) || 0;
+                    const totalPlats = st.platforms || 2;
+                    const stopsHere = stationsOnLine.some(sn => sn.stationId === st.id);
+                    if (occCount > 0) {
+                        if (!stopsHere) {
+                            // Kereta ini TIDAK berhenti di stasiun ini (Ekspres / Langsung)
+                            if (totalPlats >= 3 && occCount < totalPlats) {
+                                // >= 3 peron & masih ada jalur kosong -> lewat jalur susul tanpa menunggu kereta yang berhenti
+                                tr.isOvertaking = true;
+                                tr.overtakeOffsetPx = 7;
+                                tr.signalState = 'OVERTAKING';
+                                speedFactor = 1.05;
+                                if (Date.now() - lastOvertakeToastAt > 14000) {
+                                    lastOvertakeToastAt = Date.now();
+                                    showToast(`⚡ ${tr.code} menyusul kereta yang berhenti di ${st.name} (${totalPlats} Peron)!`);
                                 }
+                            } else if (nearD <= 360) {
+                                // Hanya 2 peron atau semua peron penuh -> Tahan sinyal merah di luar stasiun agar tidak menabrak
+                                tr.signalState = 'RED_HOLD';
+                                speedFactor = 0;
+                            }
+                        } else if (nearD <= 360) {
+                            // Kereta ini JUGA berhenti di stasiun ini
+                            if (occCount < totalPlats) {
+                                tr.overtakeOffsetPx = occCount % 2 === 1 ? 6 : -6;
                             } else {
-                                // Kereta ini JUGA berhenti di stasiun ini
-                                if (occCount < totalPlats) {
-                                    // Masih ada peron kosong -> Masuk ke peron sebelahnya
-                                    tr.overtakeOffsetPx = occCount % 2 === 1 ? 6 : -6;
-                                } else {
-                                    // Semua peron penuh -> Antre di sinyal masuk stasiun
-                                    tr.signalState = 'RED_HOLD';
-                                    speedFactor = 0;
-                                }
+                                tr.signalState = 'RED_HOLD';
+                                speedFactor = 0;
                             }
                         }
-                        break;
                     }
                 }
 
                 // Cek jarak aman dengan kereta lain di jalur utama (Mainline Block Signaling)
-                if (speedFactor > 0 && !tr.isOvertaking && !(tr._forceGo > 0)) {
+                if (speedFactor > 0 && !(tr._forceGo > 0)) {
                     for (const other of gameState.trains) {
                         if (other.id === tr.id || other.opState !== 'OPERATING') continue;
+                        if (bypassDocked.has(other.id)) continue; // sedang di peron stasiun >= 3 peron -> jalur utama bebas
                         const otherLine = (gameState.trainLines || []).find(l => l.id === other.lineId);
                         if (!otherLine || !otherLine.pathCoords) continue;
                         const otherPos = otherLine.pathCoords[other.pathIdx] || otherLine.pathCoords[0];
