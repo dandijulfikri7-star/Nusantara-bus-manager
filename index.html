@@ -13717,12 +13717,16 @@ function computeModalShareBreakdown() {
                         if (!snapMeta.isStationSnap && m0 !== 'FREEHAND' && m0 !== 'ROAD_ALIGN' && al.dist <= (isTouchA ? 80 : 60)) stCoords = al.pt;
                     }
                 }
+                // Hint stasiun asli: tempel ke titik stasiun dunia nyata terdekat & pakai namanya
+                const realSt = (typeof kcnFindRealStation === 'function') ? kcnFindRealStation(rawCoords) : null;
+                if (realSt) { stCoords = [...realSt.coords]; }
                 const nearbyPois = findNearbyWalkablePOIs(stCoords);
                 const areaName = nearbyPois.length > 0
                     ? nearbyPois[0].poi.name.replace(/^Stasiun\s+/i, '')
                     : getNearestLocalAreaMeta(stCoords[0], stCoords[1]);
                 const stNum = (gameState.trainStations || []).length + railBlueprint.stations.length + 1;
-                const stName = nearbyPois.length > 0 ? `Stasiun ${areaName}` : `Stasiun ${areaName} #${stNum}`;
+                const stName = realSt ? `Stasiun ${realSt.name}` : (nearbyPois.length > 0 ? `Stasiun ${areaName}` : `Stasiun ${areaName} #${stNum}`);
+                if (realSt) showToast(`🚉 Terpasang di titik asli: ${stName}`);
 
                 let bearing = stBearing;
                 if (!aligned && !snapMeta.snapped && activeRailStrokeCoords.length >= 1) {
@@ -17742,6 +17746,50 @@ $('kt-skip').onclick=end;
 addEventListener('resize',()=>{if(i>=0)show()});
 // tampil di setiap New Game (bukan saat memuat save)
 if(typeof startGame==='function'){const _sg=startGame;startGame=function(r,d){const out=_sg.apply(this,arguments);if(!d)setTimeout(window.kcnTutorial,1500);return out}}
+})();
+</script>
+<script>
+(function(){
+const hints={},fetched={};let layer=null,on=true,busy=false;
+const clean=n=>String(n||'').replace(/^(Stasiun|Halte|Station)\s+/i,'').trim();
+window.kcnFindRealStation=function(c){
+ if(!on)return null;let best=null,bd=90;
+ for(const k in hints){const d=map.distance(c,hints[k].coords);if(d<bd){bd=d;best=hints[k]}}
+ return best};
+function active(){return typeof map!=='undefined'&&map&&gameState&&gameState.isRailBuilderActive&&gameState.railBuilderTool==='STATION'}
+function draw(){
+ if(layer&&map.hasLayer(layer))map.removeLayer(layer);layer=null;
+ if(!on||!active())return;
+ layer=L.layerGroup().addTo(map);const b=map.getBounds();
+ for(const k in hints){const h=hints[k];if(!b.contains(h.coords))continue;
+  const m=L.marker(h.coords,{zIndexOffset:900,icon:L.divIcon({className:'',iconSize:[26,26],iconAnchor:[13,13],
+   html:'<div style="width:26px;height:26px;border-radius:50%;background:#facc15;border:2px dashed #7c2d12;display:flex;align-items:center;justify-content:center;font-size:14px;box-shadow:0 0 0 4px rgba(250,204,21,.35)">🚉</div>'})});
+  m.bindTooltip('<b>'+h.name+'</b><br>Stasiun asli • ketuk untuk menempel',{direction:'top'});
+  m.on('click',e=>{L.DomEvent.stopPropagation(e);handleRailBuilderMapClick(h.coords)});
+  m.addTo(layer)}
+}
+async function load(){
+ if(!active()||!on||busy)return;
+ if(map.getZoom()<9){showToast('🔎 Zoom lebih dekat untuk melihat stasiun asli');return}
+ const b=map.getBounds(),r=v=>Math.round(v*10)/10;
+ const key=[r(b.getSouth()),r(b.getWest()),r(b.getNorth()),r(b.getEast())].join(',');
+ if(fetched[key]){draw();return}
+ busy=true;
+ try{
+  const q='[out:json][timeout:25];(node["railway"~"^(station|halt)$"]["name"]('+b.getSouth()+','+b.getWest()+','+b.getNorth()+','+b.getEast()+');node["public_transport"="station"]["train"="yes"]["name"]('+b.getSouth()+','+b.getWest()+','+b.getNorth()+','+b.getEast()+'););out body 400;';
+  const d=await fetchOverpassWithMirrors(q);
+  ((d&&d.elements)||[]).forEach(e=>{if(e.lat&&e.lon&&e.tags&&e.tags.name)hints['n'+e.id]={name:clean(e.tags.name),coords:[e.lat,e.lon]}});
+  fetched[key]=1;
+ }catch(e){}
+ busy=false;draw()}
+// ikon tombol hint
+const btn=document.createElement('button');btn.id='kcn-hint-btn';
+btn.style.cssText='position:fixed;left:10px;top:150px;z-index:1200;display:none;background:#facc15;color:#422006;border:2px solid #7c2d12;border-radius:20px;padding:6px 10px;font:800 11px system-ui;box-shadow:0 3px 10px rgba(0,0,0,.4)';
+btn.onclick=()=>{on=!on;btn.textContent=on?'🚉 Hint Asli: ON':'🚉 Hint Asli: OFF';on?load():draw()};btn.textContent='🚉 Hint Asli: ON';
+document.body.appendChild(btn);
+setInterval(()=>{const a=active();btn.style.display=a?'block':'none';if(a&&on&&!layer)load();if(!a&&layer)draw()},1200);
+setInterval(()=>{if(active()&&on)draw()},4000);
+let t=null;(function wait(){if(typeof map!=='undefined'&&map&&map.on){if(!map._kcnHint){map._kcnHint=1;map.on('moveend',()=>{clearTimeout(t);t=setTimeout(load,700)})}}setTimeout(wait,2000)})();
 })();
 </script>
 </body>
