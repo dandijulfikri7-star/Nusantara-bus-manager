@@ -17757,6 +17757,20 @@ window.kcnFindRealStation=function(c){
  for(const k in hints){const d=map.distance(c,hints[k].coords);if(d<bd){bd=d;best=hints[k]}}
  return best};
 function active(){return typeof map!=='undefined'&&map&&gameState&&gameState.isRailBuilderActive&&gameState.railBuilderTool==='STATION'}
+
+function scanTiles(){
+ try{
+  const gl=map._gl,srcs=gl.getStyle().sources;
+  const sid=Object.keys(srcs).find(k=>srcs[k].type==='vector');if(!sid)return;
+  const fs=gl.querySourceFeatures(sid,{sourceLayer:'poi',filter:['==',['get','class'],'railway']});
+  fs.forEach(f=>{const pr=f.properties||{};
+   if(!/^(station|halt)$/.test(pr.subclass||''))return;
+   const nm=pr['name:latin']||pr.name;if(!nm||!f.geometry||f.geometry.type!=='Point')return;
+   const c=[f.geometry.coordinates[1],f.geometry.coordinates[0]];
+   for(const k in hints){if(map.distance(c,hints[k].coords)<80)return}
+   hints['t'+Math.round(c[0]*1e5)+'_'+Math.round(c[1]*1e5)]={name:clean(nm),coords:c}});
+ }catch(e){}
+}
 function nearest(){let best=null,bd=1e12;const c=map.getCenter(),cc=[c.lat,c.lng];
  for(const k in hints){const d=map.distance(cc,hints[k].coords);if(d<bd){bd=d;best=hints[k]}}
  return best?{h:best,d:bd}:null}
@@ -17765,6 +17779,7 @@ function label(){const n=nearest();
  go.style.display=(on&&n)?'block':'none';
  if(n)go.textContent='📍 Terdekat: '+n.h.name+' ('+(n.d>=1000?(n.d/1000).toFixed(1)+' km':Math.round(n.d)+' m')+')'}
 function draw(){
+ scanTiles();
  if(layer&&map.hasLayer(layer))map.removeLayer(layer);layer=null;
  if(!on||!active()){go.style.display='none';return}
  layer=L.layerGroup().addTo(map);const b=map.getBounds();
@@ -17789,7 +17804,7 @@ async function load(force){
    d.elements.forEach(e=>{if(e.lat&&e.lon&&e.tags&&e.tags.name)hints['n'+e.id]={name:clean(e.tags.name),coords:[e.lat,e.lon]}});
    fetched[key]=1;
    if(!d.elements.length)showToast('Tidak ada stasiun asli dalam radius 20 km dari sini');
-  }else{lastFail=Date.now();showToast('⚠️ Gagal memuat stasiun asli (server sibuk). Coba lagi sebentar.')}
+  }else{lastFail=Date.now()}
  }catch(e){lastFail=Date.now()}
  busy=false;draw()}
 const css='position:fixed;left:10px;z-index:1200;display:none;border-radius:20px;padding:6px 10px;font:800 11px system-ui;box-shadow:0 3px 10px rgba(0,0,0,.4);max-width:80vw;text-align:left;';
