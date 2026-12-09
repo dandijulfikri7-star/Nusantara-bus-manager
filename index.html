@@ -6196,6 +6196,7 @@ function buildTrainDetailIcon(trainObj, line, zoom) {
                     coachLength: st.coachLength || 8,
                     platforms: st.platforms || 2,
                     railType: st.railType || undefined,
+                    complexId: st.complexId || undefined,
                     bearingDeg: st.bearingDeg || 0,
                     manualBearing: !!st.manualBearing,
                     waitingPax: st.waitingPax || 0,
@@ -13393,13 +13394,14 @@ function computeModalShareBreakdown() {
             const buildType = gameState.railBuildType || 'KA';
             const isTouchS = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
             for (const st of [...(gameState.trainStations || []), ...(railBlueprint.stations || [])]) {
-                if (st.railType && st.railType !== buildType) continue;
+                if (st.railType && st.railType !== buildType && gameState.railBuilderTool !== 'STATION') continue;
                 if (map.distance(rawCoords, st.coords) <= (isTouchS ? 55 : 40)) {
                     return { coords: [...st.coords], snapped: true, isStationSnap: true, bearingDeg: st.bearingDeg || 0, lineRef: null, segIdx: -1 };
                 }
             }
 
             // Percabangan otomatis: ujung/titik rel baru menempel ke rel terbangun (tanpa alat wesel)
+            let midJoint = null;
             if (mode !== 'PARALLEL_RAIL') {
                 const isTouchJ = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
                 const JOINT_M = (isTouchJ ? 26 : 18) * (40075016 * Math.cos(rawCoords[0] * Math.PI / 180) / (256 * Math.pow(2, map.getZoom())));
@@ -13407,9 +13409,13 @@ function computeModalShareBreakdown() {
                 if (jr) {
                     return { coords: jr.pt, snapped: true, joint: true, bearingDeg: jr.bearing, lineRef: null, segIdx: -1 };
                 }
+                // sambung ke TENGAH rel buatan (bukan hanya ujung) -> percabangan mudah
+                const jm = findBuiltTrackJoint(rawCoords, JOINT_M, buildType);
+                if (jm) midJoint = { coords: jm.pt, snapped: true, joint: true, bearingDeg: jm.bearing, lineRef: null, segIdx: -1 };
             }
 
             if (mode === 'FREEHAND') {
+                if (midJoint) return midJoint;
                 return { coords: rawCoords, snapped: false, bearingDeg: 0, lineRef: null, segIdx: -1 };
             }
 
@@ -13480,7 +13486,47 @@ function computeModalShareBreakdown() {
                 };
             }
 
+            if (midJoint) return midJoint;
             return { coords: rawCoords, snapped: false, bearingDeg: 0, lineRef: null, segIdx: -1 };
+        }
+
+        // ---- Tracing LOKAL (instan, tanpa server): ikuti rel asli OSM + rel buatan sendiri lewat graf rel ----
+        let _railGraphSig = '';
+        function ensureRailGraphFresh() {
+            const sig = osmRailStore.size + '|' + (gameState.railTracks || []).map(t => t.id + ':' + (t.coords || []).length).join(',') + '|' + (railBlueprint.segments || []).map(t => t.id).join(',');
+            if (sig !== _railGraphSig || !stitchedRealRailGraph) { rebuildStitchedRealRailGraph(); _railGraphSig = sig; }
+        }
+        function projectOnRailLines(coords, maxM) {
+            const kx = 111320 * Math.cos(coords[0] * Math.PI / 180), ky = 110540;
+            let best = null;
+            getAllSnapCandidateRailLines().forEach(line => {
+                for (let i = 0; i < line.length - 1; i++) {
+                    const ax = (line[i][1] - coords[1]) * kx, ay = (line[i][0] - coords[0]) * ky;
+                    const bx = (line[i + 1][1] - coords[1]) * kx, by = (line[i + 1][0] - coords[0]) * ky;
+                    if (Math.min(ax, bx) > maxM || Math.max(ax, bx) < -maxM || Math.min(ay, by) > maxM || Math.max(ay, by) < -maxM) continue;
+                    const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
+                    if (!l2) continue;
+                    const t = Math.max(0, Math.min(1, (-ax * dx - ay * dy) / l2));
+                    const d = Math.hypot(ax + t * dx, ay + t * dy);
+                    if (d <= maxM && (!best || d < best.dist)) best = { dist: d, line, i, pt: [line[i][0] + (line[i + 1][0] - line[i][0]) * t, line[i][1] + (line[i + 1][1] - line[i][1]) * t] };
+                }
+            });
+            return best;
+        }
+        function traceRailLocal(sMeta, eMeta) {
+            try {
+                if (!sMeta || !eMeta) return null;
+                ensureRailGraphFresh();
+                const sp = projectOnRailLines(sMeta.coords, 45), ep = projectOnRailLines(eMeta.coords, 45);
+                if (!sp || !ep) return null;
+                const pts = traceRealRailPath({ coords: sp.pt, lineRef: sp.line, segIdx: sp.i }, { coords: ep.pt, lineRef: ep.line, segIdx: ep.i });
+                if (!pts || !pts.length) return null;
+                const keepStart = !!(sMeta.joint || sMeta.isStationSnap);
+                const keepEnd = !!(eMeta.joint || eMeta.isStationSnap);
+                if (keepStart && haversineMeters(sMeta.coords[0], sMeta.coords[1], sp.pt[0], sp.pt[1]) > 0.5) pts.unshift([...sp.pt]);
+                if (keepEnd && haversineMeters(pts[pts.length - 1][0], pts[pts.length - 1][1], eMeta.coords[0], eMeta.coords[1]) > 0.5) pts.push([...eMeta.coords]);
+                return { pts, startPt: keepStart ? null : [...sp.pt], endPt: keepEnd ? null : [...ep.pt] };
+            } catch (e) { console.warn('traceRailLocal', e); return null; }
         }
 
         let railTraceToken = 0, railTraceQueue = Promise.resolve();
@@ -13512,7 +13558,14 @@ function computeModalShareBreakdown() {
             }
 
             if (mode === 'REAL_RAIL') {
-                // Menempel ke jalur kereta asli lewat BRouter (profil rail) seperti game referensi
+                // 1) Lokal & instan: ikuti rel OSM + rel buatan lewat graf (tanpa server)
+                const loc = traceRailLocal(startMeta, endMeta);
+                if (loc) {
+                    if (activeRailStrokeCoords.length === 1 && loc.startPt) activeRailStrokeCoords[0] = loc.startPt;
+                    if (loc.endPt) { endMeta.coords = [...loc.endPt]; endMeta.snapped = true; }
+                    return loc.pts;
+                }
+                // 2) Cadangan: BRouter (profil rail)
                 const leg = await fetchBRouterRailLeg(startMeta.coords, endMeta.coords);
                 if (leg && leg.length >= 2) {
                     if (activeRailStrokeCoords.length === 1 && !startMeta.joint) activeRailStrokeCoords[0] = [...leg[0]]; // titik awal ikut menempel
@@ -13621,6 +13674,8 @@ function computeModalShareBreakdown() {
 
                 if (activeRailStrokeCoords.length > 0) {
                     activeRailStrokeCoords.push([...st.coords]);
+                    // ketukan berikutnya melanjutkan dari stasiun ini (bukan dari ketukan sebelumnya)
+                    lastSnapMeta = { coords: [...st.coords], snapped: true, isStationSnap: true, bearingDeg: st.bearingDeg || 0, lineRef: null, segIdx: -1 };
                     redrawActiveRailStroke();
                 }
                 renderRailBlueprintLayers();
@@ -13720,12 +13775,30 @@ function computeModalShareBreakdown() {
                 // Hint stasiun asli: tempel ke titik stasiun dunia nyata terdekat & pakai namanya
                 const realSt = (typeof kcnFindRealStation === 'function') ? kcnFindRealStation(rawCoords) : null;
                 if (realSt) { stCoords = [...realSt.coords]; }
+                // Titik bersama: stasiun jenis rel lain di titik yang sama -> pakai titik & nama yang sama (kompleks stasiun)
+                const myType = gameState.railBuildType || 'KA';
+                let sharedName = null, sibBest = null;
+                [...(gameState.trainStations || []), ...(railBlueprint.stations || [])].forEach(s0 => {
+                    const d0 = map.distance(s0.coords, rawCoords);
+                    if (d0 <= 70 && (!sibBest || d0 < sibBest.d)) sibBest = { d: d0, s: s0 };
+                });
+                if (sibBest) {
+                    if ((sibBest.s.railType || 'KA') === myType) {
+                        showToast(`Sudah ada ${sibBest.s.name} (${getRailType(myType).name}) di titik ini. Pilih jenis rel lain untuk membuat kompleks stasiun.`);
+                        return;
+                    }
+                    stCoords = [...sibBest.s.coords];
+                    sharedName = sibBest.s.name;
+                    const al2 = findRailAlignment(stCoords, 60, myType);
+                    if (al2) { stBearing = al2.bearingDeg; aligned = true; }
+                    showToast(`🔗 Titik bersama: ${sharedName} (kompleks stasiun)`);
+                }
                 const nearbyPois = findNearbyWalkablePOIs(stCoords);
                 const areaName = nearbyPois.length > 0
                     ? nearbyPois[0].poi.name.replace(/^Stasiun\s+/i, '')
                     : getNearestLocalAreaMeta(stCoords[0], stCoords[1]);
                 const stNum = (gameState.trainStations || []).length + railBlueprint.stations.length + 1;
-                const stName = realSt ? `Stasiun ${realSt.name}` : (nearbyPois.length > 0 ? `Stasiun ${areaName}` : `Stasiun ${areaName} #${stNum}`);
+                const stName = sharedName ? sharedName : realSt ? `Stasiun ${realSt.name}` : (nearbyPois.length > 0 ? `Stasiun ${areaName}` : `Stasiun ${areaName} #${stNum}`);
                 if (realSt) showToast(`🚉 Terpasang di titik asli: ${stName}`);
 
                 let bearing = stBearing;
@@ -14014,18 +14087,12 @@ function computeModalShareBreakdown() {
 
             const zoom = map.getZoom();
             railBlueprint.segments.forEach(seg => {
-                L.polyline(seg.coords, {
-                    color: '#ffffff',
-                    weight: 8,
-                    opacity: 0.75,
-                    dashArray: '8, 6'
-                }).addTo(blueprintRenderLayer);
-                L.polyline(seg.coords, {
-                    color: getRailType(seg.railType).color,
-                    weight: 5,
-                    opacity: 0.95,
-                    dashArray: '8, 6'
-                }).addTo(blueprintRenderLayer);
+                const lanesN = seg.lanes || 1, thinK = lanesN > 1 ? 0.62 : 1;
+                railLaneOffsets(lanesN).forEach(off => {
+                    const cc = off ? offsetPolylineMeters(seg.coords, off) : seg.coords;
+                    L.polyline(cc, { color: '#ffffff', weight: 8 * thinK, opacity: 0.75, dashArray: '8, 6' }).addTo(blueprintRenderLayer);
+                    L.polyline(cc, { color: getRailType(seg.railType).color, weight: 5 * thinK, opacity: 0.95, dashArray: '8, 6' }).addTo(blueprintRenderLayer);
+                });
             });
 
             railBlueprint.stations.forEach(st => {
@@ -14126,9 +14193,10 @@ function computeModalShareBreakdown() {
                     elevation: st.elevation,
                     coachLength: st.coachLength,
                     platforms: st.platforms || 2,
-                    bearingDeg: st.bearingDeg
+                    bearingDeg: st.bearingDeg,
+                    railType: st.railType || 'KA'
                 });
-                if (rs0) rs0.railType = st.railType || 'KA';
+                if (rs0 && !rs0.railType) rs0.railType = st.railType || 'KA';
             });
             (gameState.trainStations || []).forEach(s0 => { if (!s0.manualBearing) alignStationToRail(s0, 60); });
 
@@ -14317,6 +14385,7 @@ function computeModalShareBreakdown() {
                 coachLength,
                 platforms,
                 railType: data.railType || undefined,
+                complexId: data.complexId || undefined,
                 bearingDeg,
                 manualBearing: !!data.manualBearing,
                 waitingPax: data.waitingPax || 25,
@@ -14329,13 +14398,26 @@ function computeModalShareBreakdown() {
                 marker: null
             };
 
-            const marker = L.marker(data.coords, {
+            // Kompleks stasiun: stasiun jenis rel lain di titik yang sama berbagi titik persis & satu kompleks
+            const sibs = gameState.trainStations.filter(s => map && map.distance(s.coords, data.coords) < 70);
+            if (sibs.length) {
+                const cid = (sibs.find(s => s.complexId) || {}).complexId || sibs[0].id;
+                sibs.forEach(s => { s.complexId = cid; });
+                stObj.complexId = cid;
+                stObj.coords = [...sibs[0].coords];
+            }
+
+            const marker = L.marker(stObj.coords, {
                 zIndexOffset: 340,
                 icon: buildTrainStationDivIcon(stObj, zoom, false)
             }).addTo(map);
             stObj.marker = marker;
 
-            marker.bindTooltip(`<b>🚉 ${stObj.name}</b><br>Peron: <b>${stObj.platforms} Jalur Peron</b> (${stObj.coachLength} Gerbong) • Elevasi Lv.${elev > 0 ? '+' + elev : elev}<br>${stObj.platforms >= 3 ? '⚡ Mendukung KA ekspres menyusul kereta berhenti' : 'Standar 2 peron'} • Radius Transit ≤ 200m`);
+            marker.bindTooltip(() => {
+                const mem = stObj.complexId ? gameState.trainStations.filter(s => s.complexId === stObj.complexId) : [];
+                const cx = mem.length > 1 ? `<br>🔗 Kompleks ${mem.length} stasiun (titik bersama): ${mem.map(m => getRailType(m.railType).icon + ' ' + getRailType(m.railType).name).join(', ')}` : '';
+                return `<b>🚉 ${stObj.name}</b><br>Peron: <b>${stObj.platforms} Jalur Peron</b> (${stObj.coachLength} Gerbong) • Elevasi Lv.${stObj.elevation > 0 ? '+' + stObj.elevation : stObj.elevation}<br>${stObj.platforms >= 3 ? '⚡ Mendukung KA ekspres menyusul kereta berhenti' : 'Standar 2 peron'} • Radius Transit ≤ 200m${cx}`;
+            });
             marker.on('click', (e) => {
                 L.DomEvent.stopPropagation(e);
                 if (gameState.isBulldozeMode) {
@@ -15325,6 +15407,27 @@ function computeModalShareBreakdown() {
                 const d = map.distance(coords, e.pt);
                 if (d <= maxM && (!best || d < best.dist)) best = { dist: d, pt: [...e.pt], bearing: e.bearing, railType: e.railType };
             });
+            return best;
+        }
+        function findBuiltTrackJoint(coords, maxM, railType) {
+            let best = null;
+            const kx = 111320 * Math.cos(coords[0] * Math.PI / 180), ky = 110540;
+            const scan = (tk) => {
+                if (railType && (tk.railType || 'KA') !== railType) return;
+                const c = tk.coords || [];
+                for (let i = 0; i < c.length - 1; i++) {
+                    const ax = (c[i][1] - coords[1]) * kx, ay = (c[i][0] - coords[0]) * ky;
+                    const bx = (c[i + 1][1] - coords[1]) * kx, by = (c[i + 1][0] - coords[0]) * ky;
+                    if (Math.min(ax, bx) > maxM || Math.max(ax, bx) < -maxM || Math.min(ay, by) > maxM || Math.max(ay, by) < -maxM) continue;
+                    const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
+                    if (!l2) continue;
+                    const t = Math.max(0, Math.min(1, (-ax * dx - ay * dy) / l2));
+                    const d = Math.hypot(ax + t * dx, ay + t * dy);
+                    if (d <= maxM && (!best || d < best.dist)) best = { dist: d, pt: [c[i][0] + (c[i + 1][0] - c[i][0]) * t, c[i][1] + (c[i + 1][1] - c[i][1]) * t], bearing: computeSegmentBearingDeg(c[i], c[i + 1]) };
+                }
+            };
+            (gameState.railTracks || []).forEach(scan);
+            (railBlueprint.segments || []).forEach(scan);
             return best;
         }
         function nearestBuiltTrackInfo(coords) {
