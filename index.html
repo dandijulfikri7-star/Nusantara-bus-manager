@@ -3834,12 +3834,35 @@ function trainArticulatedPoses(trainObj, line, n, pitchPx, headingDeg) {
             const a0 = poly[lo], a1 = poly[hi], t = (sv - a0.s) / ((a1.s - a0.s) || 1);
             return { x: a0.x + (a1.x - a0.x) * t, y: a0.y + (a1.y - a0.y) * t };
         };
+        // Haluskan jalur (rata-rata ±~22 m) agar zig-zag antar rel paralel tidak membuat gerbong miring melintang
+        let smoothAt = pointAt;
+        try {
+            const mpp = 156543.03 * Math.cos(P[i0][0] * Math.PI / 180) / Math.pow(2, map.getZoom());
+            const st = Math.max(pitchPx * 0.5, 1);
+            const s0 = -((n * pitchPx) / 2 + pitchPx * 1.2), s1 = -s0;
+            const cnt = Math.max(3, Math.ceil((s1 - s0) / st) + 1);
+            const R = Math.max(1, Math.min(12, Math.round((22 / mpp) / st)));
+            const xs = new Array(cnt), ys = new Array(cnt);
+            for (let k = 0; k < cnt; k++) { const q = pointAt(s0 + k * st); xs[k] = q.x; ys[k] = q.y; }
+            const sx = new Array(cnt), sy = new Array(cnt);
+            for (let k = 0; k < cnt; k++) {
+                let ax = 0, ay = 0, c2 = 0;
+                const lo = Math.max(0, k - R), hi = Math.min(cnt - 1, k + R), r2 = Math.min(k - lo, hi - k);
+                for (let m = k - r2; m <= k + r2; m++) { ax += xs[m]; ay += ys[m]; c2++; }
+                sx[k] = ax / c2; sy[k] = ay / c2;
+            }
+            smoothAt = (sv) => {
+                const f = Math.max(0, Math.min(cnt - 1.0001, (sv - s0) / st));
+                const a = Math.floor(f), t = f - a;
+                return { x: sx[a] + (sx[a + 1] - sx[a]) * t, y: sy[a] + (sy[a + 1] - sy[a]) * t };
+            };
+        } catch (e) { smoothAt = pointAt; }
         const poses = [];
         let prevAng = null;
         for (let i = 0; i < n; i++) {
             const sc = (i - (n - 1) / 2) * pitchPx;
-            const pc = pointAt(sc);
-            const pa = pointAt(sc + pitchPx * 0.5), pb = pointAt(sc - pitchPx * 0.5);
+            const pc = smoothAt(sc);
+            const pa = smoothAt(sc + pitchPx * 0.8), pb = smoothAt(sc - pitchPx * 0.8);
             let ang = Math.atan2(pa.y - pb.y, pa.x - pb.x) * 180 / Math.PI;
             if (prevAng !== null) {
                 let dlt = ang - prevAng;
@@ -6671,7 +6694,7 @@ function buildTrainDetailIcon(trainObj, line, zoom) {
 
         function exportSaveFile() {
             const payload = serializeGameState();
-            if (window.Capacitor && Capacitor.isNativePlatform && Capacitor.isNativePlatform() && Capacitor.Plugins.Share) { nativeExportSave(payload); return; }
+            if (window.Capacitor && Capacitor.isNativePlatform && Capacitor.isNativePlatform() && Capacitor.Plugins && (Capacitor.Plugins.Filesystem || Capacitor.Plugins.Share)) { nativeExportSave(payload); return; }
             const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
             const url = URL.createObjectURL(blob);
             const a = document.createElement('a');
@@ -10386,6 +10409,35 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                 return { lengthPx: 22, heightPx: 8, dotPx: 9, categoryLabel: 'Bus Besar AKAP' };
             }
             return { lengthPx: 19, heightPx: 8, dotPx: 8, categoryLabel: 'Bus Kota / BRT' };
+        }
+
+        // Arah rel yang stabil: bandingkan titik ~spanM meter di belakang & di depan posisi (bukan 2 titik bersebelahan).
+        // Jalur hasil pencarian rel bisa zig-zag antar rel paralel (simpul <13 m digabung), jadi chord pendek = arah ngawur.
+        function railHeadingAt(path, idx, spanM) {
+            const n = path ? path.length : 0;
+            if (n < 2) return 0;
+            spanM = spanM || 40;
+            idx = Math.max(0, Math.min(n - 1, idx | 0));
+            const kx = 111320 * Math.cos(path[idx][0] * Math.PI / 180), ky = 110540;
+            // rata-rata titik dalam jarak spanM di satu sisi -> meredam zig-zag antar rel paralel
+            const walk = (dir) => {
+                let acc = 0, j = idx, last = path[idx], sa = 0, sb = 0, c = 0;
+                for (let g = 0; g < 400; g++) {
+                    const nj = j + dir;
+                    if (nj < 0 || nj >= n) break;
+                    const p = path[nj];
+                    const step = Math.hypot((p[1] - last[1]) * kx, (p[0] - last[0]) * ky);
+                    if (step > 400) break;
+                    acc += step; last = p; j = nj; sa += p[0]; sb += p[1]; c++;
+                    if (acc >= spanM) break;
+                }
+                return { pt: c ? [sa / c, sb / c] : path[idx], acc, end: last };
+            };
+            const back = walk(-1), fwd = walk(1);
+            const chord = Math.hypot((fwd.pt[1] - back.pt[1]) * kx, (fwd.pt[0] - back.pt[0]) * ky);
+            // putar balik di terminal (jalur memantul): chord pendek -> pakai arah depan saja
+            if (chord < 0.25 * (back.acc + fwd.acc) && fwd.acc > 0) return computeSegmentBearingDeg(path[idx], fwd.end);
+            return computeSegmentBearingDeg(back.pt, fwd.pt);
         }
 
         function computeSegmentBearingDeg(fromCoords, toCoords) {
@@ -16112,9 +16164,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
         function pathHeadingAt(line, idx) {
             const p = line.pathCoords || [], n = p.length;
             if (n < 2) return 0;
-            const i = Math.max(0, Math.min(n - 1, idx | 0));
-            const j = Math.min(n - 1, i + 3);
-            return j > i ? computeSegmentBearingDeg(p[i], p[j]) : computeSegmentBearingDeg(p[Math.max(0, i - 3)], p[i]);
+            return railHeadingAt(p, idx, 30);
         }
         // Arah fisik: +1 / -1 relatif terhadap petak (stasiun A->B). Konsisten antar lini yang berbagi rel.
         function trainDirOnLine(tr, line, idx) {
@@ -18066,7 +18116,14 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                 gameState.money -= energyCost;
                 gameState.financeToday.fuelExpense += energyCost;
 
-                tr.headingDeg = computeSegmentBearingDeg(line.pathCoords[prevIdx], nextPos);
+                {
+                    // arah dari titik ±40 m + peredaman, supaya ikon tidak "goyang"/miring melintang di rel paralel
+                    const tgtH = railHeadingAt(line.pathCoords, tr.pathIdx, 40);
+                    if (tr._hdgInit && typeof tr.headingDeg === 'number') {
+                        const dH = ((tgtH - tr.headingDeg + 540) % 360 + 360) % 360 - 180;
+                        tr.headingDeg = Math.abs(dH) > 100 ? tgtH : (((tr.headingDeg + dH * 0.4) % 360) + 360) % 360;
+                    } else { tr.headingDeg = tgtH; tr._hdgInit = true; }
+                }
                 const statusBadgeText = tr.isOvertaking
                     ? '⚡ Menyusul di Jalur Ekspres'
                     : (tr.signalState === 'YELLOW_CAUTION' ? '🟡 Sinyal Kuning (Jaga Jarak)' : '🟢 Berjalan Normal');
@@ -18903,11 +18960,33 @@ function exitSaveAndQuit(){saveGameToLocalStorage(true);setTimeout(quitApp,700);
   if(A&&A.addListener)A.addListener('backButton',()=>{const m=document.getElementById('exit-modal');
     if(m.style.display==='flex')closeModal('exit-modal');else if(document.getElementById('start-screen').style.display!=='none')quitApp();else openExitModal();});})();
 async function nativeExportSave(payload){
-  try{const P=window.Capacitor.Plugins,name=`Save_${(gameState.companyProfile.companyName||'PO').replace(/[^a-zA-Z0-9_-]/g,'_')}_Hari${gameState.day}.json`;
-    await P.Filesystem.writeFile({path:name,data:JSON.stringify(payload),directory:'CACHE',encoding:'utf8'});
-    const u=await P.Filesystem.getUri({path:name,directory:'CACHE'});
+  const P=window.Capacitor.Plugins,FS=P.Filesystem;
+  const name=`Save_${(gameState.companyProfile.companyName||'PO').replace(/[^a-zA-Z0-9_-]/g,'_')}_Hari${gameState.day}.json`;
+  const data=JSON.stringify(payload,null,2);
+  // 1) Simpan LANGSUNG ke penyimpanan ponsel (folder Download, lalu Dokumen). Tanpa menu bagikan.
+  if(FS){
+    try{ if(FS.requestPermissions) await FS.requestPermissions(); }catch(e){}
+    const targets=[
+      {directory:'EXTERNAL_STORAGE',path:'Download/'+name,label:'Download'},
+      {directory:'DOCUMENTS',path:'PO_Nusantara/'+name,label:'Dokumen/PO_Nusantara'},
+      {directory:'EXTERNAL_STORAGE',path:'Documents/PO_Nusantara/'+name,label:'Dokumen/PO_Nusantara'}
+    ];
+    for(const t of targets){
+      try{
+        await FS.writeFile({path:t.path,data:data,directory:t.directory,encoding:'utf8',recursive:true});
+        showToast('✅ Save tersimpan di penyimpanan ponsel → '+t.label+'/'+name);
+        return;
+      }catch(e){ console.warn('Simpan ke '+t.label+' gagal',e); }
+    }
+  }
+  // 2) Cadangan terakhir (jika Android menolak akses penyimpanan): menu bagikan seperti sebelumnya
+  try{
+    if(!FS||!P.Share) throw new Error('no plugin');
+    await FS.writeFile({path:name,data:data,directory:'CACHE',encoding:'utf8'});
+    const u=await FS.getUri({path:name,directory:'CACHE'});
+    showToast('⚠️ Penyimpanan langsung ditolak Android — pilih tujuan simpan manual.');
     await P.Share.share({title:name,url:u.uri,dialogTitle:'Simpan file save'});
-  }catch(e){showToast('Gagal membagikan file save.');}
+  }catch(e){showToast('Gagal menyimpan file save. Izinkan akses penyimpanan untuk aplikasi ini di Pengaturan.');}
 }
 
 // ===== v18: PANEL BANGUN BISA DIGESER (posisi diingat) =====
