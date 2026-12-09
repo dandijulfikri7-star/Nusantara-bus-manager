@@ -10583,6 +10583,63 @@ function computeModalShareBreakdown() {
 
         // ===== PENJADWALAN KEBERANGKATAN (v18): satu bus dilepas dari titik awal tiap 'headway' menit =====
         const BUS_MIN_GAP_IDX = 14; // jarak minimal antar bus (indeks path) agar tidak menempel
+
+        // ===== GERAK BERBASIS JARAK (km/jam sesuai spesifikasi, bukan "jumlah titik path") =====
+        // 1 tick = 0.1 menit game pada 1x. GROUND_SPEED_SCALE meredam sedikit supaya tampilan di peta tidak terlalu ngebut.
+        const TICK_GAME_MIN = 0.1;
+        const GROUND_SPEED_SCALE = 0.85;
+        const _pathSegCache = new WeakMap();
+        function _hav(a, b) {
+            const R = 6371, rad = Math.PI / 180;
+            const dLat = (b[0] - a[0]) * rad, dLng = (b[1] - a[1]) * rad;
+            const x = Math.sin(dLat / 2) ** 2 + Math.cos(a[0] * rad) * Math.cos(b[0] * rad) * Math.sin(dLng / 2) ** 2;
+            return 2 * R * Math.asin(Math.min(1, Math.sqrt(x)));
+        }
+        function getPathSegKm(path) {
+            let c = _pathSegCache.get(path);
+            if (c && c.n === path.length && c.f === path[0] && c.l === path[path.length - 1]) return c;
+            const seg = new Float64Array(Math.max(0, path.length - 1));
+            const cum = new Float64Array(path.length);
+            for (let i = 0; i < path.length - 1; i++) { seg[i] = _hav(path[i], path[i + 1]); cum[i + 1] = cum[i] + seg[i]; }
+            c = { n: path.length, f: path[0], l: path[path.length - 1], seg, cum, total: cum[path.length - 1] };
+            _pathSegCache.set(path, c);
+            return c;
+        }
+        // Maju sejauh km dari (idx, carryKm). Hasil: indeks titik terakhir yang dilewati + sisa jarak di ruas itu.
+        function advanceAlongPath(path, idx, carryKm, km, dir, wrap) {
+            const c = getPathSegKm(path), n = path.length;
+            if (n < 2) return { idx: 0, carry: 0 };
+            let rem = km + (carryKm || 0), guard = 0;
+            idx = Math.max(0, Math.min(n - 1, idx | 0));
+            if (dir < 0) { // mundur: carry diabaikan (jarang dipakai)
+                while (rem > 0 && idx > 0 && guard++ < 5000) { const L = c.seg[idx - 1]; if (rem >= L) { rem -= L; idx--; } else break; }
+                return { idx, carry: 0 };
+            }
+            while (guard++ < 5000) {
+                let nxt = idx + 1;
+                if (nxt >= n) { if (wrap) { nxt = 0; } else { return { idx: n - 1, carry: 0 }; } }
+                const L = idx + 1 < n ? c.seg[idx] : _hav(path[idx], path[0]);
+                if (L <= 0) { idx = nxt; continue; }
+                if (rem >= L) { rem -= L; idx = nxt; } else break;
+            }
+            return { idx, carry: rem };
+        }
+        function interpAlongPath(path, idx, carryKm, dir) {
+            if (dir < 0 || !carryKm || idx >= path.length - 1) return path[idx];
+            const L = getPathSegKm(path).seg[idx];
+            if (!(L > 0)) return path[idx];
+            const t = Math.min(1, carryKm / L), a = path[idx], b = path[idx + 1];
+            return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+        }
+        // indeks path setelah menempuh km dari awal (untuk penempatan bus sesuai jadwal)
+        function pathIdxAtKm(path, km) {
+            const c = getPathSegKm(path);
+            if (!(c.total > 0)) return 0;
+            const d = ((km % c.total) + c.total) % c.total;
+            let lo = 0, hi = path.length - 1;
+            while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (c.cum[mid] <= d) lo = mid; else hi = mid - 1; }
+            return Math.min(lo, path.length - 2 >= 0 ? path.length - 2 : 0);
+        }
         function routeSinceLastRelease(route) {
             if (route.lastReleaseMin === undefined || route.lastReleaseMin === null) return Infinity;
             return (((gameState.gameMinutes - route.lastReleaseMin) % 1440) + 1440) % 1440;
@@ -10627,10 +10684,8 @@ function computeModalShareBreakdown() {
                 let elapsed = ((gameMinutes - depMin) % 1440 + 1440) % 1440;
                 if (elapsed > 720) return 0; // slot belum tiba
                 const condFactor = 0.4 + ((bus.condition == null ? 100 : bus.condition) / 100) * 0.6;
-                const stepMove = Math.max(1, Math.round((bus.model.speedKmh / 25) * condFactor));
-                const idxPerMin = stepMove / 0.1; // 1 tick = 0.1 menit game pada kecepatan 1x
-                const span = path.length - 1;
-                return Math.floor((elapsed * idxPerMin) % span);
+                const kmPerMin = (bus.model.speedKmh * condFactor * GROUND_SPEED_SCALE) / 60;
+                return pathIdxAtKm(path, elapsed * kmPerMin);
             } catch (e) { return 0; }
         }
 
@@ -10877,7 +10932,7 @@ function computeModalShareBreakdown() {
                 if (bus.opState === 'DISPATCH_TO_START') {
                     setBusVisibilityInDepot(bus, false);
                     const dhPath = (bus.deadheadPath && bus.deadheadPath.length >= 2) ? bus.deadheadPath : [bus.deadheadFrom || homeDepot.coords, path[0]];
-                    const stepKm = (bus.model.speedKmh / 60) * 0.25;
+                    const stepKm = (bus.model.speedKmh / 60) * TICK_GAME_MIN * GROUND_SPEED_SCALE;
                     const adv = advanceDeadhead(bus, dhPath, stepKm);
                     const idx = adv.idx;
                     const prevDhIdx = bus.deadheadPathIdx || 0;
@@ -10942,7 +10997,7 @@ function computeModalShareBreakdown() {
                     }
                     setBusVisibilityInDepot(bus, false);
                     const dhPath = (bus.deadheadPath && bus.deadheadPath.length >= 2) ? bus.deadheadPath : [bus.deadheadFrom || path[bus.pathIdx], homeDepot.coords];
-                    const stepKm = (bus.model.speedKmh / 60) * 0.25;
+                    const stepKm = (bus.model.speedKmh / 60) * TICK_GAME_MIN * GROUND_SPEED_SCALE;
                     const adv = advanceDeadhead(bus, dhPath, stepKm);
                     const idx = adv.idx;
                     const prevDhIdx = bus.deadheadPathIdx || 0;
@@ -11037,15 +11092,16 @@ function computeModalShareBreakdown() {
                 if (busBlockedByLeader(bus)) return;
 
                 const condFactor = 0.4 + (bus.condition / 100) * 0.6;
-                const stepMove = Math.max(1, Math.round((bus.model.speedKmh / 25) * condFactor));
+                const stepKmB = (bus.model.speedKmh / 60) * TICK_GAME_MIN * condFactor * GROUND_SPEED_SCALE;
 
                 const prevIdx = bus.pathIdx;
-                bus.pathIdx += stepMove * bus.direction;
+                const advB = advanceAlongPath(path, prevIdx, bus._carryKm, stepKmB, bus.direction, false);
+                bus.pathIdx = advB.idx; bus._carryKm = advB.carry;
 
                 const safeNewIdx = Math.max(0, Math.min(path.length - 1, bus.pathIdx));
                 const crossedStops = getCrossedStopNodes(bus, prevIdx, safeNewIdx);
                 const didWrap = safeNewIdx >= path.length - 1;
-                const segDistKm = map.distance(path[prevIdx], path[safeNewIdx]) / 1000;
+                const segDistKm = stepKmB;
                 const fuelExpense = segDistKm * bus.model.fuelCostPerKm * opexMult * fuelDiscountMult;
                 
                 gameState.money -= fuelExpense;
@@ -11063,7 +11119,8 @@ function computeModalShareBreakdown() {
                     bus.direction = 1;
                 }
 
-                const currentPos = path[bus.pathIdx];
+                if (bus.pathIdx === 0 && prevIdx !== 0) bus._carryKm = 0;
+                const currentPos = interpAlongPath(path, bus.pathIdx, bus._carryKm, bus.direction);
                 const nextLookIdx = Math.min(path.length - 1, bus.pathIdx + 1);
                 const newHeading = computeSegmentBearingDeg(path[prevIdx], path[nextLookIdx]);
                 const headingChanged = Math.abs((bus.headingDeg || 0) - newHeading) > 8;
@@ -11079,7 +11136,7 @@ function computeModalShareBreakdown() {
                         totB += res.boarded; totA += res.alighted; lastC = c;
                     });
                     if (!didWrap && lastC) {
-                        bus.pathIdx = lastC.idx;
+                        bus.pathIdx = lastC.idx; bus._carryKm = 0;
                         bus.marker.setLatLng(path[bus.pathIdx]);
                     }
                     bus.dwellTicks = Math.min(22, 6 + Math.ceil((totB + totA) / 5));
@@ -16515,6 +16572,58 @@ function computeModalShareBreakdown() {
             else { followTrain(id); closeModal('train-inspect-modal'); }
         }
 
+        // ===== PRIORITAS KERETA: KRL mengalah di stasiun >=3 peron agar kereta prioritas bisa lewat dulu =====
+        const PRIORITY_YIELD_KM = 8;      // kereta prioritas dianggap "mendekat" bila di belakang dalam radius ini
+        const PRIORITY_YIELD_MAX_TICKS = 150; // batas tahan (~15 menit game) supaya tidak tertahan selamanya
+        function trainPriorityRank(tr) {
+            const svc = tr.model && tr.model.trainService;
+            const map = { HSR: 5, KA_JARAK_JAUH: 4, KA_LOKAL: 3, KRL: 2, MRT_LRT: 2, TREM: 1 };
+            if (svc && map[svc]) return map[svc];
+            const v = (tr.model && tr.model.speedKmh) || 80;
+            return v >= 200 ? 5 : v >= 100 ? 4 : v >= 88 ? 3 : 2;
+        }
+        function trainShouldYieldToPriority(tr, line, stOcc) {
+            try {
+                if (tr.endingService || tr.retireNow || !tr.dockedStationId) return false;
+                if ((tr._yieldTicks || 0) >= PRIORITY_YIELD_MAX_TICKS) return false;
+                const myRank = trainPriorityRank(tr);
+                const myNext = trainUpcomingStations(tr, line)[0];
+                const stObj = (gameState.trainStations || []).find(s => s.id === tr.dockedStationId);
+                if (!stObj) return false;
+                const lines = gameState.trainLines || [];
+                const curPos = line.pathCoords[tr.pathIdx] || line.pathCoords[0];
+                const myElev = getTrainCurrentElevation(tr);
+                const canOvertakeHere = (stObj.platforms || 2) >= 3 && (stOcc.get(stObj.id) || 0) < (stObj.platforms || 2);
+                const nextSt = myNext ? (gameState.trainStations || []).find(s => s.id === myNext) : null;
+                const nextIsNarrow = nextSt && (nextSt.platforms || 2) < 3;
+                for (const other of gameState.trains) {
+                    if (other === tr || other.opState !== 'OPERATING') continue;
+                    if (trainPriorityRank(other) <= myRank) continue;
+                    const oLine = lines.find(l => l.id === other.lineId);
+                    if (!oLine || !oLine.pathCoords) continue;
+                    // (a) Sama-sama di stasiun ini dan satu tujuan berikutnya -> prioritas berangkat duluan
+                    if (other.dockedStationId === tr.dockedStationId) {
+                        const oNext = trainUpcomingStations(other, oLine)[0];
+                        if (oNext && myNext && oNext === myNext) return true;
+                        continue;
+                    }
+                    // (b) Prioritas mendekat dari belakang, stasiun berikutnya hanya 2 peron -> tahan di stasiun susul
+                    if (!canOvertakeHere || !nextIsNarrow) continue;
+                    const oStops = oLine.nodes.some(n => n.type === 'STATION' && n.stationId === stObj.id);
+                    if (oStops) continue;
+                    const oPos = oLine.pathCoords[other.pathIdx] || oLine.pathCoords[0];
+                    const dKm = map.distance(curPos, oPos) / 1000;
+                    if (dKm > PRIORITY_YIELD_KM || dKm < 0.05) continue;
+                    if (getTrainCurrentElevation(other) !== myElev) continue;
+                    const bTo = computeSegmentBearingDeg(curPos, oPos);
+                    const behind = Math.abs(((bTo - (tr.headingDeg || 0) + 540) % 360) - 180) > 125;
+                    const sameDir = Math.abs(((other.headingDeg || 0) - (tr.headingDeg || 0) + 540) % 360 - 180) < 60;
+                    if (behind && sameDir) return true;
+                }
+            } catch (e) {}
+            return false;
+        }
+
         function simulateTrainTick(opexMult, fuelDiscountMult) {
             if (!gameState.trains || gameState.trains.length === 0) return;
             const holidayInfo = getActiveHolidayAndMultiplier();
@@ -16587,6 +16696,12 @@ function computeModalShareBreakdown() {
                     tr.dwellTicks -= 1;
                     tr.signalState = 'DWELL_STATION';
                     tr.isOvertaking = false;
+                    if (tr.dwellTicks <= 0 && trainShouldYieldToPriority(tr, line, stationOccupancy)) {
+                        tr.dwellTicks = 1; // tahan di peron, kereta prioritas lewat/berangkat dulu
+                        tr._yieldTicks = (tr._yieldTicks || 0) + 1;
+                        tr.signalState = 'HOLD_PRIORITY';
+                        if (tr.marker) tr.marker.setTooltipContent(`<b>🚆 ${tr.code} • ${tr.model.name} (${tr.coachCount || 8} Grb)</b><br>⏸️ Ditahan di stasiun: mendahulukan kereta prioritas`);
+                    } else if (tr.dwellTicks <= 0) { tr._yieldTicks = 0; }
                     if (tr.dwellTicks <= 0) {
                         if (tr.dockedStationId) {
                             const prevOcc = stationOccupancy.get(tr.dockedStationId) || 1;
@@ -16680,7 +16795,7 @@ function computeModalShareBreakdown() {
                             } else if (distM < 1050) {
                                 // Aspek Sinyal Kuning -> Kurangi kecepatan menjaga jarak aman
                                 tr.signalState = 'YELLOW_CAUTION';
-                                speedFactor = Math.min(speedFactor, 0.55);
+                                // kecepatan tetap normal; pengereman hanya lewat sinyal merah / petak blok
                             }
                         }
                     }
@@ -16694,13 +16809,13 @@ function computeModalShareBreakdown() {
                     return;
                 }
 
-                const stepPts = Math.max(1, Math.round((tr.model.speedKmh / 35) * speedFactor));
+                const stepKmT = (tr.model.speedKmh / 60) * TICK_GAME_MIN * speedFactor * GROUND_SPEED_SCALE;
 
                 // Petak blok: kereta hanya boleh masuk petak (antar stasiun) bila kosong / jalurnya bebas
                 {
                     const pkx = ensureLinePetak(line);
                     if (pkx.petaks.length) {
-                        const tentIdx = (tr.pathIdx + stepPts) % line.pathCoords.length;
+                        const tentIdx = advanceAlongPath(line.pathCoords, tr.pathIdx, tr._carryKm, stepKmT, 1, true).idx;
                         const tOw = pkx.owner[tentIdx], cOw = pkx.owner[Math.min(pkx.owner.length - 1, tr.pathIdx)];
                         if (tOw >= 0 && tOw !== cOw) {
                             const petT = pkx.petaks[tOw];
@@ -16720,12 +16835,13 @@ function computeModalShareBreakdown() {
                     }
                 }
                 const prevIdx = tr.pathIdx;
-                tr.pathIdx = (tr.pathIdx + stepPts) % line.pathCoords.length;
+                const advT = advanceAlongPath(line.pathCoords, prevIdx, tr._carryKm, stepKmT, 1, true);
+                tr.pathIdx = advT.idx; tr._carryKm = advT.carry;
                 if (tr.endingService && line.pattern === 'LOOP' && tr.pathIdx < prevIdx) tr._loopWrapped = true;
                 const newPos = line.pathCoords[tr.pathIdx];
                 const nextPos = line.pathCoords[(tr.pathIdx + 1) % line.pathCoords.length];
 
-                const segKm = map.distance(line.pathCoords[prevIdx], newPos) / 1000;
+                const segKm = stepKmT;
                 const trFuelRate = tr.fuelCostPerKm || tr.model.fuelCostPerKm || 4500;
                 const energyCost = segKm * trFuelRate * opexMult * fuelDiscountMult;
                 gameState.money -= energyCost;
@@ -16738,7 +16854,8 @@ function computeModalShareBreakdown() {
                 if (tr.marker) {
                     const laneHere = getRailLanesAt(newPos);
                     const laneOffM = laneHere >= 4 ? (trainTier(tr) ? 9 : 3) : (laneHere === 2 ? 3 : 0);
-                    tr.marker.setLatLng(laneOffM ? offsetLeftOfHeading(newPos, tr.headingDeg, laneOffM) : newPos);
+                    const dispPos = interpAlongPath(line.pathCoords, tr.pathIdx, tr._carryKm, 1);
+                    tr.marker.setLatLng(laneOffM ? offsetLeftOfHeading(dispPos, tr.headingDeg, laneOffM) : dispPos);
                     tr.marker.setIcon(buildTrainDivIcon(tr, line));
                     tr.marker.setTooltipContent(`<b>🚆 ${tr.code} • ${tr.model.name} (${tr.coachCount || 8} Grb)</b><br>${statusBadgeText} • Pnp: ${tr.onboardPax}/${tr.capacity || tr.model.capacity}`);
                 }
