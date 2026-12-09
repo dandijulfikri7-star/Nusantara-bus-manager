@@ -1635,6 +1635,16 @@
 .floating-route-actions .f-act-btn { width:34px; height:34px; }
 #rail-builder-hud .rail-hud-row:first-child .rail-status-pill { touch-action:none; }
 </style>
+<style>
+.train-station-capsule.wide{background-color:rgba(147,197,253,.55);border:2px solid #1d4ed8;border-radius:6px;box-shadow:0 1px 5px rgba(0,0,0,.45)}
+.train-station-capsule.wide::after{display:none}
+.train-station-capsule.wide.blueprint{background-color:rgba(186,230,253,.5);border-style:dashed}
+.rail-eye-bar{display:flex;flex-wrap:wrap;gap:3px;margin:3px 0 2px}
+.rail-eye-chip{flex:1 1 auto;min-width:34px;padding:3px 4px;font-size:9.5px;font-weight:800;border-radius:6px;border:1px solid #475569;background:#1e293b;color:#e2e8f0;cursor:pointer;line-height:1.2}
+.rail-eye-chip.off{opacity:.45;text-decoration:line-through;background:#0f172a}
+.rail-eye-chip.mode.on{background:linear-gradient(135deg,#f59e0b,#ef4444)!important;color:#fff;border-color:#fde68a}
+#rail-focus-btn.on{background:linear-gradient(135deg,#0ea5e9,#6366f1)!important;color:#fff;border-color:#bae6fd}
+</style>
 </head>
 <body>
 
@@ -1872,6 +1882,15 @@
                         <button type="button" class="rail-elev-chip" data-elev="-2" onclick="setRailElevation(-2)">-2<br><span style="font-size:7.5px; font-weight:500;">Terowongan</span></button>
                     </div>
 
+                    <div id="rail-eye-bar" class="rail-eye-bar">
+                        <button type="button" class="rail-eye-chip" data-eye="2" onclick="toggleRailElevVisible(2)" title="Tampil / sembunyikan elevasi +2">👁 +2</button>
+                        <button type="button" class="rail-eye-chip" data-eye="1" onclick="toggleRailElevVisible(1)" title="Tampil / sembunyikan elevasi +1">👁 +1</button>
+                        <button type="button" class="rail-eye-chip" data-eye="0" onclick="toggleRailElevVisible(0)" title="Tampil / sembunyikan permukaan tanah">👁 0</button>
+                        <button type="button" class="rail-eye-chip" data-eye="-1" onclick="toggleRailElevVisible(-1)" title="Tampil / sembunyikan elevasi -1">👁 -1</button>
+                        <button type="button" class="rail-eye-chip" data-eye="-2" onclick="toggleRailElevVisible(-2)" title="Tampil / sembunyikan elevasi -2">👁 -2</button>
+                        <button type="button" id="rail-focus-btn" class="rail-eye-chip mode" onclick="toggleRailFocusElev()" title="Fokus: hanya elevasi yang dipilih yang tampil & bisa ditempeli">🎯 Fokus</button>
+                        <button type="button" id="rail-manual-btn" class="rail-eye-chip mode" onclick="toggleRailManual()" title="Mode Bebas: ketukan tidak menempel ke rel/titik/stasiun yang sudah ada">✋ Bebas</button>
+                    </div>
                     <div id="rail-type-bar" class="rail-type-bar">
                         <button type="button" class="rail-type-chip active" data-rtype="KA" onclick="setRailBuildType('KA')">🚆 Rel KA</button>
                         <button type="button" class="rail-type-chip" data-rtype="HSR" onclick="setRailBuildType('HSR')">🚄 Kereta Cepat</button>
@@ -8405,6 +8424,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
             }
 
             if (st.marker && map && map.hasLayer(st.marker)) map.removeLayer(st.marker);
+            if (st.fpLayer && map) { try { map.removeLayer(st.fpLayer); } catch (e) {} st.fpLayer = null; }
             gameState.trainStations.splice(idx, 1);
             try { redrawConnectors(); } catch (e) {}
             if (fromModal) closeModal('train-station-modal');
@@ -13161,10 +13181,10 @@ function computeModalShareBreakdown() {
         function getAllSnapCandidateRailLines() {
             const list = [...existingRailSnapPolylines];
             (gameState.railTracks || []).forEach(tk => {
-                if (tk.coords && tk.coords.length >= 2) list.push(tk.coords);
+                if (tk.coords && tk.coords.length >= 2 && railSnapElevOK(tk)) list.push(tk.coords);
             });
             (railBlueprint.segments || []).forEach(seg => {
-                if (seg.coords && seg.coords.length >= 2) list.push(seg.coords);
+                if (seg.coords && seg.coords.length >= 2 && railSnapElevOK(seg)) list.push(seg.coords);
             });
             return list;
         }
@@ -13355,8 +13375,8 @@ function computeModalShareBreakdown() {
                 }
             };
             const pen = (tk) => (preferType && (tk.railType || 'KA') !== preferType) ? 25 : 0;
-            (gameState.railTracks || []).forEach(tk => scan(tk.coords || [], pen(tk)));
-            (railBlueprint.segments || []).forEach(tk => scan(tk.coords || [], pen(tk)));
+            (gameState.railTracks || []).forEach(tk => { if (railElevVisible(tk.elevation)) scan(tk.coords || [], pen(tk)); });
+            (railBlueprint.segments || []).forEach(tk => { if (railElevVisible(tk.elevation)) scan(tk.coords || [], pen(tk)); });
             (existingRailSnapPolylines || []).forEach(l => scan(l, (preferType && preferType !== 'KA') ? 40 : 3));
             return best;
         }
@@ -13389,13 +13409,19 @@ function computeModalShareBreakdown() {
         function snapToRealRailWithMeta(rawCoords) {
             if (!map) return { coords: rawCoords, snapped: false, bearingDeg: 0, lineRef: null, segIdx: -1 };
             const mode = gameState.railSnapMode || 'REAL_RAIL';
+            // Mode Bebas: titik persis di tempat diketuk (tanpa tempel ke rel/titik/stasiun yang ada)
+            if (gameState.railManual && (gameState.railBuilderTool || 'TRACK') === 'TRACK') {
+                return { coords: rawCoords, snapped: false, bearingDeg: 0, lineRef: null, segIdx: -1 };
+            }
 
             // Prioritas 1: Snap tepat ke Stasiun KA terbangun atau blueprint (<= 115m)
             const buildType = gameState.railBuildType || 'KA';
             const isTouchS = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
             for (const st of [...(gameState.trainStations || []), ...(railBlueprint.stations || [])]) {
                 if (st.railType && st.railType !== buildType && gameState.railBuilderTool !== 'STATION') continue;
-                if (map.distance(rawCoords, st.coords) <= (isTouchS ? 55 : 40)) {
+                if (!railElevVisible(st.elevation)) continue;
+                const stSnapM = Math.max(6, Math.min(isTouchS ? 55 : 40, (isTouchS ? 20 : 14) * 40075016 * Math.cos(rawCoords[0] * Math.PI / 180) / (256 * Math.pow(2, map.getZoom()))));
+                if (map.distance(rawCoords, st.coords) <= stSnapM) {
                     return { coords: [...st.coords], snapped: true, isStationSnap: true, bearingDeg: st.bearingDeg || 0, lineRef: null, segIdx: -1 };
                 }
             }
@@ -13404,7 +13430,7 @@ function computeModalShareBreakdown() {
             let midJoint = null;
             if (mode !== 'PARALLEL_RAIL') {
                 const isTouchJ = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
-                const JOINT_M = (isTouchJ ? 26 : 18) * (40075016 * Math.cos(rawCoords[0] * Math.PI / 180) / (256 * Math.pow(2, map.getZoom())));
+                const JOINT_M = (isTouchJ ? 15 : 11) * (40075016 * Math.cos(rawCoords[0] * Math.PI / 180) / (256 * Math.pow(2, map.getZoom())));
                 const jr = findNearestRailEndpoint(rawCoords, JOINT_M, buildType);
                 if (jr) {
                     return { coords: jr.pt, snapped: true, joint: true, bearingDeg: jr.bearing, lineRef: null, segIdx: -1 };
@@ -13493,7 +13519,7 @@ function computeModalShareBreakdown() {
         // ---- Tracing LOKAL (instan, tanpa server): ikuti rel asli OSM + rel buatan sendiri lewat graf rel ----
         let _railGraphSig = '';
         function ensureRailGraphFresh() {
-            const sig = osmRailStore.size + '|' + (gameState.railTracks || []).map(t => t.id + ':' + (t.coords || []).length).join(',') + '|' + (railBlueprint.segments || []).map(t => t.id).join(',');
+            const sig = (gameState.railElevation || 0) + (gameState.railFocusElev ? 'F' : '') + (gameState.railHiddenElevs || []).join('') + '|' + osmRailStore.size + '|' + (gameState.railTracks || []).map(t => t.id + ':' + (t.coords || []).length).join(',') + '|' + (railBlueprint.segments || []).map(t => t.id).join(',');
             if (sig !== _railGraphSig || !stitchedRealRailGraph) { rebuildStitchedRealRailGraph(); _railGraphSig = sig; }
         }
         function projectOnRailLines(coords, maxM) {
@@ -13517,7 +13543,7 @@ function computeModalShareBreakdown() {
             try {
                 if (!sMeta || !eMeta) return null;
                 ensureRailGraphFresh();
-                const sp = projectOnRailLines(sMeta.coords, 45), ep = projectOnRailLines(eMeta.coords, 45);
+                const sp = projectOnRailLines(sMeta.coords, 25), ep = projectOnRailLines(eMeta.coords, 25);
                 if (!sp || !ep) return null;
                 const pts = traceRealRailPath({ coords: sp.pt, lineRef: sp.line, segIdx: sp.i }, { coords: ep.pt, lineRef: ep.line, segIdx: ep.i });
                 if (!pts || !pts.length) return null;
@@ -13548,6 +13574,7 @@ function computeModalShareBreakdown() {
         async function computeSmartRailWaypointsBetween(startMeta, endMeta) {
             const mode = gameState.railSnapMode || 'REAL_RAIL';
             if (!startMeta || !endMeta) return [endMeta.coords];
+            if (gameState.railManual) return [[...endMeta.coords]];   // Mode Bebas: garis lurus ke titik yang diketuk
 
             if (mode === 'ROAD_ALIGN') {
                 const res = await fetchOSRMRoadPath([{ coords: startMeta.coords }, { coords: endMeta.coords }]);
@@ -13643,6 +13670,7 @@ function computeModalShareBreakdown() {
                 interactive: false
             }).addTo(pendingStationPreviewLayer);
 
+            renderStationFootprint(st, true, pendingStationPreviewLayer);
             const icon = buildTrainStationDivIcon(st, map.getZoom(), true);
             const m = L.marker(st.coords, { icon, zIndexOffset: 780 }).addTo(pendingStationPreviewLayer);
             const nearbyPois = findNearbyWalkablePOIs(st.coords);
@@ -13780,7 +13808,7 @@ function computeModalShareBreakdown() {
                 let sharedName = null, sibBest = null;
                 [...(gameState.trainStations || []), ...(railBlueprint.stations || [])].forEach(s0 => {
                     const d0 = map.distance(s0.coords, rawCoords);
-                    if (d0 <= 70 && (!sibBest || d0 < sibBest.d)) sibBest = { d: d0, s: s0 };
+                    if (d0 <= 45 && railElevVisible(s0.elevation) && !gameState.railManual && (!sibBest || d0 < sibBest.d)) sibBest = { d: d0, s: s0 };
                 });
                 if (sibBest) {
                     if ((sibBest.s.railType || 'KA') === myType) {
@@ -14087,6 +14115,7 @@ function computeModalShareBreakdown() {
 
             const zoom = map.getZoom();
             railBlueprint.segments.forEach(seg => {
+                if (!railElevVisible(seg.elevation)) return;
                 const lanesN = seg.lanes || 1, thinK = lanesN > 1 ? 0.62 : 1;
                 railLaneOffsets(lanesN).forEach(off => {
                     const cc = off ? offsetPolylineMeters(seg.coords, off) : seg.coords;
@@ -14096,6 +14125,8 @@ function computeModalShareBreakdown() {
             });
 
             railBlueprint.stations.forEach(st => {
+                if (!railElevVisible(st.elevation)) return;
+                renderStationFootprint(st, true, blueprintRenderLayer);
                 const icon = buildTrainStationDivIcon(st, zoom, true);
                 L.marker(st.coords, { icon, zIndexOffset: 720 }).addTo(blueprintRenderLayer);
             });
@@ -14199,6 +14230,7 @@ function computeModalShareBreakdown() {
                 if (rs0 && !rs0.railType) rs0.railType = st.railType || 'KA';
             });
             (gameState.trainStations || []).forEach(s0 => { if (!s0.manualBearing) alignStationToRail(s0, 60); });
+            refreshStationFootprints();
 
             const builtKm = railBlueprint.segments.reduce((s, x) => s + x.distanceKm, 0);
             const builtStCount = railBlueprint.stations.length;
@@ -14218,12 +14250,14 @@ function computeModalShareBreakdown() {
             const lanes = trackObj.lanes || 1;
             const thin = lanes > 1 ? 0.62 : 1;
             trackObj.layers = [];
+            if (!railElevVisible(trackObj.elevation)) return;
             railLaneOffsets(lanes).forEach(off => {
                 const cc = off ? offsetPolylineMeters(trackObj.coords, off) : trackObj.coords;
                 const sleeper = L.polyline(cc, {
                     color: '#0b1220',
                     weight: (style.weight + 4) * thin,
                     opacity: 0.95,
+                    interactive: false,
                     dashArray: style.dashArray
                 }).addTo(map);
                 const underground = trackObj.elevation < 0;
@@ -14231,10 +14265,11 @@ function computeModalShareBreakdown() {
                     color: rt.color,
                     weight: (trackObj.railType === 'TREM' ? Math.max(3, style.weight - 1.5) : style.weight) * thin,
                     opacity: 1,
+                    interactive: false,
                     dashArray: underground ? '7, 6' : null
                 }).addTo(map);
                 if (!underground) {
-                    const tie = L.polyline(cc, { color: '#ffffff', weight: Math.max(1.5, 2 * thin), opacity: 0.9, dashArray: '2, 9' }).addTo(map);
+                    const tie = L.polyline(cc, { color: '#ffffff', weight: Math.max(1.5, 2 * thin), opacity: 0.9, dashArray: '2, 9', interactive: false }).addTo(map);
                     trackObj.layers.push(tie);
                 }
                 trackObj.layers.push(sleeper, rail);
@@ -14242,7 +14277,7 @@ function computeModalShareBreakdown() {
         }
 
         function handleBulldozeRailAtCoords(rawCoords) {
-            const stIdx = (gameState.trainStations || []).findIndex(st => map.distance(rawCoords, st.coords) < 120);
+            const stIdx = (gameState.trainStations || []).findIndex(st => railElevVisible(st.elevation) && map.distance(rawCoords, st.coords) < 120);
             if (stIdx >= 0) {
                 const st = gameState.trainStations[stIdx];
                 bulldozeTrainStationById(st.id, false);
@@ -14254,7 +14289,7 @@ function computeModalShareBreakdown() {
                 return;
             }
             const tkIdx = (gameState.railTracks || []).findIndex(tk =>
-                (tk.coords || []).some(pt => map.distance(rawCoords, pt) < 120)
+                railElevVisible(tk.elevation) && (tk.coords || []).some(pt => map.distance(rawCoords, pt) < 120)
             );
             if (tkIdx >= 0) {
                 const tk = gameState.railTracks[tkIdx];
@@ -14315,6 +14350,83 @@ function computeModalShareBreakdown() {
         // DESAIN STASIUN KERETA: KOTAK MEMANJANG SESUAI PANJANG GERBONG & JUMLAH PERON (2-6 PERON)
         // & BERUBAH MENJADI TITIK MACAM HALTE BUS SAAT ZOOM OUT
         // ==========================================
+        // ==== BENTUK STASIUN MENGIKUTI REL (seperti video): jalur rel di sekitar stasiun ditebalkan sesuai jumlah peron ====
+        function stationFootprintLines(st) {
+            const c = st.coords, rt = st.railType || 'KA', el = Number(st.elevation || 0);
+            const halfL = (Math.max(2, Math.min(14, st.coachLength || 8)) * 20 + 30) / 2;
+            const kx = 111320 * Math.cos(c[0] * Math.PI / 180), ky = 110540;
+            const toXY = p => [(p[1] - c[1]) * kx, (p[0] - c[0]) * ky];
+            const fromXY = q => [c[0] + q[1] / ky, c[1] + q[0] / kx];
+            const out = []; let laneSpan = 0;
+            const extract = (coords, maxD) => {
+                if (!coords || coords.length < 2) return null;
+                const P = coords.map(toXY);
+                let bi = -1, bt = 0, bd = Infinity;
+                for (let i = 0; i < P.length - 1; i++) {
+                    const ax = P[i][0], ay = P[i][1], dx = P[i + 1][0] - ax, dy = P[i + 1][1] - ay, l2 = dx * dx + dy * dy;
+                    if (!l2) continue;
+                    const t = Math.max(0, Math.min(1, (-ax * dx - ay * dy) / l2));
+                    const d = Math.hypot(ax + t * dx, ay + t * dy);
+                    if (d < bd) { bd = d; bi = i; bt = t; }
+                }
+                if (bi < 0 || bd > maxD) return null;
+                const n0 = [P[bi][0] + (P[bi + 1][0] - P[bi][0]) * bt, P[bi][1] + (P[bi + 1][1] - P[bi][1]) * bt];
+                const walk = (from, step) => {
+                    const res = []; let rem = halfL, cur = n0;
+                    for (let i = from; i >= 0 && i < P.length && rem > 0; i += step) {
+                        const d = Math.hypot(P[i][0] - cur[0], P[i][1] - cur[1]);
+                        if (d >= rem) { const f = rem / d; res.push([cur[0] + (P[i][0] - cur[0]) * f, cur[1] + (P[i][1] - cur[1]) * f]); break; }
+                        res.push(P[i]); rem -= d; cur = P[i];
+                    }
+                    return res;
+                };
+                const pts = [...walk(bi, -1).reverse(), n0, ...walk(bi + 1, 1)];
+                return pts.length >= 2 ? pts.map(fromXY) : null;
+            };
+            [...(gameState.railTracks || []), ...(railBlueprint.segments || [])]
+                .filter(tk => (tk.railType || 'KA') === rt && Number(tk.elevation || 0) === el)
+                .forEach(tk => {
+                    railLaneOffsets(tk.lanes || 1).forEach(off => {
+                        const cc = off ? offsetPolylineMeters(tk.coords, off) : tk.coords;
+                        const seg = extract(cc, 16);
+                        if (seg) { out.push(seg); if (off) laneSpan = Math.max(laneSpan, Math.abs(off) * 2); }
+                    });
+                });
+            if (!out.length) (existingRailSnapPolylines || []).forEach(l => { const seg = extract(l, 14); if (seg) out.push(seg); });
+            out.laneSpan = laneSpan;
+            return out;
+        }
+        function renderStationFootprint(st, isBlueprint, group) {
+            st._fp = false;
+            try {
+                if (!map || !group || map.getZoom() < 14.5) return false;
+                const lines = stationFootprintLines(st);
+                if (!lines.length) return false;
+                const zoom = map.getZoom();
+                const mpp = 40075016 * Math.cos(st.coords[0] * Math.PI / 180) / (256 * Math.pow(2, zoom));
+                const wM = Math.max((st.platforms || 2) * 7 + 10, (lines.laneSpan || 0) + 8);
+                const wPx = Math.max(6, wM / mpp);
+                const base = { interactive: false, lineCap: 'butt', lineJoin: 'round' };
+                L.polyline(lines, { ...base, color: isBlueprint ? '#0284c7' : '#1d4ed8', weight: wPx + 3, opacity: 0.95, dashArray: isBlueprint ? '6, 5' : null }).addTo(group);
+                L.polyline(lines, { ...base, color: isBlueprint ? '#bae6fd' : '#bfdbfe', weight: wPx, opacity: 0.7 }).addTo(group);
+                st._fp = true;
+                return true;
+            } catch (e) { console.warn('renderStationFootprint', e); return false; }
+        }
+        function refreshStationFootprints() {
+            try {
+                if (!map) return;
+                (gameState.trainStations || []).forEach(st => {
+                    if (st.fpLayer) { try { map.removeLayer(st.fpLayer); } catch (e) {} st.fpLayer = null; }
+                    st._fp = false;
+                    if (!railElevVisible(st.elevation)) return;
+                    const g = L.layerGroup().addTo(map);
+                    if (renderStationFootprint(st, false, g)) st.fpLayer = g; else map.removeLayer(g);
+                    if (st.marker) st.marker.setIcon(buildTrainStationDivIcon(st, map.getZoom(), false));
+                });
+            } catch (e) { console.warn('refreshStationFootprints', e); }
+        }
+
         function buildTrainStationDivIcon(station, zoom = 14, isBlueprint = false) {
             const plats = station.platforms || 2;
             if (zoom < 13) {
@@ -14327,9 +14439,18 @@ function computeModalShareBreakdown() {
             }
 
             const coaches = Math.max(2, Math.min(14, station.coachLength || 8));
-            const zoomFactor = zoom >= 16 ? 1.35 : (zoom >= 15 ? 1.15 : 0.92);
-            const lengthPx = Math.round((16 + coaches * 3.4) * zoomFactor);
-            const heightPx = Math.round((8 + plats * 2.2) * zoomFactor);
+            // Ukuran GEOGRAFIS (meter) seperti di video: panjang = gerbong × 20 m + ujung peron, lebar = jumlah peron
+            const lat0 = (station.coords && station.coords[0]) || 0;
+            const mpp = 40075016 * Math.cos(lat0 * Math.PI / 180) / (256 * Math.pow(2, zoom));
+            const lengthPx = Math.round(Math.max(14, Math.min(320, (coaches * 20 + 30) / mpp)));
+            const heightPx = Math.round(Math.max(8, Math.min(70, (plats * 7 + 10) / mpp)));
+            const wide = zoom >= 14.5;
+            let divBg = '';
+            if (wide && plats > 1) {
+                const lines = [];
+                for (let k = 1; k < plats; k++) { const pc = (k / plats * 100).toFixed(2); lines.push(`linear-gradient(to bottom, transparent calc(${pc}% - 0.6px), rgba(30,58,138,.75) calc(${pc}% - 0.6px), rgba(30,58,138,.75) calc(${pc}% + 0.6px), transparent calc(${pc}% + 0.6px))`); }
+                divBg = `background-image:${lines.join(',')};`;
+            }
             const deg = station.bearingDeg || 0;
             const platBadge = plats >= 3 ? ` <span style="color:#4ade80;">[${plats}P]</span>` : '';
             // Label dinamis: tersembunyi di zoom jauh, nama dipersingkat; tampil lengkap di zoom dekat
@@ -14342,7 +14463,7 @@ function computeModalShareBreakdown() {
                 className: '',
                 html: `
                     <div class="train-station-capsule-wrap" style="width:${lengthPx}px; height:${heightPx}px;">
-                        <div class="train-station-capsule ${isBlueprint ? 'blueprint' : ''}" style="width:${lengthPx}px; height:${heightPx}px; transform:rotate(${deg.toFixed(1)}deg); ${plats >= 3 && !isBlueprint ? 'border-color:#16a34a; border-width:2.5px;' : ''}"></div>
+                        <div class="train-station-capsule ${isBlueprint ? 'blueprint' : ''} ${wide ? 'wide' : ''}" style="width:${lengthPx}px; height:${heightPx}px; transform:rotate(${deg.toFixed(1)}deg); ${station._fp ? 'opacity:0;' : ''}${divBg} ${plats >= 3 && !isBlueprint ? 'border-color:#16a34a; border-width:2.5px;' : ''}"></div>
                         ${labelHtml}
                     </div>
                 `,
@@ -14356,6 +14477,7 @@ function computeModalShareBreakdown() {
             gameState.stops.forEach(s => {
                 s.marker.setIcon(getStopLeafletIcon(s.tierLevel, s.isFull, s.name));
             });
+            refreshStationFootprints();
             (gameState.trainStations || []).forEach(st => {
                 if (st.marker) st.marker.setIcon(buildTrainStationDivIcon(st, zoom, false));
             });
@@ -14407,6 +14529,10 @@ function computeModalShareBreakdown() {
                 stObj.coords = [...sibs[0].coords];
             }
 
+            try {
+                stObj.fpLayer = L.layerGroup().addTo(map);
+                if (!renderStationFootprint(stObj, false, stObj.fpLayer)) { map.removeLayer(stObj.fpLayer); stObj.fpLayer = null; }
+            } catch (e) { stObj.fpLayer = null; }
             const marker = L.marker(stObj.coords, {
                 zIndexOffset: 340,
                 icon: buildTrainStationDivIcon(stObj, zoom, false)
@@ -14836,18 +14962,18 @@ function computeModalShareBreakdown() {
             const grid = new Map();
             const CELL = 0.00008; // ~9 m
             const key = (la, ln) => Math.floor(la / CELL) + '_' + Math.floor(ln / CELL);
-            const getNode = (pt) => {
+            const getNode = (pt, elev, isEnd) => {
                 const cx = Math.floor(pt[0] / CELL), cy = Math.floor(pt[1] / CELL);
                 for (let dx = -2; dx <= 2; dx++) for (let dy = -2; dy <= 2; dy++) {
                     const arr = grid.get((cx + dx) + '_' + (cy + dy));
                     if (!arr) continue;
                     for (let k = 0; k < arr.length; k++) {
                         const nd = nodes[arr[k]];
-                        if (Math.abs(nd.coords[0] - pt[0]) < 0.00012 && Math.abs(nd.coords[1] - pt[1]) < 0.00012) return arr[k];
+                        if (Math.abs(nd.coords[0] - pt[0]) < 0.00012 && Math.abs(nd.coords[1] - pt[1]) < 0.00012 && (nd.elev === elev || (isEnd && nd.end))) { if (isEnd) nd.end = true; return arr[k]; }
                     }
                 }
                 const id = nodes.length;
-                nodes.push({ id, coords: [pt[0], pt[1]], adj: [] });
+                nodes.push({ id, coords: [pt[0], pt[1]], adj: [], elev, end: !!isEnd });
                 const kk = key(pt[0], pt[1]);
                 if (!grid.has(kk)) grid.set(kk, []);
                 grid.get(kk).push(id);
@@ -14872,7 +14998,7 @@ function computeModalShareBreakdown() {
                     }
                     let prevPt = i > 0 ? pts[i - 1] : null;
                     for (let q = 0; q < seq.length; q++) {
-                        const id = getNode(seq[q]);
+                        const id = getNode(seq[q], Number(tk.elevation || 0), (i === 0 && q === 0) || (i === pts.length - 1 && q === seq.length - 1));
                         if (prevId >= 0 && id !== prevId) {
                             const d = Math.max(3, map.distance(prevPt || seq[q], seq[q]));
                             nodes[prevId].adj.push({ to: id, dist: d });
@@ -14885,42 +15011,52 @@ function computeModalShareBreakdown() {
             _railGraphCache = { sig, nodes, grid, CELL };
             return _railGraphCache;
         }
-        function railGraphNearestNode(g, pt, maxM) {
-            let best = -1, bd = Infinity;
+        function railGraphNearestNode(g, pt, maxM, elev) {
+            let best = -1, bd = Infinity, bs = Infinity;
+            const pen = (i) => (elev === undefined || g.nodes[i].elev === undefined || g.nodes[i].elev === elev) ? 0 : 30;
             const rings = Math.ceil(maxM / 9) + 1;
             const cx = Math.floor(pt[0] / g.CELL), cy = Math.floor(pt[1] / g.CELL);
             if (rings > 60) {
-                for (let i = 0; i < g.nodes.length; i++) { const d = map.distance(pt, g.nodes[i].coords); if (d < bd) { bd = d; best = i; } }
+                for (let i = 0; i < g.nodes.length; i++) { const d = map.distance(pt, g.nodes[i].coords); if (d + pen(i) < bs) { bs = d + pen(i); bd = d; best = i; } }
                 return bd <= maxM ? { id: best, d: bd } : null;
             }
             for (let dx = -rings; dx <= rings; dx++) for (let dy = -rings; dy <= rings; dy++) {
                 const arr = g.grid.get((cx + dx) + '_' + (cy + dy));
                 if (!arr) continue;
-                arr.forEach(i => { const d = map.distance(pt, g.nodes[i].coords); if (d < bd) { bd = d; best = i; } });
+                arr.forEach(i => { const d = map.distance(pt, g.nodes[i].coords); if (d + pen(i) < bs) { bs = d + pen(i); bd = d; best = i; } });
             }
             return best >= 0 && bd <= maxM ? { id: best, d: bd } : null;
         }
         function findBuiltRailPathBetweenStations(coordA, coordB, railTypeOverride) {
             const rt = railTypeOverride || currentDraftRailType();
-            const ck = rt + '|' + coordA[0].toFixed(5) + ',' + coordA[1].toFixed(5) + '|' + coordB[0].toFixed(5) + ',' + coordB[1].toFixed(5);
+            const stElevAt = (c) => {
+                let b = null, bd = 4;
+                (gameState.trainStations || []).forEach(st => {
+                    const d = map.distance(st.coords, c);
+                    if (d <= bd && (!st.railType || st.railType === rt || !b)) { bd = d; b = st; }
+                });
+                return b ? Number(b.elevation || 0) : undefined;
+            };
+            const eA = stElevAt(coordA), eB = stElevAt(coordB);
+            const ck = rt + '|' + eA + '|' + eB + '|' + coordA[0].toFixed(5) + ',' + coordA[1].toFixed(5) + '|' + coordB[0].toFixed(5) + ',' + coordB[1].toFixed(5);
             const g0 = getRailGraphFor(rt);
             if (_railPathCache.has(ck) && _railGraphCache === g0) {
                 const c = _railPathCache.get(ck);
                 lastRailPathConnected = c.ok;
                 return c.path;
             }
-            const p = _findBuiltRailPathRaw(coordA, coordB, rt);
+            const p = _findBuiltRailPathRaw(coordA, coordB, rt, eA, eB);
             lastRailPathConnected = p.length >= 3;
             if (_railPathCache.size > 400) _railPathCache.clear();
             _railPathCache.set(ck, { path: p, ok: lastRailPathConnected });
             return p;
         }
-        function _findBuiltRailPathRaw(coordA, coordB, railType) {
+        function _findBuiltRailPathRaw(coordA, coordB, railType, elevA, elevB) {
             if (!map) return [coordA, coordB];
             const g = getRailGraphFor(railType);
             const nodes = g.nodes;
             if (nodes.length < 2) return [coordA, coordB];
-            const sA = railGraphNearestNode(g, coordA, 400), sB = railGraphNearestNode(g, coordB, 400);
+            const sA = railGraphNearestNode(g, coordA, 400, elevA), sB = railGraphNearestNode(g, coordB, 400, elevB);
             if (!sA || !sB) return [coordA, coordB];
             const startNode = sA.id, endNode = sB.id;
             if (startNode === endNode) return [coordA, nodes[startNode].coords, coordB];
@@ -15370,6 +15506,93 @@ function computeModalShareBreakdown() {
 
         function getRailType(id) { return RAIL_TYPES[id] || RAIL_TYPES.KA; }
 
+        // ==== ELEVASI BERLAPIS: sembunyikan/fokus elevasi agar bisa membangun di koridor yang sama tanpa terganggu ====
+        function railElevVisible(e) {
+            if (!gameState.isRailBuilderActive) return true;
+            e = Number(e || 0);
+            if (gameState.railFocusElev) return e === Number(gameState.railElevation || 0);
+            return !(gameState.railHiddenElevs || []).includes(e);
+        }
+        // elevasi yang sama dengan elevasi bangun saat ini (untuk tempel/sambung/graf bantu)
+        function railSnapElevOK(tk) {
+            if (!gameState.isRailBuilderActive) return true;
+            const e = Number(tk.elevation || 0);
+            return railElevVisible(e) && e === Number(gameState.railElevation || 0);
+        }
+        function applyRailElevVisibility() {
+            try {
+                if (!map) return;
+                (gameState.railTracks || []).forEach(tk => {
+                    (tk.layers || []).forEach(l => { try { if (map.hasLayer(l)) map.removeLayer(l); } catch (e) {} });
+                    tk.layers = [];
+                    if (railElevVisible(tk.elevation)) drawBuiltRailTrackOnMap(tk);
+                });
+                (gameState.trainStations || []).forEach(st => {
+                    if (!st.marker) return;
+                    const vis = railElevVisible(st.elevation);
+                    if (vis && !map.hasLayer(st.marker)) st.marker.addTo(map);
+                    if (!vis && map.hasLayer(st.marker)) map.removeLayer(st.marker);
+                });
+                if (typeof renderRailBlueprintLayers === 'function') renderRailBlueprintLayers();
+                refreshRailEndpointDots();
+                _railGraphSig = '';
+                refreshStationFootprints();
+            } catch (e) { console.warn('applyRailElevVisibility', e); }
+            refreshRailEyeBar();
+        }
+        function toggleRailElevVisible(e) {
+            e = Number(e);
+            const h = gameState.railHiddenElevs || (gameState.railHiddenElevs = []);
+            const i = h.indexOf(e);
+            if (i >= 0) h.splice(i, 1);
+            else {
+                if (e === Number(gameState.railElevation || 0)) { showToast('Elevasi yang sedang dipakai membangun tidak bisa disembunyikan.'); return; }
+                h.push(e);
+            }
+            gameState.railFocusElev = false;
+            applyRailElevVisibility();
+        }
+        function toggleRailFocusElev() {
+            gameState.railFocusElev = !gameState.railFocusElev;
+            showToast(gameState.railFocusElev ? '🎯 Fokus: hanya elevasi ini yang tampil & bisa ditempeli.' : '👁 Semua elevasi yang tidak disembunyikan tampil kembali.');
+            applyRailElevVisibility();
+        }
+        function toggleRailManual() {
+            gameState.railManual = !gameState.railManual;
+            showToast(gameState.railManual
+                ? '✋ Mode Bebas: ketukan TIDAK menempel ke rel/titik/stasiun yang ada. Garis lurus di titik yang Anda ketuk (sambung otomatis hanya bila ujung ≤6 m dari rel).'
+                : '🧲 Mode Bebas mati: kembali menempel otomatis.');
+            refreshRailEyeBar();
+        }
+        function refreshRailEyeBar() {
+            document.querySelectorAll('#rail-eye-bar .rail-eye-chip').forEach(b => {
+                const e = Number(b.dataset.eye);
+                const vis = railElevVisible(e);
+                b.classList.toggle('off', !vis);
+                b.innerText = (vis ? '👁 ' : '🚫 ') + (e > 0 ? '+' + e : e);
+            });
+            const f = document.getElementById('rail-focus-btn'); if (f) f.classList.toggle('on', !!gameState.railFocusElev);
+            const m = document.getElementById('rail-manual-btn'); if (m) m.classList.toggle('on', !!gameState.railManual);
+        }
+        (function () {
+            const _sre = setRailElevation;
+            setRailElevation = function (v) {
+                const e = Number(v);
+                const h = gameState.railHiddenElevs || [];
+                const wasHidden = h.includes(e);
+                if (wasHidden) gameState.railHiddenElevs = h.filter(x => x !== e);
+                const r = _sre.apply(this, arguments);
+                if (wasHidden || gameState.railFocusElev) applyRailElevVisibility(); else refreshRailEyeBar();
+                return r;
+            };
+            const _trm = toggleRailBuilderMode;
+            toggleRailBuilderMode = function () {
+                const r = _trm.apply(this, arguments);
+                applyRailElevVisibility();
+                return r;
+            };
+        })();
+
         function setRailBuildType(typeId) {
             const t = getRailType(typeId);
             gameState.railBuildType = RAIL_TYPES[typeId] ? typeId : 'KA';
@@ -15394,6 +15617,7 @@ function computeModalShareBreakdown() {
                 const c = tk.coords || [];
                 if (c.length < 2) return;
                 if (railType && (tk.railType || 'KA') !== railType) return;
+                if (!railElevVisible(tk.elevation)) return;
                 out.push({ pt: c[0], bearing: computeSegmentBearingDeg(c[1], c[0]), railType: tk.railType || 'KA', pending });
                 out.push({ pt: c[c.length - 1], bearing: computeSegmentBearingDeg(c[c.length - 2], c[c.length - 1]), railType: tk.railType || 'KA', pending });
             };
@@ -15414,6 +15638,7 @@ function computeModalShareBreakdown() {
             const kx = 111320 * Math.cos(coords[0] * Math.PI / 180), ky = 110540;
             const scan = (tk) => {
                 if (railType && (tk.railType || 'KA') !== railType) return;
+                if (!railSnapElevOK(tk)) return;
                 const c = tk.coords || [];
                 for (let i = 0; i < c.length - 1; i++) {
                     const ax = (c[i][1] - coords[1]) * kx, ay = (c[i][0] - coords[0]) * ky;
@@ -15434,6 +15659,7 @@ function computeModalShareBreakdown() {
             let best = null;
             const kx = 111320 * Math.cos(coords[0] * Math.PI / 180), ky = 110540;
             (gameState.railTracks || []).forEach(tk => {
+                if (!railSnapElevOK(tk)) return;
                 const c = tk.coords || [];
                 for (let i = 0; i < c.length - 1; i++) {
                     const ax = (c[i][1] - coords[1]) * kx, ay = (c[i][0] - coords[0]) * ky;
@@ -15473,6 +15699,30 @@ function computeModalShareBreakdown() {
                 }).addTo(map);
                 railEndpointDotLayers.push(m);
             });
+            // Penanda "Y": ujung satu rel bertemu titik tengah rel lain (percabangan, se-elevasi)
+            try {
+                const info = new Map();
+                const kf = (pt, el) => pt[0].toFixed(5) + ',' + pt[1].toFixed(5) + '|' + el;
+                const all = [...(gameState.railTracks || []), ...(railBlueprint.segments || [])];
+                all.forEach(tk => {
+                    if ((tk.railType || 'KA') !== bt || !railElevVisible(tk.elevation)) return;
+                    const c = tk.coords || [], el = Number(tk.elevation || 0);
+                    c.forEach((pt, i) => {
+                        const k = kf(pt, el);
+                        const o = info.get(k) || info.set(k, { end: 0, mid: 0, pt }).get(k);
+                        if (i === 0 || i === c.length - 1) o.end++; else o.mid++;
+                    });
+                });
+                info.forEach(o => {
+                    if (o.end < 1 || o.mid < 1) return;
+                    const m = L.marker(o.pt, {
+                        interactive: false, zIndexOffset: 660,
+                        icon: L.divIcon({ className: '', iconSize: [20, 20], iconAnchor: [10, 10],
+                            html: '<div style="width:20px;height:20px;border-radius:50%;background:#fff;border:2px solid #16a34a;color:#16a34a;font:900 12px/16px system-ui;text-align:center;box-shadow:0 1px 4px rgba(0,0,0,.45);">Y</div>' })
+                    }).addTo(map);
+                    railEndpointDotLayers.push(m);
+                });
+            } catch (e) { /* abaikan */ }
         }
 
         function findNearestBuiltRailAnchor(coords, maxM) {
@@ -15510,13 +15760,14 @@ function computeModalShareBreakdown() {
                     all.forEach(ot => {
                         if (ot === nt) return;
                         if ((ot.railType || 'KA') !== (nt.railType || 'KA')) return;
+                        if (Number(ot.elevation || 0) !== Number(nt.elevation || 0)) return;
                         const c = ot.coords;
                         for (let i = 0; i < c.length - 1; i++) {
                             const a = toXY(ep, c[i]), b = toXY(ep, c[i + 1]);
                             const dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy;
                             const t = l2 ? Math.max(0, Math.min(1, (-a[0] * dx - a[1] * dy) / l2)) : 0;
                             const d = Math.hypot(a[0] + t * dx, a[1] + t * dy);
-                            if (d <= 10 && (!best || d < best.d)) best = { d, ot, i, t };
+                            if (d <= 6 && (!best || d < best.d)) best = { d, ot, i, t };
                         }
                     });
                     if (!best) return;
