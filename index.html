@@ -2334,6 +2334,7 @@
                         <p style="font-size:11px; color:#64748b; text-align:center; padding:12px;">Belum ada kantor atau pool dibangun. Bangun minimal 1 Garasi/Pool agar armada memiliki pangkalan resmi!</p>
                     </div>
                 </div>
+                <div id="train-depot-panel"></div>
             </div>
 
             <!-- Tab 2: Dealer Bus -->
@@ -2525,6 +2526,10 @@
             <div style="display:flex; gap:8px; margin-bottom:10px;">
                 <button id="btn-follow-bus-modal" style="flex:1;" onclick="toggleFollowFromModal()">🎥 Ikuti Bus Ini di Peta</button>
                 <button class="secondary" id="btn-service-bus-modal" onclick="serviceInspectedBus()">🔧 Servis Bus</button>
+            </div>
+            <div style="display:flex; gap:8px; margin-bottom:10px;">
+                <button class="secondary" style="flex:1;" onclick="storeBusInPool(gameState.inspectingBusId)">🏢 Kirim ke Pool</button>
+                <button class="danger" style="flex:1;" onclick="sellBus(gameState.inspectingBusId)">💰 Jual Bus</button>
             </div>
             <div class="card" style="margin-bottom:10px; background:#131b2e;">
                 <div style="display:flex; justify-content:space-between; margin-bottom:4px; font-size:11px;">
@@ -4960,7 +4965,7 @@ function buildTrainDetailIcon(trainObj, line, zoom) {
             let bestDist = Infinity;
             gameState.depots.forEach(dep => {
                 const meta = getDepotTypeMeta(dep.typeId);
-                const parkedCount = gameState.buses.filter(b => b.homeDepotId === dep.id).length;
+                const parkedCount = gameState.buses.filter(b => b.homeDepotId === dep.id).length + (gameState.storedFleet || []).filter(s => s.kind === 'BUS' && s.depotId === dep.id).length;
                 if (excludeFull && parkedCount >= meta.capacity) return;
                 const d = map ? map.distance(targetCoords, dep.coords) : 0;
                 if (d < bestDist) {
@@ -5450,6 +5455,8 @@ function buildTrainDetailIcon(trainObj, line, zoom) {
             railTracks: [],
             trainStations: [],
             trainDepots: [],
+            storedFleet: [],
+            selectedTrainDepotTier: 'CABANG',
             trainLines: [],
             trains: [],
             isRailBuilderActive: false,
@@ -6226,8 +6233,10 @@ function buildTrainDetailIcon(trainObj, line, zoom) {
                     alightYesterday: st.alightYesterday || 0,
                     destToday: st.destToday || {}
                 })),
+                storedFleet: (gameState.storedFleet || []).map(s => ({ ...s })),
                 trainDepots: (gameState.trainDepots || []).map(td => ({
                     id: td.id,
+                    tier: td.tier || 'CABANG',
                     name: td.name,
                     coords: td.coords,
                     capacity: td.capacity || 24,
@@ -12451,6 +12460,7 @@ function computeModalShareBreakdown() {
                 </div>
                 <div style="display:flex;gap:5px;margin-top:8px;">
                     <button class="secondary" style="flex:1;" onclick="map.setView(${JSON.stringify(v.pos || [0, 0])}, 14); closeModal('airsea-modal')">📍 Ikuti di peta</button>
+                    <button class="secondary" style="flex:1;" onclick="storeAirSeaVehicle('${v.id}')">${m.kind === 'AIR' ? '🛩️ Ke Hangar' : '⚓ Ke Buoy'}</button>
                     <button class="danger" style="flex:1;" onclick="sellAirSeaVehicle('${v.id}')">Jual (70%)</button>
                 </div></div>`;
         }
@@ -12995,7 +13005,7 @@ function computeModalShareBreakdown() {
                 TRACK: '🛤️ Memasang rel',
                 STATION: '🚉 Memasang stasiun',
                 BRANCH: '🔀 Cabang / Percabangan rel',
-                DEPOT: `🏭 Depo KA (${formatJtOrM(getEffectiveTrainDepotCost())})`,
+                DEPOT: `${getTrainDepotTier(gameState.selectedTrainDepotTier).icon} ${getTrainDepotTier(gameState.selectedTrainDepotTier).name} (${formatJtOrM(getTrainDepotTierCost(getTrainDepotTier(gameState.selectedTrainDepotTier)))}) — ketuk di atas rel`,
                 BULLDOZE: '🚜 Hapus rel / stasiun'
             };
             if (badge) badge.innerText = labels[tool] || '🛤️ Memasang rel';
@@ -13795,48 +13805,7 @@ function computeModalShareBreakdown() {
             }
 
             if (tool === 'DEPOT') {
-                const tooClose = (gameState.trainDepots || []).find(d => map.distance(d.coords, rawCoords) < 150);
-                if (tooClose) {
-                    showToast(`Terlalu dekat dengan ${tooClose.name}. Beri jarak minimal 150 m antar depo.`);
-                    return;
-                }
-                const anchor = findNearestBuiltRailAnchor(rawCoords, 300);
-                if (!anchor) {
-                    showToast('🏭 Depo KA harus tersambung ke jaringan rel: ketuk di dekat rel/stasiun yang sudah terbangun (maks. 300 m).');
-                    return;
-                }
-                // posisi depo: 70 m ke samping rel, sisi yang diketuk; rel penghubung (lead track) dibangun otomatis
-                const mPerLat = 110540, mPerLng = 111320 * Math.cos(anchor.pt[0] * Math.PI / 180);
-                const bRad = anchor.bearing * Math.PI / 180;
-                let px = Math.cos(bRad), py = -Math.sin(bRad);
-                const tx = (rawCoords[1] - anchor.pt[1]) * mPerLng, ty = (rawCoords[0] - anchor.pt[0]) * mPerLat;
-                if (px * tx + py * ty < 0) { px = -px; py = -py; }
-                const depotCoords = [anchor.pt[0] + (py * 70) / mPerLat, anchor.pt[1] + (px * 70) / mPerLng];
-                const leadKm = 0.07;
-                const cost = getEffectiveTrainDepotCost() + Math.round(leadKm * getEffectiveElevBaseCostPerKm(0));
-                if (gameState.money < cost) {
-                    showToast(`Kas tidak cukup untuk membangun Depo KA (Butuh ${formatJtOrM(cost)})!`);
-                    return;
-                }
-                gameState.money -= cost;
-                gameState.financeToday.infraExpense += cost;
-                const leadTrack = { id: 'trk_lead_' + Date.now() + Math.floor(Math.random() * 999), coords: [[...anchor.pt], [...depotCoords]], elevation: 0, distanceKm: leadKm, railType: anchor.railType || 'KA', layers: [] };
-                drawBuiltRailTrackOnMap(leadTrack);
-                gameState.railTracks.push(leadTrack);
-                weldNewTracksIntoNetwork([leadTrack]);
-                const areaName = getNearestLocalAreaMeta(rawCoords[0], rawCoords[1]);
-                const depCount = (gameState.trainDepots || []).length + 1;
-                const dep = registerTrainDepot({
-                    name: `Dipo KA ${areaName} #${depCount}`,
-                    coords: depotCoords,
-                    capacity: 24,
-                    anchor: anchor.pt,
-                    bearingDeg: anchor.bearing
-                });
-                updateHUD();
-                renderRailBuilderTabContent();
-                saveGameToLocalStorage(false);
-                showToast(`🏭 ${dep.name} selesai dibangun (${formatJtOrM(cost)})!`);
+                placeTrainDepotOnTrack(rawCoords);
                 return;
             }
 
@@ -15902,7 +15871,7 @@ function computeModalShareBreakdown() {
             s += `</svg>`;
             return s;
         }
-        function buildTrainDepotSVG(parked, cap, level) {
+        function buildTrainDepotSVG(parked, cap, level, label) {
             const W = 160, H = 100;
             let s = `<svg viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg" class="depot-svg">
               <defs><linearGradient id="tdRoof" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#64748b"/><stop offset="1" stop-color="#1e293b"/></linearGradient>
@@ -15925,7 +15894,7 @@ function computeModalShareBreakdown() {
                 s += `<rect x="72" y="${y - 8}" width="40" height="13" rx="2" fill="#0f172a" stroke="#334155"/>`;
                 if (k < parked) s += `<rect x="66" y="${y - 6}" width="52" height="9" rx="2" fill="#f8fafc" stroke="#475569" stroke-width=".7"/><rect x="66" y="${y - 3}" width="52" height="3" fill="#ef4444"/><rect x="108" y="${y - 5}" width="8" height="4" fill="#7dd3fc"/>`;
             }
-            s += `<rect x="52" y="8" width="52" height="11" rx="2" fill="#0f172a" stroke="#38bdf8"/><text x="78" y="16.5" text-anchor="middle" font-size="7.5" font-weight="800" fill="#e0f2fe" font-family="sans-serif">DIPO KA</text>
+            s += `<rect x="52" y="8" width="52" height="11" rx="2" fill="#0f172a" stroke="#38bdf8"/><text x="78" y="16.5" text-anchor="middle" font-size="7.5" font-weight="800" fill="#e0f2fe" font-family="sans-serif">${label || 'DIPO KA'}</text>
               <rect x="10" y="22" width="14" height="30" fill="#94a3b8" stroke="#334155"/><rect x="8" y="19" width="18" height="4" fill="#475569"/>
               <circle cx="150" cy="10" r="4" fill="${parked > 0 ? '#22c55e' : '#f59e0b'}" class="depot-led"/>
               <text x="150" y="96" text-anchor="end" font-size="6" fill="#e2e8f0" font-family="sans-serif">Lv.${level || 1}</text>`;
@@ -15941,16 +15910,6 @@ function computeModalShareBreakdown() {
                 className: 'depot-map-marker',
                 html: `<div class="depot-building" style="width:${w}px; height:${h}px; --dc:${meta.color};">${buildBusDepotSVG(dep.typeId, parked, meta.capacity)}<span class="depot-count">${parked}/${meta.capacity}</span></div>`,
                 iconSize: [w, h], iconAnchor: [w / 2, h * 0.8]
-            });
-        }
-        function getTrainDepotIcon(dep, zoom) {
-            if (zoom < 12.5) return L.divIcon({ className: '', html: `<div class="train-depot-pin">🏭 Dipo KA</div>`, iconSize: [58, 22], iconAnchor: [29, 11] });
-            const parked = (gameState.trains || []).filter(t => (t.homeDepotId === dep.id || (!t.homeDepotId && gameState.trainDepots[0] === dep)) && t.opState === 'AT_DEPOT').length;
-            const w = zoom >= 15 ? 124 : 80, h = Math.round(w * 100 / 160);
-            return L.divIcon({
-                className: '',
-                html: `<div class="depot-building train" style="width:${w}px; height:${h}px; --dc:#38bdf8;">${buildTrainDepotSVG(parked, dep.capacity, dep.level)}<span class="depot-count">${parked}/${dep.capacity}</span></div>`,
-                iconSize: [w, h], iconAnchor: [w / 2, h * 0.7]
             });
         }
         function refreshAllDepotVisuals() {
@@ -15977,42 +15936,6 @@ function computeModalShareBreakdown() {
             document.getElementById('train-depot-modal').style.display = 'flex';
             refreshTrainDepotInspector();
         }
-        function trainDepotUpgradeCost(dep) { return Math.round(getEffectiveTrainDepotCost() * 0.6 * (dep.level || 1)); }
-        function refreshTrainDepotInspector() {
-            const dep = (gameState.trainDepots || []).find(d => d.id === gameState.inspectingTrainDepotId);
-            const modal = document.getElementById('train-depot-modal');
-            if (!dep || !modal || modal.style.display !== 'flex') return;
-            const trains = (gameState.trains || []).filter(t => t.homeDepotId === dep.id || (!t.homeDepotId && gameState.trainDepots[0] === dep));
-            const parked = trains.filter(t => t.opState === 'AT_DEPOT');
-            const lvl = dep.level || 1;
-            const up = trainDepotUpgradeCost(dep);
-            document.getElementById('tdepot-title').innerText = `🏭 ${dep.name}`;
-            document.getElementById('tdepot-body').innerHTML = `
-                <div class="depot-showroom">${buildTrainDepotSVG(parked.length, dep.capacity, lvl)}</div>
-                <div class="lini-stat-row"><span>Kapasitas</span><strong>${trains.length} / ${dep.capacity} rangkaian</strong></div>
-                <div class="lini-stat-row"><span>Sedang parkir / perawatan</span><strong>${parked.length}</strong></div>
-                <div class="lini-stat-row"><span>Sedang beroperasi</span><strong>${trains.length - parked.length}</strong></div>
-                <div class="lini-stat-row"><span>Sambungan rel</span><strong style="color:${dep.anchor ? '#4ade80' : '#f87171'};">${dep.anchor ? '✅ Tersambung ke jaringan rel' : '⚠️ Belum tersambung'}</strong></div>
-                <div class="lini-stat-row"><span>Level bangunan</span><strong>Lv.${lvl} / 5</strong></div>
-                <div style="margin:8px 0;">${trains.length ? trains.map(t => `<span class="active-fleet-chip" style="cursor:pointer;" onclick="closeModal('train-depot-modal'); openTrainInspector('${t.id}')">🚆 <b>${t.code}</b> • ${t.opState === 'AT_DEPOT' ? '🅿️' : '🟢'}</span>`).join(' ') : '<span style="font-size:10px; color:#94a3b8;">Belum ada kereta berbasis di depo ini.</span>'}</div>
-                <div style="display:flex; gap:6px; flex-wrap:wrap;">
-                    <button class="success" style="flex:1;" ${lvl >= 5 ? 'disabled' : ''} onclick="upgradeTrainDepot('${dep.id}')">⬆️ Perluas +12 unit (${formatJtOrM(up)})</button>
-                    <button class="secondary" onclick="closeModal('train-depot-modal'); map.setView(gameState.trainDepots.find(d=>d.id==='${dep.id}').coords, Math.max(map.getZoom(), 16)); if (window.innerWidth <= 768) toggleSidebar(false);">🎯 Peta</button>
-                    <button class="danger" onclick="closeModal('train-depot-modal'); bulldozeTrainDepotById('${dep.id}')">🚜 Bongkar</button>
-                </div>`;
-        }
-        function upgradeTrainDepot(depId) {
-            const dep = (gameState.trainDepots || []).find(d => d.id === depId);
-            if (!dep || (dep.level || 1) >= 5) return;
-            const cost = trainDepotUpgradeCost(dep);
-            if (gameState.money < cost) { showToast(`Kas tidak cukup (butuh ${formatJtOrM(cost)})!`); return; }
-            gameState.money -= cost; gameState.financeToday.infraExpense += cost;
-            dep.level = (dep.level || 1) + 1; dep.capacity += 12;
-            if (dep.marker) dep.marker.setIcon(getTrainDepotIcon(dep, map.getZoom()));
-            updateHUD(); refreshTrainDepotInspector(); saveGameToLocalStorage(false);
-            showToast(`⬆️ ${dep.name} diperluas (kapasitas ${dep.capacity}).`);
-        }
-
         // ==========================================
         // DIAGRAM RUTE: transit & POI per perhentian
         // ==========================================
@@ -16052,7 +15975,8 @@ function computeModalShareBreakdown() {
                 id: depId,
                 name: data.name,
                 coords: [...data.coords],
-                capacity: data.capacity || 24,
+                tier: data.tier || 'CABANG',
+                capacity: data.capacity || getTrainDepotTier(data.tier || 'CABANG').capacity,
                 level: data.level || 1,
                 anchor: data.anchor ? [...data.anchor] : null,
                 bearingDeg: data.bearingDeg || 0,
@@ -16071,6 +15995,546 @@ function computeModalShareBreakdown() {
             depObj.marker = marker;
             gameState.trainDepots.push(depObj);
             return depObj;
+        }
+
+        // ==========================================================
+        // v4.4 — DEPO KERETA BERTINGKAT + SIMPAN/JUAL ARMADA + ANTI-MENUMPUK
+        // Tingkat: Jalur Parkir KA -> Depo Cabang -> Depo Induk
+        // Depo HANYA bisa dibangun tepat di atas jalur rel yang sudah ada.
+        // ==========================================================
+        const TRAIN_DEPOT_TIERS = [
+            { id: 'PARKIR', name: 'Jalur Parkir KA', short: 'Parkir', label: 'PARKIR KA', icon: '🅿️', color: '#94a3b8', capacity: 4, costMult: 0.22, repairRate: 0.03, minGap: 60, desc: 'Sepur parkir sederhana di atas jalur. Hanya menyimpan rangkaian; perawatan sangat lambat.' },
+            { id: 'CABANG', name: 'Depo Cabang', short: 'Cabang', label: 'DIPO CABANG', icon: '🏭', color: '#38bdf8', capacity: 12, costMult: 1, repairRate: 0.08, minGap: 150, desc: 'Parkir + bengkel ringan. Kondisi kereta pulih ±2,5× lebih cepat.' },
+            { id: 'INDUK', name: 'Depo Induk', short: 'Induk', label: 'DIPO INDUK', icon: '🏢', color: '#c084fc', capacity: 32, costMult: 3.2, repairRate: 0.16, minGap: 250, desc: 'Pusat perawatan besar. Kapasitas terbesar & pemulihan kondisi tercepat.' }
+        ];
+        function getTrainDepotTier(id) { return TRAIN_DEPOT_TIERS.find(t => t.id === id) || TRAIN_DEPOT_TIERS[1]; }
+        function getTrainDepotTierCost(tier) { return Math.max(1000000, Math.round((getEffectiveTrainDepotCost() * tier.costMult) / 250000) * 250000); }
+        function trainDepotUpgradeCost(dep) {
+            const i = TRAIN_DEPOT_TIERS.findIndex(t => t.id === (dep.tier || 'CABANG'));
+            const next = TRAIN_DEPOT_TIERS[i + 1];
+            if (!next) return 0;
+            return Math.max(500000, getTrainDepotTierCost(next) - Math.round(getTrainDepotTierCost(TRAIN_DEPOT_TIERS[i]) * 0.5));
+        }
+
+        // ---------- hitung isi depo ----------
+        function trainDepotAssigned(dep) { return (gameState.trains || []).filter(t => t.homeDepotId === dep.id); }
+        function trainDepotStoredList(dep) { return (gameState.storedFleet || []).filter(s => s.kind === 'TRAIN' && s.depotId === dep.id); }
+        function trainDepotLoad(dep) { return trainDepotAssigned(dep).length + trainDepotStoredList(dep).length; }
+        function trainDepotParkedCount(dep) { return trainDepotAssigned(dep).filter(t => t.opState === 'AT_DEPOT').length + trainDepotStoredList(dep).length; }
+        function trainDepotRepairRate(dep) { return dep ? getTrainDepotTier(dep.tier).repairRate : 0.02; }
+
+        // ---------- geometri ----------
+        function pathNearest(path, coords, step) {
+            let bi = 0, bd = Infinity;
+            const k = Math.cos(coords[0] * Math.PI / 180), s = step || 1;
+            for (let i = 0; i < path.length; i += s) {
+                const dy = (path[i][0] - coords[0]) * 110540, dx = (path[i][1] - coords[1]) * 111320 * k;
+                const d = dx * dx + dy * dy;
+                if (d < bd) { bd = d; bi = i; }
+            }
+            return { idx: bi, dist: Math.sqrt(bd) };
+        }
+        function findNearestTrackPoint(coords, maxM) {
+            let best = null;
+            const k = Math.cos(coords[0] * Math.PI / 180);
+            const toXY = (p) => [(p[1] - coords[1]) * 111320 * k, (p[0] - coords[0]) * 110540];
+            (gameState.railTracks || []).forEach(tk => {
+                const c = tk.coords || [];
+                for (let i = 0; i < c.length - 1; i++) {
+                    const a = toXY(c[i]), b = toXY(c[i + 1]);
+                    const dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy;
+                    const t = l2 ? Math.max(0, Math.min(1, (-a[0] * dx - a[1] * dy) / l2)) : 0;
+                    const d = Math.hypot(a[0] + t * dx, a[1] + t * dy);
+                    if (d <= maxM && (!best || d < best.dist)) {
+                        best = { dist: d, pt: [c[i][0] + (c[i + 1][0] - c[i][0]) * t, c[i][1] + (c[i + 1][1] - c[i][1]) * t], bearing: computeSegmentBearingDeg(c[i], c[i + 1]), railType: tk.railType || 'KA' };
+                    }
+                }
+            });
+            return best;
+        }
+        function trainDepotServesLine(dep, line) {
+            if (!dep || !line || !line.pathCoords || line.pathCoords.length < 2) return false;
+            return pathNearest(line.pathCoords, dep.coords, 2).dist <= 250;
+        }
+        function findTrainDepotForLine(line, ignoreTrain) {
+            let best = null, bd = Infinity;
+            (gameState.trainDepots || []).forEach(dep => {
+                let load = trainDepotLoad(dep);
+                if (ignoreTrain && ignoreTrain.homeDepotId === dep.id) load -= 1;
+                if (load >= dep.capacity) return;
+                if (!line || !line.pathCoords || line.pathCoords.length < 2) return;
+                const r = pathNearest(line.pathCoords, dep.coords, 2);
+                if (r.dist > 250) return;
+                if (r.dist < bd) { bd = r.dist; best = dep; }
+            });
+            return best;
+        }
+
+        // ---------- siklus parkir / keluar depo ----------
+        function trainEnterDepot(tr, line) {
+            tr._parked = true;
+            let dep = (gameState.trainDepots || []).find(d => d.id === tr.homeDepotId);
+            if (!dep || !trainDepotServesLine(dep, line) || trainDepotLoad(dep) > dep.capacity) dep = findTrainDepotForLine(line, tr);
+            tr.homeDepotId = dep ? dep.id : null;
+            tr._parkIdx = dep ? pathNearest(line.pathCoords, dep.coords, 1).idx : 0;
+            // antrean keluar: tiap rangkaian menunggu sebesar headway x urutan, supaya tidak berangkat bersamaan
+            const rank = (gameState.trains || []).filter(t => t.id !== tr.id && t.lineId === line.id && t._parked).length;
+            tr._releaseWait = Math.min(900, Math.round(rank * Math.max(2, line.headway || 10) / TICK_GAME_MIN));
+            if (typeof refreshAllDepotVisuals === 'function') refreshAllDepotVisuals();
+        }
+        function trainReadyToLeaveDepot(tr, line) {
+            if (tr._releaseWait > 0) { tr._releaseWait -= 1; return false; }
+            tr._releaseWait = 0;
+            tr._parked = false;
+            const idx = Math.max(0, Math.min(line.pathCoords.length - 1, tr._parkIdx || 0));
+            tr.pathIdx = idx; tr._carryKm = 0;
+            tr.lastStationId = null; tr.dockedStationId = null; tr.dwellTicks = 0; tr.seqPtr = null;
+            tr.signalState = 'GREEN';
+            if (tr.marker) { tr.marker.setLatLng(line.pathCoords[idx]); tr.marker.setIcon(buildTrainDivIcon(tr, line)); }
+            if (typeof refreshAllDepotVisuals === 'function') refreshAllDepotVisuals();
+            return true;
+        }
+        function trainParkedStatusText(tr) {
+            const dep = (gameState.trainDepots || []).find(d => d.id === tr.homeDepotId);
+            if (!dep) return '💤 Parkir di jalur ujung (belum ada depo) — bangun Depo / Jalur Parkir KA';
+            const w = tr._releaseWait > 0 ? ` • antre keluar ±${Math.ceil(tr._releaseWait * TICK_GAME_MIN)} mnt` : '';
+            return `🅿️ Parkir di ${dep.name}${w}`;
+        }
+
+        // Urai kereta yang menumpuk di satu titik (misal dari save lama)
+        function spreadStackedTrains() {
+            let moved = 0;
+            (gameState.trainLines || []).forEach(line => {
+                if (!line.pathCoords || line.pathCoords.length < 4) return;
+                const ts = (gameState.trains || []).filter(t => t.lineId === line.id && t.opState === 'OPERATING');
+                if (ts.length < 2) return;
+                const idxs = ts.map(t => t.pathIdx || 0).sort((a, b) => a - b);
+                let stacked = false;
+                for (let i = 1; i < idxs.length; i++) if (idxs[i] - idxs[i - 1] <= 3) stacked = true;
+                if (!stacked) return;
+                const n = line.pathCoords.length;
+                ts.forEach((t, i) => {
+                    t.pathIdx = Math.floor((i / ts.length) * n) % n;
+                    t._carryKm = 0; t.dwellTicks = 0; t.dockedStationId = null; t.lastStationId = null; t.signalState = 'GREEN';
+                    if (t.marker) { t.marker.setLatLng(line.pathCoords[t.pathIdx]); t.marker.setIcon(buildTrainDivIcon(t, line)); }
+                    moved++;
+                });
+            });
+            return moved;
+        }
+        function spreadStackedTrainsUI() {
+            const n = spreadStackedTrains();
+            showToast(n > 0 ? `🔀 ${n} rangkaian kereta disebar merata di sepanjang lini.` : '✅ Tidak ada kereta yang menumpuk.');
+            saveGameToLocalStorage(false);
+        }
+
+        // ---------- membangun depo (wajib di atas jalur) ----------
+        function selectTrainDepotTier(id) { gameState.selectedTrainDepotTier = id; renderTrainDepotPanel(); }
+        function startTrainDepotPlacement() {
+            const tier = getTrainDepotTier(gameState.selectedTrainDepotTier);
+            if ((gameState.railTracks || []).length === 0) {
+                showToast('🛤️ Belum ada jalur rel. Bangun rel dulu — depo hanya bisa dibangun di atas jalur.');
+                return;
+            }
+            toggleRailBuilderMode(true);
+            setRailBuilderTool('DEPOT');
+            showToast(`${tier.icon} Ketuk tepat di atas rel untuk membangun ${tier.name} (${formatJtOrM(getTrainDepotTierCost(tier))}).`);
+            if (window.innerWidth <= 768) { try { toggleSidebar(false); } catch (e) {} }
+        }
+        function placeTrainDepotOnTrack(rawCoords) {
+            const tier = getTrainDepotTier(gameState.selectedTrainDepotTier);
+            const anchor = findNearestTrackPoint(rawCoords, 60);
+            if (!anchor) {
+                showToast('🛤️ Depo hanya bisa dibangun di atas jalur rel. Sediakan jalurnya dulu, lalu ketuk tepat di atas rel (maks. 60 m).');
+                return;
+            }
+            const stNear = (gameState.trainStations || []).find(s => map.distance(s.coords, anchor.pt) < 120);
+            if (stNear) { showToast(`Terlalu dekat dengan ${stNear.name}. Geser ke jalur di luar area stasiun (min. 120 m).`); return; }
+            const tooClose = (gameState.trainDepots || []).find(d => map.distance(d.coords, anchor.pt) < tier.minGap);
+            if (tooClose) { showToast(`Terlalu dekat dengan ${tooClose.name}. ${tier.name} butuh jarak min. ${tier.minGap} m.`); return; }
+            const cost = getTrainDepotTierCost(tier);
+            if (gameState.money < cost) { showToast(`Kas tidak cukup untuk ${tier.name} (butuh ${formatJtOrM(cost)})!`); return; }
+            gameState.money -= cost;
+            gameState.financeToday.infraExpense += cost;
+            const areaName = getNearestLocalAreaMeta(anchor.pt[0], anchor.pt[1]);
+            const n = (gameState.trainDepots || []).filter(d => (d.tier || 'CABANG') === tier.id).length + 1;
+            const dep = registerTrainDepot({ name: `${tier.name} ${areaName} #${n}`, coords: anchor.pt, capacity: tier.capacity, tier: tier.id, anchor: anchor.pt, bearingDeg: anchor.bearing });
+            updateHUD();
+            try { renderRailBuilderTabContent(); } catch (e) {}
+            renderDepotsList();
+            saveGameToLocalStorage(false);
+            showToast(`${tier.icon} ${dep.name} selesai dibangun (${formatJtOrM(cost)}) • kapasitas ${tier.capacity} rangkaian.`);
+        }
+
+        // ---------- panel di tab Kantor/Pool ----------
+        function renderTrainDepotPanel() {
+            const host = document.getElementById('train-depot-panel');
+            if (!host) return;
+            const sel = getTrainDepotTier(gameState.selectedTrainDepotTier).id;
+            const depots = gameState.trainDepots || [];
+            const stored = (gameState.storedFleet || []).filter(s => s.kind === 'TRAIN').length;
+            const noDepotTrains = (gameState.trains || []).filter(t => !t.homeDepotId).length;
+            host.innerHTML = `
+                <div class="card" style="border-color:#38bdf8; background:#131b2e;">
+                    <div class="card-header">
+                        <h3 style="font-size:12.5px; color:#38bdf8;">🚆 Depo & Parkir Kereta Api</h3>
+                        <span class="badge badge-akap">${depots.length} lokasi</span>
+                    </div>
+                    <p style="font-size:10.5px; color:#cbd5e1; line-height:1.4;">Kereta di luar jam operasi <b>masuk depo</b> (bukan menumpuk di stasiun ujung) dan keluar bergantian sesuai headway. Depo <b>hanya bisa dibangun di atas jalur rel</b> yang sudah ada.</p>
+                    <div class="depot-tier-grid" style="margin-top:6px;">
+                        ${TRAIN_DEPOT_TIERS.map(t => `
+                            <div class="depot-option-card ${t.id === sel ? 'selected' : ''}" onclick="selectTrainDepotTier('${t.id}')">
+                                <div style="font-weight:800; font-size:11.5px;">${t.icon} ${t.name}</div>
+                                <div style="font-size:10px; color:#94a3b8; margin:2px 0;">${t.desc}</div>
+                                <div style="font-size:10.5px;">Kapasitas <b>${t.capacity}</b> • <b style="color:#facc15;">${formatJtOrM(getTrainDepotTierCost(t))}</b></div>
+                            </div>`).join('')}
+                    </div>
+                    <div style="display:flex; gap:6px; margin-top:8px; flex-wrap:wrap;">
+                        <button class="warning" style="flex:1;" onclick="startTrainDepotPlacement()">📍 Pilih Lokasi di Jalur Rel</button>
+                        <button class="secondary" onclick="spreadStackedTrainsUI()" title="Sebar kereta yang menumpuk di satu titik">🔀 Urai Kereta Menumpuk</button>
+                    </div>
+                    ${noDepotTrains > 0 ? `<p style="font-size:10px; color:#facc15; margin-top:6px;">⚠️ ${noDepotTrains} rangkaian belum punya depo (parkir di jalur ujung & keluar bergantian).</p>` : ''}
+                </div>
+                <div class="card">
+                    <div class="card-header"><h4 style="font-size:11.5px; color:#38bdf8;">🏭 Daftar Depo / Jalur Parkir KA</h4><span style="font-size:10px; color:#94a3b8;">Disimpan: ${stored} KA</span></div>
+                    <div style="display:flex; flex-direction:column; gap:6px;">
+                        ${depots.length ? depots.map(d => {
+                            const t = getTrainDepotTier(d.tier);
+                            const lines = (gameState.trainLines || []).filter(l => trainDepotServesLine(d, l));
+                            return `<div class="card" style="border-left:4px solid ${t.color}; cursor:pointer; padding:7px;" onclick="openTrainDepotInspector('${d.id}')">
+                                <div style="display:flex; justify-content:space-between; font-size:11.5px;"><b>${t.icon} ${d.name}</b><span style="color:${t.color};">${trainDepotLoad(d)}/${d.capacity}</span></div>
+                                <div style="font-size:10px; color:#94a3b8;">${t.name} • ${lines.length ? 'Melayani: ' + lines.map(l => l.signageText).join(', ') : '⚠️ Belum dilewati lini manapun'}</div>
+                            </div>`;
+                        }).join('') : '<p style="font-size:11px; color:#64748b; text-align:center; padding:10px;">Belum ada depo kereta. Bangun jalur rel dulu, lalu pilih lokasi di atas rel.</p>'}
+                    </div>
+                </div>`;
+        }
+        (function hookRenderDepotsList() {
+            const orig = renderDepotsList;
+            renderDepotsList = function () { orig.apply(this, arguments); try { renderTrainDepotPanel(); } catch (e) { console.warn(e); } };
+        })();
+
+        // ---------- ikon peta depo ----------
+        function getTrainDepotIcon(dep, zoom) {
+            const tier = getTrainDepotTier(dep.tier);
+            if (zoom < 12.5) return L.divIcon({ className: '', html: `<div class="train-depot-pin" style="background:#0f172a; border-color:${tier.color};">${tier.icon} ${tier.short}</div>`, iconSize: [78, 22], iconAnchor: [39, 11] });
+            const parked = trainDepotParkedCount(dep);
+            const w = zoom >= 15 ? 124 : 80, h = Math.round(w * 100 / 160);
+            const lvl = TRAIN_DEPOT_TIERS.findIndex(t => t.id === tier.id) + 1;
+            return L.divIcon({
+                className: '',
+                html: `<div class="depot-building train" style="width:${w}px; height:${h}px; --dc:${tier.color};">${buildTrainDepotSVG(Math.min(3, parked), dep.capacity, lvl, tier.label)}<span class="depot-count">${trainDepotLoad(dep)}/${dep.capacity}</span></div>`,
+                iconSize: [w, h], iconAnchor: [w / 2, h * 0.7]
+            });
+        }
+
+        // ---------- inspector depo kereta ----------
+        function refreshTrainDepotInspector() {
+            const dep = (gameState.trainDepots || []).find(d => d.id === gameState.inspectingTrainDepotId);
+            const modal = document.getElementById('train-depot-modal');
+            if (!dep || !modal || modal.style.display !== 'flex') return;
+            const tier = getTrainDepotTier(dep.tier);
+            const ti = TRAIN_DEPOT_TIERS.findIndex(t => t.id === tier.id);
+            const next = TRAIN_DEPOT_TIERS[ti + 1];
+            const assigned = trainDepotAssigned(dep), stored = trainDepotStoredList(dep);
+            const parked = assigned.filter(t => t.opState === 'AT_DEPOT');
+            const lines = (gameState.trainLines || []).filter(l => trainDepotServesLine(dep, l));
+            const upCost = next ? trainDepotUpgradeCost(dep) : 0;
+            const lineOpts = (gameState.trainLines || []).map(l => `<option value="${l.id}">${l.signageText} ${l.name}</option>`).join('');
+            document.getElementById('tdepot-title').innerText = `${tier.icon} ${dep.name}`;
+            document.getElementById('tdepot-body').innerHTML = `
+                <div class="depot-showroom">${buildTrainDepotSVG(Math.min(3, parked.length + stored.length), dep.capacity, ti + 1, tier.label)}</div>
+                <div class="lini-stat-row"><span>Tingkat</span><strong style="color:${tier.color};">${tier.name}</strong></div>
+                <div class="lini-stat-row"><span>Kapasitas</span><strong>${assigned.length + stored.length} / ${dep.capacity} rangkaian</strong></div>
+                <div class="lini-stat-row"><span>Parkir / dirawat sekarang</span><strong>${parked.length}</strong></div>
+                <div class="lini-stat-row"><span>Disimpan (nonaktif)</span><strong>${stored.length}</strong></div>
+                <div class="lini-stat-row"><span>Pemulihan kondisi</span><strong>${tier.repairRate.toFixed(2)}%/tick</strong></div>
+                <div class="lini-stat-row"><span>Melayani lini</span><strong style="color:${lines.length ? '#4ade80' : '#f87171'};">${lines.length ? lines.map(l => l.signageText).join(', ') : '⚠️ tidak ada lini lewat'}</strong></div>
+                <div style="margin:8px 0;">${assigned.length ? assigned.map(t => `<span class="active-fleet-chip" style="cursor:pointer;" onclick="closeModal('train-depot-modal'); openTrainInspector('${t.id}')">🚆 <b>${t.code}</b> • ${t.opState === 'AT_DEPOT' ? '🅿️' : '🟢'}</span>`).join(' ') : '<span style="font-size:10px; color:#94a3b8;">Belum ada kereta berbasis di depo ini.</span>'}</div>
+                ${stored.length ? `<div style="font-size:11px; font-weight:800; color:#facc15; margin:6px 0 3px;">📦 Armada Disimpan</div>` + stored.map(s => {
+                    const m = BUS_MODELS.find(x => x.id === s.modelId);
+                    return `<div class="card" style="padding:6px; margin-bottom:5px; font-size:10.5px;">
+                        <div>🚆 <b>${s.code}</b> • ${m ? m.name : s.modelId} • ${s.coachCount} grb • kondisi ${Math.floor(s.condition)}%</div>
+                        <div style="display:flex; gap:4px; margin-top:4px;">
+                            <select id="sel-line-${s.sid}" style="flex:1; font-size:10px;">${lineOpts || '<option value="">(belum ada lini)</option>'}</select>
+                            <button class="success" style="font-size:10px; padding:3px 6px;" onclick="activateStoredFleet('${s.sid}')">▶️ Aktifkan</button>
+                            <button class="danger" style="font-size:10px; padding:3px 6px;" onclick="sellStoredFleet('${s.sid}')">💰 ${formatJtOrM(storedFleetSellValue(s))}</button>
+                        </div></div>`;
+                }).join('') : ''}
+                <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:6px;">
+                    ${next ? `<button class="success" style="flex:1;" onclick="upgradeTrainDepot('${dep.id}')">⬆️ Naik ke ${next.name} (${formatJtOrM(upCost)})</button>` : '<span style="flex:1; font-size:10.5px; color:#c084fc; align-self:center;">✨ Tingkat tertinggi</span>'}
+                    <button class="secondary" onclick="closeModal('train-depot-modal'); map.setView(gameState.trainDepots.find(d=>d.id==='${dep.id}').coords, Math.max(map.getZoom(), 16)); if (window.innerWidth <= 768) toggleSidebar(false);">🎯 Peta</button>
+                    <button class="danger" onclick="closeModal('train-depot-modal'); bulldozeTrainDepotById('${dep.id}')">🚜 Bongkar</button>
+                </div>`;
+        }
+        function upgradeTrainDepot(depId) {
+            const dep = (gameState.trainDepots || []).find(d => d.id === depId);
+            if (!dep) return;
+            const ti = TRAIN_DEPOT_TIERS.findIndex(t => t.id === (dep.tier || 'CABANG'));
+            const next = TRAIN_DEPOT_TIERS[ti + 1];
+            if (!next) return;
+            const cost = trainDepotUpgradeCost(dep);
+            if (gameState.money < cost) { showToast(`Kas tidak cukup (butuh ${formatJtOrM(cost)})!`); return; }
+            gameState.money -= cost; gameState.financeToday.infraExpense += cost;
+            dep.tier = next.id; dep.capacity = Math.max(dep.capacity, next.capacity); dep.level = ti + 2;
+            if (dep.marker) dep.marker.setIcon(getTrainDepotIcon(dep, map.getZoom()));
+            updateHUD(); refreshTrainDepotInspector(); renderDepotsList(); saveGameToLocalStorage(false);
+            showToast(`⬆️ ${dep.name} naik tingkat menjadi ${next.name} (kapasitas ${dep.capacity}).`);
+        }
+
+        // ==========================================================
+        // MENGHAPUS ARMADA: JUAL / KIRIM KE POOL, DEPO, HANGAR, BUOY
+        // Armada tersimpan dikeluarkan dari simulasi (tak ada biaya & tak ada pergerakan)
+        // dan bisa diaktifkan lagi tanpa membeli baru.
+        // ==========================================================
+        function condFactor(c) { return 0.6 + 0.4 * Math.max(0, Math.min(100, c === undefined ? 100 : c)) / 100; }
+        function trainSellValue(tr) { return Math.round(getTrainConfigByCoaches(tr.model, tr.coachCount || 8).unitPrice * 0.7 * condFactor(tr.condition)); }
+        function busSellValue(bus) { return Math.round(getEffectiveBusPrice(bus.model) * 0.7 * condFactor(bus.condition)); }
+        function storedFleetSellValue(s) {
+            if (s.kind === 'TRAIN') { const m = BUS_MODELS.find(x => x.id === s.modelId); return m ? Math.round(getTrainConfigByCoaches(m, s.coachCount || 8).unitPrice * 0.7 * condFactor(s.condition)) : 0; }
+            if (s.kind === 'BUS') { const m = BUS_MODELS.find(x => x.id === s.modelId); return m ? Math.round(getEffectiveBusPrice(m) * 0.7 * condFactor(s.condition)) : 0; }
+            const m = getAirSeaModel(s.modelId); return m ? Math.floor(m.price * 0.7) : 0;
+        }
+        function newStoredId() { return 'sf_' + Date.now() + Math.floor(Math.random() * 9999); }
+
+        // --- kereta ---
+        function removeTrainFromWorld(tr) {
+            if (gameState.followingTrainId === tr.id) stopFollowingBus();
+            try { pkOccRemove(tr); } catch (e) {}
+            if (tr.marker && map.hasLayer(tr.marker)) map.removeLayer(tr.marker);
+            gameState.trains = (gameState.trains || []).filter(t => t.id !== tr.id);
+        }
+        function afterFleetChange() {
+            updateHUD();
+            try { renderTrainTabContent(); } catch (e) {}
+            try { renderFleetList(); } catch (e) {}
+            try { renderRoutesList(); } catch (e) {}
+            try { renderDepotsList(); } catch (e) {}
+            try { refreshAllDepotVisuals(); } catch (e) {}
+            saveGameToLocalStorage(false);
+        }
+        function sellTrain(id) {
+            const tr = (gameState.trains || []).find(t => t.id === id); if (!tr) return;
+            const val = trainSellValue(tr);
+            if (!confirm(`Jual ${tr.code} (${tr.model.name}, ${tr.coachCount || 8} gerbong) seharga ${formatJtOrM(val)}?`)) return;
+            removeTrainFromWorld(tr);
+            gameState.money += val;
+            closeModal('train-inspect-modal');
+            afterFleetChange();
+            showToast(`💰 ${tr.code} terjual ${formatJtOrM(val)}.`);
+        }
+        function storeTrainInDepot(id) {
+            const tr = (gameState.trains || []).find(t => t.id === id); if (!tr) return;
+            const home = (gameState.trainDepots || []).find(d => d.id === tr.homeDepotId);
+            let dep = home || null;
+            if (!dep) {
+                const pos = tr.marker ? tr.marker.getLatLng() : null;
+                let bd = Infinity;
+                (gameState.trainDepots || []).forEach(d => {
+                    if (trainDepotLoad(d) >= d.capacity) return;
+                    const dist = pos ? map.distance([pos.lat, pos.lng], d.coords) : 0;
+                    if (dist < bd) { bd = dist; dep = d; }
+                });
+            }
+            if (!dep) { showToast('🏭 Tidak ada depo / jalur parkir dengan slot kosong. Bangun Jalur Parkir KA atau Depo dulu di tab Kantor/Pool.'); return; }
+            gameState.storedFleet = gameState.storedFleet || [];
+            gameState.storedFleet.push({ sid: newStoredId(), kind: 'TRAIN', depotId: dep.id, modelId: tr.model.id, coachCount: tr.coachCount || 8, code: tr.code, condition: tr.condition === undefined ? 100 : tr.condition });
+            removeTrainFromWorld(tr);
+            closeModal('train-inspect-modal');
+            afterFleetChange();
+            showToast(`🏭 ${tr.code} disimpan di ${dep.name}. Aktifkan lagi kapan saja dari menu depo.`);
+        }
+
+        // --- bus ---
+        function removeBusFromWorld(bus) {
+            if (gameState.followingBusId === bus.id) stopFollowingBus();
+            if (bus.marker && map.hasLayer(bus.marker)) map.removeLayer(bus.marker);
+            if (bus.route && bus.route.assignedBuses) { const i = bus.route.assignedBuses.indexOf(bus); if (i >= 0) bus.route.assignedBuses.splice(i, 1); }
+            gameState.buses = gameState.buses.filter(b => b.id !== bus.id);
+        }
+        function sellBus(id) {
+            const bus = gameState.buses.find(b => b.id === id); if (!bus) return;
+            const val = busSellValue(bus);
+            if (!confirm(`Jual ${bus.code} (${bus.model.name}) seharga ${formatJtOrM(val)}?`)) return;
+            removeBusFromWorld(bus);
+            gameState.money += val;
+            closeModal('bus-modal');
+            try { renderBusCatalog(); renderStopsSidebarList(); } catch (e) {}
+            afterFleetChange();
+            showToast(`💰 ${bus.code} terjual ${formatJtOrM(val)}.`);
+        }
+        function busPoolLoad(dep) {
+            return gameState.buses.filter(b => b.homeDepotId === dep.id).length + (gameState.storedFleet || []).filter(s => s.kind === 'BUS' && s.depotId === dep.id).length;
+        }
+        function storeBusInPool(id) {
+            const bus = gameState.buses.find(b => b.id === id); if (!bus) return;
+            let dep = (gameState.depots || []).find(d => d.id === bus.homeDepotId) || null;
+            if (!dep) {
+                const pos = bus.marker ? bus.marker.getLatLng() : null; let bd = Infinity;
+                (gameState.depots || []).forEach(d => {
+                    if (busPoolLoad(d) >= getDepotTypeMeta(d.typeId).capacity) return;
+                    const dist = pos ? map.distance([pos.lat, pos.lng], d.coords) : 0;
+                    if (dist < bd) { bd = dist; dep = d; }
+                });
+            }
+            if (!dep) { showToast('🏢 Tidak ada Pool/Garasi dengan slot kosong. Bangun atau perluas Pool di tab Kantor/Pool.'); return; }
+            gameState.storedFleet = gameState.storedFleet || [];
+            gameState.storedFleet.push({ sid: newStoredId(), kind: 'BUS', depotId: dep.id, modelId: bus.model.id, code: bus.code, condition: bus.condition === undefined ? 100 : bus.condition });
+            removeBusFromWorld(bus);
+            closeModal('bus-modal');
+            try { renderBusCatalog(); renderStopsSidebarList(); } catch (e) {}
+            afterFleetChange();
+            showToast(`🏢 ${bus.code} disimpan di ${dep.name}.`);
+        }
+
+        // --- pesawat (hangar) & kapal (buoy) ---
+        function storeAirSeaVehicle(vid) {
+            const st = airSeaState();
+            const i = st.vehicles.findIndex(v => v.id === vid); if (i < 0) return;
+            const v = st.vehicles[i], m = getAirSeaModel(v.modelId), isAir = m.kind === 'AIR';
+            if (v.state !== 'DWELL' || !v.curHubId) { showToast(isAir ? '🛩️ Tunggu pesawat parkir di gate dulu sebelum dikirim ke hangar.' : '⚓ Tunggu kapal sandar di dermaga dulu sebelum dikirim ke buoy.'); return; }
+            const hub = hubById(v.curHubId);
+            const cap = Math.max(2, hubSize(hub) * 2);
+            const used = (gameState.storedFleet || []).filter(s => (s.kind === 'AIR' || s.kind === 'SEA') && s.depotId === hub.id).length;
+            if (used >= cap) { showToast(`${isAir ? 'Hangar' : 'Buoy'} ${hub.name} penuh (${used}/${cap}).`); return; }
+            releaseVehicleResources(v);
+            if (v.marker && map.hasLayer(v.marker)) map.removeLayer(v.marker);
+            st.vehicles.splice(i, 1);
+            gameState.storedFleet = gameState.storedFleet || [];
+            gameState.storedFleet.push({ sid: newStoredId(), kind: m.kind, depotId: hub.id, modelId: v.modelId, code: v.code, condition: 100 });
+            updateHUD(); saveGameToLocalStorage(false);
+            showToast(`${isAir ? '🛩️ Hangar' : '⚓ Buoy'} ${hub.name}: ${v.code} disimpan.`);
+            openAirSeaModal('LIST');
+        }
+        function airSeaStoredHtml(hubId) {
+            const list = (gameState.storedFleet || []).filter(s => (s.kind === 'AIR' || s.kind === 'SEA') && s.depotId === hubId);
+            if (!list.length) return '';
+            const st = airSeaState();
+            return `<div class="card" style="margin-top:8px; font-size:11px;"><div style="font-weight:800; color:#facc15; margin-bottom:4px;">📦 Armada Disimpan (${list.length})</div>` + list.map(s => {
+                const m = getAirSeaModel(s.modelId);
+                const rs = st.routes.filter(r => r.kind === s.kind && (r.fromId === hubId || r.toId === hubId));
+                return `<div style="margin-bottom:6px;"><b>${s.code}</b> • ${m ? m.op + ' ' + m.name : s.modelId}
+                    <div style="display:flex; gap:4px; margin-top:3px;">
+                        <select id="sel-line-${s.sid}" style="flex:1; font-size:10px;">${rs.length ? rs.map(r => `<option value="${r.id}">${r.name}</option>`).join('') : '<option value="">(tak ada rute di sini)</option>'}</select>
+                        <button class="success" style="font-size:10px; padding:3px 6px;" onclick="activateStoredFleet('${s.sid}')">▶️ Aktifkan</button>
+                        <button class="danger" style="font-size:10px; padding:3px 6px;" onclick="sellStoredFleet('${s.sid}')">💰 ${formatJtOrM(storedFleetSellValue(s))}</button>
+                    </div></div>`;
+            }).join('') + '</div>';
+        }
+        (function hookAirSeaHubDetail() {
+            const orig = airSeaHubDetailHtml;
+            airSeaHubDetailHtml = function () { return orig.apply(this, arguments) + airSeaStoredHtml(airSeaDetailId); };
+        })();
+
+        // --- bus pool: daftar tersimpan di modal pool ---
+        (function hookBusDepotInspector() {
+            const orig = openDepotInspector;
+            openDepotInspector = function (depotId) {
+                orig.apply(this, arguments);
+                const body = document.getElementById('depot-modal-body');
+                const list = (gameState.storedFleet || []).filter(s => s.kind === 'BUS' && s.depotId === depotId);
+                if (!body || !list.length) return;
+                const routeOpts = (gameState.routes || []).map(r => `<option value="${r.id}">${r.signageText || r.name}</option>`).join('');
+                body.insertAdjacentHTML('beforeend', `<div style="font-size:11px; font-weight:800; color:#facc15; margin:8px 0 3px;">📦 Bus Disimpan di Pool (${list.length})</div>` + list.map(s => {
+                    const m = BUS_MODELS.find(x => x.id === s.modelId);
+                    return `<div class="card" style="padding:6px; margin-bottom:5px; font-size:10.5px;"><div>🚌 <b>${s.code}</b> • ${m ? m.name : s.modelId} • kondisi ${Math.floor(s.condition)}%</div>
+                        <div style="display:flex; gap:4px; margin-top:4px;"><select id="sel-line-${s.sid}" style="flex:1; font-size:10px;">${routeOpts || '<option value="">(belum ada trayek)</option>'}</select>
+                        <button class="success" style="font-size:10px; padding:3px 6px;" onclick="activateStoredFleet('${s.sid}')">▶️ Aktifkan</button>
+                        <button class="danger" style="font-size:10px; padding:3px 6px;" onclick="sellStoredFleet('${s.sid}')">💰 ${formatJtOrM(storedFleetSellValue(s))}</button></div></div>`;
+                }).join(''));
+            };
+        })();
+
+        // --- aktifkan / jual armada tersimpan ---
+        function activateStoredFleet(sid) {
+            const list = gameState.storedFleet || [];
+            const s = list.find(x => x.sid === sid); if (!s) return;
+            const sel = document.getElementById('sel-line-' + sid);
+            const targetId = sel ? sel.value : '';
+            if (!targetId) { showToast('Pilih lini / trayek / rute tujuan dulu.'); return; }
+            if (s.kind === 'TRAIN') {
+                const line = (gameState.trainLines || []).find(l => l.id === targetId);
+                const model = BUS_MODELS.find(m => m.id === s.modelId);
+                if (!line || !model) { showToast('Lini atau model tidak ditemukan.'); return; }
+                gameState.storedFleet = list.filter(x => x.sid !== sid);
+                const cfg = getTrainConfigByCoaches(model, s.coachCount || 8);
+                gameState.money += cfg.unitPrice;                    // deployTrainSetToLine memotong harga unit; dikembalikan karena ini armada lama
+                deployTrainSetToLine(model, line, s.coachCount || 8);
+                const nt = gameState.trains[gameState.trains.length - 1];
+                if (nt) {
+                    nt.code = s.code; nt.condition = s.condition;
+                    const dep = (gameState.trainDepots || []).find(d => d.id === s.depotId);
+                    if (dep && trainDepotServesLine(dep, line)) nt.homeDepotId = dep.id;
+                    if (nt.marker) { nt.marker.setIcon(buildTrainDivIcon(nt, line)); nt.marker.setTooltipContent(`<b>🚆 ${nt.code} • ${model.name} (${nt.coachCount} Gerbong)</b><br>Lini: ${line.name}`); }
+                }
+                closeModal('train-depot-modal');
+                afterFleetChange();
+                showToast(`▶️ ${s.code} kembali beroperasi di ${line.name}.`);
+            } else if (s.kind === 'BUS') {
+                const route = (gameState.routes || []).find(r => r.id === targetId);
+                const model = BUS_MODELS.find(m => m.id === s.modelId);
+                if (!route || !model) { showToast('Trayek atau model tidak ditemukan.'); return; }
+                gameState.storedFleet = list.filter(x => x.sid !== sid);
+                gameState.money += getEffectiveBusPrice(model);       // deployBusToRoute memotong harga beli; dikembalikan
+                deployBusToRoute(model, route, false);
+                const nb = gameState.buses[gameState.buses.length - 1];
+                if (nb) { nb.code = s.code; nb.condition = s.condition; try { nb.marker.setIcon(buildBusLeafletDivIcon(nb, false)); nb.marker.setTooltipContent(`<b>${nb.code} • ${model.name}</b>`); } catch (e) {} }
+                closeModal('depot-modal');
+                afterFleetChange();
+                showToast(`▶️ ${s.code} kembali beroperasi di ${route.name}.`);
+            } else {
+                const st = airSeaState();
+                const route = st.routes.find(r => r.id === targetId), m = getAirSeaModel(s.modelId);
+                if (!route || !m) { showToast('Rute tidak ditemukan.'); return; }
+                gameState.storedFleet = list.filter(x => x.sid !== sid);
+                const idx = st.vehicles.filter(v => v.routeId === route.id).length;
+                const veh = { id: 'asv_' + Date.now() + Math.floor(Math.random() * 999), modelId: s.modelId, routeId: route.id, code: s.code, curHubId: s.depotId, state: 'DWELL', holdTicks: idx * route.headway * 10 + 20, onboard: 0, revToday: 0 };
+                st.vehicles.push(veh);
+                attachAirSeaVehicle(veh);
+                updateHUD(); saveGameToLocalStorage(false);
+                showToast(`▶️ ${s.code} kembali beroperasi di rute ${route.name}.`);
+                openAirSeaModal('LIST');
+            }
+        }
+        function sellStoredFleet(sid) {
+            const list = gameState.storedFleet || [];
+            const s = list.find(x => x.sid === sid); if (!s) return;
+            const val = storedFleetSellValue(s);
+            if (!confirm(`Jual ${s.code} seharga ${formatJtOrM(val)}?`)) return;
+            gameState.storedFleet = list.filter(x => x.sid !== sid);
+            gameState.money += val;
+            closeModal('train-depot-modal'); closeModal('depot-modal');
+            afterFleetChange();
+            showToast(`💰 ${s.code} terjual ${formatJtOrM(val)}.`);
+            if (s.kind === 'AIR' || s.kind === 'SEA') openAirSeaModal('LIST');
+        }
+        // Depo/pool dibongkar: armada tersimpan dipindah ke depo lain yang masih muat, kalau tidak ada dijual otomatis.
+        function relocateOrSellStored(depotId) {
+            const list = (gameState.storedFleet || []).filter(s => s.depotId === depotId);
+            if (!list.length) return;
+            if ((gameState.trainDepots || []).some(d => d.id === depotId) || (gameState.depots || []).some(d => d.id === depotId)) return;
+            let sold = 0;
+            list.forEach(s => {
+                let alt = null;
+                if (s.kind === 'TRAIN') alt = (gameState.trainDepots || []).find(d => trainDepotLoad(d) < d.capacity);
+                else if (s.kind === 'BUS') alt = (gameState.depots || []).find(d => busPoolLoad(d) < getDepotTypeMeta(d.typeId).capacity);
+                if (alt) { s.depotId = alt.id; }
+                else { gameState.money += storedFleetSellValue(s); sold++; gameState.storedFleet = gameState.storedFleet.filter(x => x.sid !== s.sid); }
+            });
+            if (sold) showToast(`ℹ️ ${sold} armada tersimpan terjual otomatis karena tidak ada depo lain yang muat.`);
+        }
+        (function hookDepotRemoval() {
+            const origBus = deleteInspectedDepot;
+            deleteInspectedDepot = function () { const id = gameState.inspectingDepotId; origBus.apply(this, arguments); relocateOrSellStored(id); try { renderDepotsList(); } catch (e) {} };
+            const origTrain = bulldozeTrainDepotById;
+            bulldozeTrainDepotById = function (id) { origTrain.apply(this, arguments); relocateOrSellStored(id); try { renderDepotsList(); } catch (e) {} };
+        })();
+
+        function trainFleetButtonsHtml(tr) {
+            return `<div style="display:flex; gap:6px; margin-top:10px; flex-wrap:wrap;">
+                <button class="secondary" style="flex:1;" onclick="storeTrainInDepot('${tr.id}')">🏭 Kirim ke Depo</button>
+                <button class="danger" style="flex:1;" onclick="sellTrain('${tr.id}')">💰 Jual (${formatJtOrM(trainSellValue(tr))})</button>
+            </div>`;
         }
 
         function interpolateRailSegments(nodes) {
@@ -16259,7 +16723,7 @@ function computeModalShareBreakdown() {
             const existingOnLine = (gameState.trains || []).filter(t => t.lineId === line.id).length;
             const startIdx = Math.floor((existingOnLine / Math.max(1, existingOnLine + 1)) * (line.pathCoords.length * 0.5));
             const initCoord = line.pathCoords[startIdx] || line.pathCoords[0];
-            const homeDepot = (gameState.trainDepots && gameState.trainDepots.length > 0) ? gameState.trainDepots[0] : null;
+            const homeDepot = findTrainDepotForLine(line);
             const code = `KA-${200 + (gameState.trains || []).length + 1}`;
 
             const trainObj = {
@@ -16533,7 +16997,7 @@ function computeModalShareBreakdown() {
                 if (first) nextName = first.name;
             }
             let status = '🟢 Berjalan normal';
-            if (tr.opState !== 'OPERATING') status = '💤 Di depo / di luar jam operasi';
+            if (tr.opState !== 'OPERATING') status = trainParkedStatusText(tr);
             else if (tr.endingService && !(tr.dwellTicks > 0)) status = '🏁 Menyelesaikan rute sampai ujung, lalu masuk depo';
             else if (tr.dwellTicks > 0) status = `🚉 Berhenti di ${getTrainStationName(tr.dockedStationId)}`;
             else if (tr.signalState === 'RED_HOLD') status = '🔴 Sinyal merah / menunggu peron';
@@ -16553,7 +17017,7 @@ function computeModalShareBreakdown() {
                 <div class="lini-stat-row"><span>Kondisi</span><strong>${Math.floor(tr.condition || 100)}%</strong></div>
                 <div style="margin-top:8px;">${rows
                     ? `<table class="sched-table"><thead><tr><th>Stasiun Tujuan Turun</th><th>Penumpang</th></tr></thead><tbody>${rows}</tbody></table>`
-                    : '<p style="font-size:10px; color:#94a3b8;">Kereta saat ini kosong.</p>'}</div>`;
+                    : '<p style="font-size:10px; color:#94a3b8;">Kereta saat ini kosong.</p>'}</div>${trainFleetButtonsHtml(tr)}`;
         }
         function followTrain(trainId) {
             const tr = (gameState.trains || []).find(t => t.id === trainId);
@@ -16646,7 +17110,7 @@ function computeModalShareBreakdown() {
                 if (!line || !line.pathCoords || line.pathCoords.length < 2) return;
 
                 const isOp = isWithinOperatingHours(gameState.gameMinutes, line.startTime, line.endTime);
-                const homeDep = (gameState.trainDepots || []).find(d => d.id === tr.homeDepotId) || (gameState.trainDepots || [])[0];
+                const homeDep = (gameState.trainDepots || []).find(d => d.id === tr.homeDepotId) || null;
 
                 // Di luar jam operasi: kereta yang masih jalan menyelesaikan rute sampai ujung (stasiun akhir) dulu, baru masuk depo
                 let finishingRoute = false;
@@ -16677,14 +17141,15 @@ function computeModalShareBreakdown() {
                     tr.dockedStationId = null;
                     tr.isOvertaking = false;
                     tr.overtakeOffsetPx = 0;
-                    if (homeDep && tr.marker) {
-                        if (map.hasLayer(tr.marker)) map.removeLayer(tr.marker);
-                    }
-                    if (tr.condition < 100) tr.condition = Math.min(100, tr.condition + 0.05);
+                    if (tr.marker && map.hasLayer(tr.marker)) map.removeLayer(tr.marker);
+                    if (!tr._parked) trainEnterDepot(tr, line);
+                    if (tr.condition < 100) tr.condition = Math.min(100, tr.condition + trainDepotRepairRate((gameState.trainDepots || []).find(d => d.id === tr.homeDepotId)));
                     return;
                 }
 
                 if (tr.opState !== 'OPERATING') {
+                    if (!tr._parked) trainEnterDepot(tr, line);
+                    if (!trainReadyToLeaveDepot(tr, line)) return;
                     tr.opState = 'OPERATING';
                     if (tr.marker && !map.hasLayer(tr.marker)) tr.marker.addTo(map);
                 }
@@ -17460,6 +17925,7 @@ function computeModalShareBreakdown() {
             gameState.trainDepots = [];
             gameState.trainLines = [];
             gameState.trains = [];
+            gameState.storedFleet = (data.storedFleet || []).map(s => ({ ...s }));
 
             (data.railTracks || []).forEach(tk => {
                 const trackObj = { ...tk, layers: [] };
@@ -17518,6 +17984,7 @@ function computeModalShareBreakdown() {
                 }
                 gameState.trains.push(trainObj);
             });
+            try { spreadStackedTrains(); } catch (e) {}
             renderRailBuilderTabContent();
             renderTrainTabContent();
         }
