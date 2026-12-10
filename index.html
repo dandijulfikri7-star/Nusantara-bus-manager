@@ -1623,6 +1623,9 @@
             background:rgba(255,255,255,.93); color:#334155; padding:1px 6px; border-radius:3px; font-weight:700; pointer-events:none; box-shadow:0 1px 3px rgba(0,0,0,.25); }
         .bus-top-wrap { position:relative; }
         .bus-top-rot { position:absolute; left:50%; top:50%; transition:transform .12s linear; }
+        .veh-real { pointer-events:none !important; }
+        .veh-real .veh-hit, .veh-real .train-station-label-tag { pointer-events:auto; cursor:pointer; }
+        .veh-hit-dot { position:absolute; left:50%; top:50%; width:28px; height:28px; margin:-14px 0 0 -14px; border-radius:50%; }
         .bus-top-badge { position:absolute; left:50%; transform:translateX(-50%); margin-top:0 !important; pointer-events:none; }
     </style>
 <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@800&display=swap" rel="stylesheet">
@@ -3433,6 +3436,30 @@ const STOP3D_MIN_ZOOM = 16;      // mulai tampil model 3D halte (di bawahnya = t
 const STOP3D_MAX_PX = [40, 46, 56, 64, 70, 80, 86, 92, 98];   // batas ukuran (px CSS) agar tidak menutupi layar
 const VEH_DETAIL_MIN_ZOOM = 14;  // mulai tampil sprite armada berlivery
 
+// ---------- SKALA ASLI ARMADA (meter -> piksel peta), dengan ukuran minimum agar tetap terlihat ----------
+function vehMpp(zoom) {
+    const lat = (typeof map !== 'undefined' && map) ? map.getCenter().lat : -6.9;
+    return 156543.03392 * Math.cos(lat * Math.PI / 180) / Math.pow(2, zoom);
+}
+function vehRealPx(meters, zoom, minPx) { return Math.max(minPx, meters / vehMpp(zoom)); }
+function busLengthM(model) {
+    const k = vehicleKind(model).kind;
+    if (model && model.id === 'trans_jogja') return 9;
+    return { mikro: 4.5, medium: 9, artic: 18, dd: 13.5, akap: 12, std: 12 }[k] || 12;
+}
+function trainCarLengthM(model) {
+    return { KRL: 20, MRT_LRT: 18, TREM: 15, KA_LOKAL: 20, KA_JARAK_JAUH: 20, HSR: 25 }[model && model.trainService] || 20;
+}
+// [panjang, lebar] meter
+function airSeaDimsM(m) {
+    if (m.kind === 'AIR') {
+        const n = m.name || '';
+        const L = /ATR/.test(n) ? 27.2 : /A320/.test(n) ? 37.6 : /900ER/.test(n) ? 42.1 : /737/.test(n) ? 39.5 : /A330/.test(n) ? 63.7 : /777/.test(n) ? 73.9 : 38;
+        return [L, L];
+    }
+    return { sea_ferry_asdp1: [109, 20], sea_ferry_asdp2: [151, 25], sea_ferry_dlu: [119, 20], sea_fast_bahari: [35, 7] }[m.id] || [146.5, 23.4];
+}
+
 // ---------- helper isometrik ----------
 function _isoP(x, y, z) { return [(x - y) * 0.866, (x + y) * 0.5 - z]; }
 function _pts(a) { return a.map(p => p[0].toFixed(1) + ',' + p[1].toFixed(1)).join(' '); }
@@ -3743,11 +3770,11 @@ function buildBusDetailIcon(bus, isOperating, zoom) {
     const sigBg = (route && route.signageColor) ? route.signageColor : '#0284c7';
     const paxCount = (bus.onboardPax || []).reduce((s, p) => s + p.count, 0);
     const vk = vehicleKind(model);
-    const k = Math.pow(1.3, Math.min(zoom, 19.5) - VEH_DETAIL_MIN_ZOOM);
-    const lenPx = Math.round(vk.px * k);
+    const lenM = busLengthM(model);
+    const lenPx = Math.round(vehRealPx(lenM, zoom, Math.max(12, lenM * 1.7)));
     const spr = buildBusTopSVG(model, sigBg);
     const hPx = Math.round(lenPx * spr.h / spr.L);
-    const S = Math.round(lenPx * 1.18) + 2;   // kotak persegi agar tak terpotong saat berputar
+    const S = Math.max(30, Math.round(lenPx * 1.18) + 2);   // kotak persegi agar tak terpotong saat berputar
     const heading = bus.headingDeg || 0;
     const opOpacity = isOperating ? 1 : 0.6;
     const stateColor = bus.opState === 'OPERATING' ? '#4ade80' : (bus.opState === 'AT_DEPOT' ? '#facc15' : '#38bdf8');
@@ -3757,10 +3784,11 @@ function buildBusDetailIcon(bus, isOperating, zoom) {
     // pita warna trayek di atap bagian depan (tanda tujuan)
     const sign = `<rect x="${spr.L - 31}" y="8.5" width="9" height="${spr.kind === 'mikro' ? 17 : 17}" rx="1.5" fill="${sigBg}" stroke="rgba(15,23,42,.55)" stroke-width=".6"/>`;
     return L.divIcon({
-        className: 'bus-map-marker bus-top-marker',
+        className: 'bus-map-marker bus-top-marker veh-real',
         html: `<div class="bus-top-wrap" style="width:${S}px;height:${S}px;opacity:${opOpacity}">
-            <div class="bus-top-rot" style="width:${lenPx}px;height:${hPx}px;margin:-${(hPx / 2).toFixed(1)}px 0 0 -${(lenPx / 2).toFixed(1)}px;transform:rotate(${heading.toFixed(1)}deg)">
-                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${spr.L} ${spr.h}" width="${lenPx}" height="${hPx}" style="overflow:visible">${spr.svg}${sign}</svg>
+            <div class="veh-hit veh-hit-dot"></div>
+            <div class="bus-top-rot veh-hit" style="width:${lenPx}px;height:${hPx}px;margin:-${(hPx / 2).toFixed(1)}px 0 0 -${(lenPx / 2).toFixed(1)}px;transform:rotate(${heading.toFixed(1)}deg)">
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${spr.L} ${spr.h}" width="${lenPx}" height="${hPx}" style="overflow:visible;display:block">${spr.svg}${sign}</svg>
             </div>
             ${showBadge ? `<div class="bus-pax-badge bus-top-badge" style="top:${Math.round(S / 2 + hPx / 2 * 0.9)}px;color:${stateColor};">${sigTxt}${badgeTxt}</div>` : ''}
         </div>`,
@@ -3885,11 +3913,13 @@ function trainCoachSvgInner(first, last, lv, sigCol, cw, H, wall) {
 function buildTrainDetailIcon(trainObj, line, zoom) {
     const model = trainObj.model || {};
     const lv = TRAIN_LIVERIES[model.livery] || { body: '#e2e8f0', s1: (line && line.signageColor) || '#0ea5e9', s2: '#1e3a8a', cab: '#1e3a8a' };
-    const n = Math.max(2, Math.min(16, trainObj.coachCount || model.defaultCoaches || 8));
-    const k = Math.pow(1.28, Math.min(zoom, 19.5) - VEH_DETAIL_MIN_ZOOM);
+    const n = Math.max(1, Math.min(16, trainObj.coachCount || model.defaultCoaches || 8));
     const cw = 14, gap = 1.4, H = 18, wall = 4;
     const TL = n * cw + (n - 1) * gap + 8;
-    const lenPx = Math.round((18 + n * 3.8) * k), hPx = Math.round(lenPx * (H + wall + 2) / TL);
+    const lenPx = Math.round(vehRealPx(n * trainCarLengthM(model), zoom, n * 3.5));
+    // lebar badan asli ±3 m, diskalakan terpisah dari panjang
+    const bodyPx = vehRealPx(3, zoom, 7);
+    const v = bodyPx / H, hPx = (H + wall + 2) * v;
     const S = Math.round(lenPx * 1.15) + 2;
     const heading = trainObj.headingDeg || 0;
     const latShift = trainObj.overtakeOffsetPx || 0;
@@ -3924,23 +3954,23 @@ function buildTrainDetailIcon(trainObj, line, zoom) {
                 const first = i === n - 1, last = i === 0;
                 const w = cw + (first ? 6 : 0);
                 const ps = poses[i];
-                const left = S / 2 + ps.x - (cw / 2) * u, top = S / 2 + ps.y - (hFull * u) / 2;
-                coaches += `<div style="position:absolute;left:${left.toFixed(1)}px;top:${top.toFixed(1)}px;width:${(w * u).toFixed(1)}px;height:${(hFull * u).toFixed(1)}px;transform-origin:${((cw / 2) * u).toFixed(1)}px 50%;transform:rotate(${ps.ang.toFixed(1)}deg) translateY(${latShift}px);">` +
-                    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${hFull}" width="${(w * u).toFixed(1)}" height="${(hFull * u).toFixed(1)}" style="overflow:visible;display:block">${trainCoachSvgInner(first, last, lv, sigCol, cw, H, wall)}</svg></div>`;
+                const left = S / 2 + ps.x - (cw / 2) * u, top = S / 2 + ps.y - (hFull * v) / 2;
+                coaches += `<div class="veh-hit" style="position:absolute;left:${left.toFixed(1)}px;top:${top.toFixed(1)}px;width:${(w * u).toFixed(1)}px;height:${(hFull * v).toFixed(1)}px;transform-origin:${((cw / 2) * u).toFixed(1)}px 50%;transform:rotate(${ps.ang.toFixed(1)}deg) translateY(${latShift}px);">` +
+                    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${hFull}" width="${(w * u).toFixed(1)}" height="${(hFull * v).toFixed(1)}" preserveAspectRatio="none" style="overflow:visible;display:block">${trainCoachSvgInner(first, last, lv, sigCol, cw, H, wall)}</svg></div>`;
             }
             return L.divIcon({
-                className: 'train-map-marker',
-                html: `<div class="bus-top-wrap" style="width:${S}px;height:${S}px;${alert ? `filter:drop-shadow(0 0 3px ${alert});` : ''}">${coaches}</div>`,
+                className: 'train-map-marker veh-real',
+                html: `<div class="bus-top-wrap" style="width:${S}px;height:${S}px;${alert ? `filter:drop-shadow(0 0 3px ${alert});` : ''}"><div class="veh-hit veh-hit-dot"></div>${coaches}</div>`,
                 iconSize: [S, S],
                 iconAnchor: [S / 2, S / 2]
             });
         }
     }
     return L.divIcon({
-        className: 'train-map-marker',
+        className: 'train-map-marker veh-real',
         html: `<div class="bus-top-wrap" style="width:${S}px;height:${S}px">
-            <div class="bus-top-rot" style="width:${lenPx}px;height:${hPx}px;margin:-${(hPx / 2).toFixed(1)}px 0 0 -${(lenPx / 2).toFixed(1)}px;transform:rotate(${heading.toFixed(1)}deg) translateY(${latShift}px);${alert ? `filter:drop-shadow(0 0 3px ${alert});` : ''}">
-                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${TL} ${H + wall + 2}" width="${lenPx}" height="${hPx}" style="overflow:visible">${s}</svg>
+            <div class="bus-top-rot veh-hit" style="width:${lenPx}px;height:${hPx}px;margin:-${(hPx / 2).toFixed(1)}px 0 0 -${(lenPx / 2).toFixed(1)}px;transform:rotate(${heading.toFixed(1)}deg) translateY(${latShift}px);${alert ? `filter:drop-shadow(0 0 3px ${alert});` : ''}">
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${TL} ${H + wall + 2}" width="${lenPx}" height="${hPx}" preserveAspectRatio="none" style="overflow:visible;display:block">${s}</svg>
             </div></div>`,
         iconSize: [S, S],
         iconAnchor: [S / 2, S / 2]
@@ -12457,7 +12487,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
         function hookAirSeaZoom() {
             if (_airSeaZoomHooked || !map) return;
             _airSeaZoomHooked = true;
-            map.on('zoomend', () => { refreshAirSeaHubIcons(); const st = gameState.airSea; if (st) st.vehicles.forEach(v => { v._iconKey = null; }); });
+            map.on('zoomend', () => { refreshAirSeaHubIcons(); const st = gameState.airSea; if (st) st.vehicles.forEach(v => { v._iconKey = null; if (v.marker) v.marker.setIcon(L.divIcon({ className: 'av-marker', html: vehIconHtml(v, getAirSeaModel(v.modelId), v.heading || 0, v.alt || 0), iconSize: [1, 1], iconAnchor: [0, 0] })); }); });
         }
         function scaleAirSeaLayerWeights() {
             const st = gameState.airSea; if (!st || !map) return;
@@ -12706,9 +12736,13 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
         }
 
         function vehIconHtml(veh, m, heading, alt) {
-            const sc = airSeaZoomScale();
-            const base = m.kind === 'AIR' ? (m.cap > 250 ? 40 : (m.cap < 100 ? 30 : 35)) : (m.cap > 1000 ? 18 : 14);
-            const size = Math.round(base * sc * (m.kind === 'AIR' ? (1 + Math.min(1, alt) * 0.3) : 1));
+            const sc = airSeaZoomScale();   // hanya untuk bayangan
+            const z = map ? map.getZoom() : 14;
+            const [lenM, beamM] = airSeaDimsM(m);
+            const lenPx = vehRealPx(lenM, z, m.kind === 'AIR' ? 14 + lenM * 0.2 : 10 + lenM * 0.08);
+            const beamPx = vehRealPx(beamM, z, 6);
+            // glyph pesawat mengisi 34,5 dari 40 satuan viewBox
+            const size = Math.round(lenPx * (40 / 34.5) * (1 + Math.min(1, alt) * 0.3));
             const sh = alt > 0.02 ? `filter: drop-shadow(0 ${3 + Math.round(alt * 14 * sc)}px ${2 + Math.round(alt * 3)}px rgba(0,0,0,.38));` : 'filter: drop-shadow(0 1px 2px rgba(0,0,0,.65));';
             let body;
             if (m.kind === 'AIR') {
@@ -12721,7 +12755,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                     <circle cx="3.2" cy="${prop ? 20 : 25}" r="1.6" fill="#ef4444" class="nav-blink"/><circle cx="36.8" cy="${prop ? 20 : 25}" r="1.6" fill="#22c55e" class="nav-blink"/>
                 </svg>`;
             } else {
-                body = `<svg viewBox="0 0 40 52" width="${Math.round(size * 0.8)}" height="${Math.round(size * 1.05)}" style="overflow:visible">
+                body = `<svg viewBox="10 1 20 47" width="${beamPx.toFixed(1)}" height="${lenPx.toFixed(1)}" preserveAspectRatio="none" style="overflow:visible">
                     <path d="M20 1c8 7 10 15 10 26v21H10V27C10 16 12 8 20 1z" fill="${m.color}" stroke="#fff" stroke-width="1.5"/>
                     <rect x="13" y="26" width="14" height="14" rx="2" fill="#f8fafc" opacity=".92"/><rect x="15" y="29" width="10" height="3" fill="#94a3b8"/><rect x="15" y="34" width="10" height="3" fill="#94a3b8"/>
                     <rect x="15" y="15" width="10" height="7" rx="1.5" fill="#0f172a" opacity=".75"/><rect x="17" y="8" width="6" height="4" rx="1" fill="#e2e8f0"/>
@@ -15566,8 +15600,8 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
             // Ukuran GEOGRAFIS (meter) seperti di video: panjang = gerbong × 20 m + ujung peron, lebar = jumlah peron
             const lat0 = (station.coords && station.coords[0]) || 0;
             const mpp = 40075016 * Math.cos(lat0 * Math.PI / 180) / (256 * Math.pow(2, zoom));
-            const lengthPx = Math.round(Math.max(14, Math.min(320, (coaches * 20 + 30) / mpp)));
-            const heightPx = Math.round(Math.max(8, Math.min(70, (plats * 7 + 10) / mpp)));
+            const lengthPx = Math.round(Math.max(14, Math.min(2400, (coaches * 20 + 30) / mpp)));
+            const heightPx = Math.round(Math.max(8, Math.min(480, (plats * 7 + 10) / mpp)));
             const wide = zoom >= 14.5;
             let divBg = '';
             if (wide && plats > 1) {
@@ -15584,10 +15618,10 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                 : (zoom >= 14 ? `<div class="train-station-label-tag compact">${shortName}</div>` : '');
 
             return L.divIcon({
-                className: '',
+                className: 'veh-real',
                 html: `
                     <div class="train-station-capsule-wrap" style="width:${lengthPx}px; height:${heightPx}px;">
-                        <div class="train-station-capsule ${isBlueprint ? 'blueprint' : ''} ${wide ? 'wide' : ''}" style="width:${lengthPx}px; height:${heightPx}px; transform:rotate(${deg.toFixed(1)}deg); ${station._fp ? 'opacity:0;' : ''}${divBg} ${plats >= 3 && !isBlueprint ? 'border-color:#16a34a; border-width:2.5px;' : ''}"></div>
+                        <div class="train-station-capsule veh-hit ${isBlueprint ? 'blueprint' : ''} ${wide ? 'wide' : ''}" style="width:${lengthPx}px; height:${heightPx}px; transform:rotate(${deg.toFixed(1)}deg); ${station._fp ? 'opacity:0;' : ''}${divBg} ${plats >= 3 && !isBlueprint ? 'border-color:#16a34a; border-width:2.5px;' : ''}"></div>
                         ${labelHtml}
                     </div>
                 `,
