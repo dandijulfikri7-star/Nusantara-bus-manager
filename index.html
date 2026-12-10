@@ -6991,7 +6991,8 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
                     destinations: s.destinations,
                     wantedTypes: s.wantedTypes,
                     waitingList: s.waitingList || [],
-                    nameCandidates: s.nameCandidates || []
+                    nameCandidates: s.nameCandidates || [],
+                    cnt: s.cnt || null
                 })),
                 routes: gameState.routes.map(r => ({
                     id: r.id,
@@ -7220,6 +7221,7 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
                     destinations: s.destinations,
                     wantedTypes: s.wantedTypes
                 });
+                if (created && s.cnt) created.cnt = s.cnt;
                 created.waitingList = s.waitingList || [];
                 if (s.oppCoords) attachOppPlatform(created, s.oppCoords);
                 created.nameCandidates = s.nameCandidates || [];
@@ -8191,63 +8193,121 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
             });
         }
 
-        // Semua pemberhentian non-bus: stasiun KA, bandara, pelabuhan
-        function getAllNonBusStops() {
+        function stopCnt(o) { return o.cnt = o.cnt || { bT: 0, aT: 0, bY: 0, aY: 0 }; }
+        const COACH_METERS = 20; // panjang rata-rata 1 gerbong KRL/KA
+        // Semua pemberhentian dalam satu format: halte bus, stasiun KA, bandara, pelabuhan
+        function getAllTransitStops() {
             const out = [];
+            const sum = (arr) => (arr || []).reduce((a, w) => a + (w.count || 0), 0);
+            gameState.stops.forEach(st => {
+                const c = stopCnt(st);
+                const tier = STOP_TIERS[st.tierLevel] || {};
+                const lines = gameState.routes.filter(r => r.nodes.some(n => n.type === 'STOP' && n.stopId === st.id)).map(r => r.signageText || r.name);
+                const waiting = sum(st.waitingList);
+                out.push({ mode: 'BUS', icon: tier.icon || '🚏', id: st.id, name: st.name, coords: st.coords, waiting, cap: tier.capacity, full: waiting >= (tier.capacity || Infinity),
+                    bT: c.bT, aT: c.aT, bY: c.bY, aY: c.aY, lines, sub: tier.name || 'Halte Bus' });
+            });
             (gameState.trainStations || []).forEach(st => {
-                const lines = (gameState.trainLines || []).filter(l => (l.nodes || []).some(n => n.type === 'STATION' && n.stationId === st.id));
-                out.push({ mode: 'TRAIN', icon: '🚉', id: st.id, name: st.name || 'Stasiun', coords: st.coords, lines: lines.length,
-                    info: `Naik kemarin: ${(st.boardYesterday || 0).toLocaleString('id-ID')} pnp • ${st.coachLength || '-'} gerbong peron` });
+                const lines = (gameState.trainLines || []).filter(l => (l.nodes || []).some(n => n.type === 'STATION' && n.stationId === st.id)).map(l => l.name);
+                const gb = st.coachLength || 0;
+                out.push({ mode: 'TRAIN', icon: '🚉', id: st.id, name: st.name || 'Stasiun', coords: st.coords, waiting: sum(st.waitList),
+                    bT: st.boardToday || 0, aT: st.alightToday || 0, bY: st.boardYesterday || 0, aY: st.alightYesterday || 0, lines,
+                    sub: `🛤️ ${st.platforms || 2} peron • panjang ${gb} gerbong (±${gb * COACH_METERS} m)` });
             });
             const as = gameState.airSea;
             if (as) {
-                const cnt = (h) => (as.routes || []).filter(r => r.fromId === h.id || r.toId === h.id).length;
-                (as.airports || []).forEach(h => out.push({ mode: 'AIR', icon: '✈️', id: h.id, name: h.name || 'Bandara', coords: hubCoords(h), lines: cnt(h), info: `${h.terminal ? h.terminal.gates : 0} gate terminal` }));
-                (as.ports || []).forEach(h => out.push({ mode: 'SEA', icon: '⚓', id: h.id, name: h.name || 'Pelabuhan', coords: hubCoords(h), lines: cnt(h), info: `${h.docks || 0} dermaga` }));
+                const add = (h, mode) => {
+                    const c = stopCnt(h);
+                    const lines = (as.routes || []).filter(r => r.fromId === h.id || r.toId === h.id).map(r => r.name);
+                    const waiting = Math.round(Object.values(h.waiting || {}).reduce((a, b) => a + (+b || 0), 0));
+                    out.push({ mode, icon: mode === 'AIR' ? '✈️' : '⚓', id: h.id, name: h.name || (mode === 'AIR' ? 'Bandara' : 'Pelabuhan'), coords: hubCoords(h), waiting,
+                        bT: c.bT, aT: c.aT, bY: c.bY, aY: c.aY, lines, sub: mode === 'AIR' ? `${h.terminal ? h.terminal.gates : 0} gate terminal` : `${h.docks || 0} dermaga` });
+                };
+                (as.airports || []).forEach(h => add(h, 'AIR'));
+                (as.ports || []).forEach(h => add(h, 'SEA'));
             }
             return out;
         }
-        const TRANSIT_MODE_LABEL = { TRAIN: 'Stasiun Kereta', AIR: 'Bandara', SEA: 'Pelabuhan' };
-        function renderTransitModeRow() {
+        function getAllNonBusStops() { return getAllTransitStops().filter(x => x.mode !== 'BUS').map(x => Object.assign({}, x, { lines: x.lines.length })); }
+        const TRANSIT_MODE_LABEL = { BUS: 'Halte Bus', TRAIN: 'Stasiun Kereta', AIR: 'Bandara', SEA: 'Pelabuhan' };
+        const TRANSIT_SORTS = [['BUSY', 'Paling ramai'], ['WAIT', 'Menunggu terbanyak'], ['FLOW', 'Naik + turun terbanyak'], ['LINES', 'Lini terbanyak'], ['AZ', 'Abjad A–Z'], ['ZA', 'Abjad Z–A']];
+        function renderTransitModeRow(all) {
             const row = document.getElementById('transit-mode-row');
             if (!row) return;
             if (gameState.transitSubView === 'POIS') { row.style.display = 'none'; return; }
             row.style.display = '';
-            const all = getAllNonBusStops();
-            const c = { ALL: gameState.stops.length + all.length, BUS: gameState.stops.length, TRAIN: 0, AIR: 0, SEA: 0 };
+            const c = { ALL: all.length, BUS: 0, TRAIN: 0, AIR: 0, SEA: 0 };
             all.forEach(x => c[x.mode]++);
             const cur = gameState.transitModeFilter || 'ALL';
+            const sortCur = gameState.transitSort || 'BUSY';
             row.innerHTML = [['ALL', 'Semua'], ['BUS', '🚏 Bus'], ['TRAIN', '🚉 Kereta'], ['AIR', '✈️ Pesawat'], ['SEA', '⚓ Kapal']]
-                .map(([k, l]) => `<span class="pill${cur === k ? ' active' : ''}" onclick="gameState.transitModeFilter='${k}'; renderStopsSidebarList();">${l} ${c[k]}</span>`).join('');
+                .map(([k, l]) => `<span class="pill${cur === k ? ' active' : ''}" onclick="gameState.transitModeFilter='${k}'; renderStopsSidebarList();">${l} ${c[k]}</span>`).join('')
+                + `<label style="display:flex; align-items:center; gap:4px; font-size:10.5px; color:#94a3b8; margin:4px 0 0; width:100%;">Urutkan:
+                    <select style="flex:1; font-size:11px; padding:3px 4px; margin:0;" onchange="gameState.transitSort=this.value; renderStopsSidebarList();">
+                    ${TRANSIT_SORTS.map(([k, l]) => `<option value="${k}"${sortCur === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label>`;
         }
-        function renderOtherStopsList(listEl, modeF) {
-            const all = getAllNonBusStops().filter(x => modeF === 'ALL' || x.mode === modeF);
-            if (all.length === 0) {
-                if (modeF !== 'ALL') listEl.innerHTML = `<p style="font-size:11px; color:#94a3b8; text-align:center; padding:14px;">Belum ada ${TRANSIT_MODE_LABEL[modeF].toLowerCase()} yang dibangun. Buka tab Bangun untuk membuatnya.</p>`;
+        function renderAllStopsList(listEl) {
+            const all = getAllTransitStops();
+            renderTransitModeRow(all);
+            const modeF = gameState.transitModeFilter || 'ALL';
+            const items = all.filter(x => modeF === 'ALL' || x.mode === modeF);
+            if (items.length === 0) {
+                listEl.innerHTML = modeF === 'ALL'
+                    ? `<p style="font-size:11px; color:#94a3b8; text-align:center; padding:14px;">Belum ada pemberhentian. Gambar trayek & tempel halte, atau bangun stasiun, bandara, pelabuhan di tab Bangun.</p>`
+                    : `<p style="font-size:11px; color:#94a3b8; text-align:center; padding:14px;">Belum ada ${TRANSIT_MODE_LABEL[modeF].toLowerCase()} yang dibangun. Buka tab Bangun untuk membuatnya.</p>`;
                 return;
             }
-            ['TRAIN', 'AIR', 'SEA'].forEach(md => {
-                const items = all.filter(x => x.mode === md);
-                if (!items.length) return;
-                const h = document.createElement('div');
-                h.style.cssText = 'font-size:11px; font-weight:700; color:#38bdf8; margin-top:4px;';
-                h.textContent = `${items[0].icon} ${TRANSIT_MODE_LABEL[md]} (${items.length})`;
-                listEl.appendChild(h);
-                items.forEach(x => {
-                    const item = document.createElement('div');
-                    item.className = 'card'; item.style.cursor = 'pointer';
-                    const badge = x.lines === 0 ? `<span class="badge" style="background:#475569; color:#cbd5e1;">Tak Terpakai</span>` : `<span style="font-size:9.5px; color:#94a3b8;">${x.lines} ${md === 'TRAIN' ? 'Lini' : 'Rute'}</span>`;
-                    item.innerHTML = `<div style="display:flex; justify-content:space-between; align-items:center; gap:4px;">
-                            <strong style="font-size:11px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${x.icon} ${x.name}</strong>${badge}</div>
-                        <span style="font-size:10px; color:#94a3b8;">${x.info}</span>`;
-                    item.onclick = () => {
-                        map.flyTo(x.coords, 15);
-                        if (md === 'TRAIN') openTrainStationInspector(x.id); else openAirSeaHub(x.id);
-                    };
-                    listEl.appendChild(item);
-                });
+            const sortK = gameState.transitSort || 'BUSY';
+            const flow = (x) => x.bT + x.aT;
+            const cmp = {
+                BUSY: (a, b) => (b.waiting + flow(b)) - (a.waiting + flow(a)),
+                WAIT: (a, b) => b.waiting - a.waiting,
+                FLOW: (a, b) => flow(b) - flow(a),
+                LINES: (a, b) => b.lines.length - a.lines.length,
+                AZ: (a, b) => a.name.localeCompare(b.name, 'id'),
+                ZA: (a, b) => b.name.localeCompare(a.name, 'id')
+            }[sortK];
+            items.sort((a, b) => cmp(a, b) || a.name.localeCompare(b.name, 'id'));
+            const fmt = (n) => Math.round(n || 0).toLocaleString('id-ID');
+            items.forEach(x => {
+                const item = document.createElement('div');
+                item.className = 'card'; item.style.cursor = 'pointer';
+                if (x.full) item.style.borderColor = '#ef4444';
+                const waitTxt = x.mode === 'BUS'
+                    ? (x.full ? `<span class="badge badge-full">PENUH ${fmt(x.waiting)}/${x.cap}</span>` : `<span style="font-size:10px; color:#38bdf8; font-weight:700;">🧍 ${fmt(x.waiting)}/${x.cap}</span>`)
+                    : `<span style="font-size:10px; color:#38bdf8; font-weight:700;">🧍 ${fmt(x.waiting)} menunggu</span>`;
+                const delBtn = x.mode === 'BUS' ? `<button class="danger" style="padding:2px 6px; font-size:10px;" title="Hapus / Bulldoze Halte" onclick="event.stopPropagation(); bulldozeStopById('${x.id}', false)">🚜</button>` : '';
+                const lineTxt = x.lines.length
+                    ? `${x.lines.length} ${x.mode === 'BUS' ? 'trayek' : x.mode === 'TRAIN' ? 'lini' : 'rute'}: ${x.lines.slice(0, 3).join(', ')}${x.lines.length > 3 ? ` +${x.lines.length - 3}` : ''}`
+                    : '<span style="color:#f59e0b;">Tak terpakai — belum dilayani lini</span>';
+                item.innerHTML = `
+                    <div style="display:flex; justify-content:space-between; align-items:center; gap:4px;">
+                        <strong style="font-size:11px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${x.icon} ${x.name}</strong>
+                        <div style="display:flex; align-items:center; gap:4px; flex-shrink:0;">${waitTxt}${delBtn}</div>
+                    </div>
+                    <div style="font-size:10px; color:#94a3b8; margin-top:2px;">${x.sub}</div>
+                    <div style="font-size:10px; color:#cbd5e1; margin-top:2px;">⬆️ Naik <b>${fmt(x.bT)}</b> • ⬇️ Turun <b>${fmt(x.aT)}</b> <span style="color:#64748b;">hari ini (kemarin ${fmt(x.bY)}/${fmt(x.aY)})</span></div>
+                    <div style="font-size:10px; color:#94a3b8; margin-top:2px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">🧭 ${lineTxt}</div>`;
+                item.onclick = () => {
+                    map.flyTo(x.coords, x.mode === 'BUS' ? 14 : 15);
+                    if (x.mode === 'BUS') openStopInspector(x.id);
+                    else if (x.mode === 'TRAIN') openTrainStationInspector(x.id);
+                    else openAirSeaHub(x.id);
+                };
+                listEl.appendChild(item);
             });
         }
+
+        // Segarkan angka daftar pemberhentian tiap 3 detik saat tab Halte/Sta terbuka
+        setInterval(() => {
+            const tab = document.getElementById('tab-transit');
+            if (!tab || !tab.classList.contains('active') || gameState.transitSubView === 'POIS') return;
+            const ae = document.activeElement;
+            if (ae && ae.tagName === 'SELECT' && tab.contains(ae)) return;
+            const listEl = document.getElementById('transit-list');
+            const y = listEl ? listEl.parentElement.scrollTop : 0;
+            try { renderStopsSidebarList(); if (listEl) listEl.parentElement.scrollTop = y; } catch (e) {}
+        }, 3000);
 
         function switchTransitSubView(sub) {
             gameState.transitSubView = sub;
@@ -8259,7 +8319,7 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
         function renderStopsSidebarList() {
             const listEl = document.getElementById('transit-list');
             listEl.innerHTML = '';
-            renderTransitModeRow();
+            if (gameState.transitSubView === 'POIS') renderTransitModeRow([]);
 
             if (gameState.transitSubView === 'POIS') {
                 // Urutkan POI berdasarkan jarak terdekat ke pusat wilayah aktif
@@ -8292,60 +8352,7 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
                 return;
             }
 
-            const modeF = gameState.transitModeFilter || 'ALL';
-            if (modeF !== 'BUS') { renderOtherStopsList(listEl, modeF); if (modeF !== 'ALL') return; }
-            if (gameState.stops.length === 0) {
-                if (modeF === 'ALL' && listEl.children.length > 0) return;
-                listEl.innerHTML = `<p style="font-size:11px; color:#94a3b8; text-align:center; padding:14px;">Belum ada halte yang dibangun. Gambar trayek baru & tempelkan halte di jalan dekat tempat keramaian!</p>`;
-                return;
-            }
-
-            if (modeF === 'ALL') { const h = document.createElement('div'); h.style.cssText = 'font-size:11px; font-weight:700; color:#38bdf8; margin-top:4px;'; h.textContent = `🚏 Halte Bus (${gameState.stops.length})`; listEl.appendChild(h); }
-            const sortedStops = [...gameState.stops].sort((a, b) => {
-                const waitA = a.waitingList.reduce((s, w) => s + w.count, 0);
-                const waitB = b.waitingList.reduce((s, w) => s + w.count, 0);
-                return waitB - waitA;
-            });
-
-            sortedStops.forEach(stop => {
-                const tier = STOP_TIERS[stop.tierLevel];
-                const waitingTotal = stop.waitingList.reduce((sum, w) => sum + w.count, 0);
-                const isFull = waitingTotal >= tier.capacity;
-                const poiTxt = (stop.linkedPois && stop.linkedPois.length > 0)
-                    ? ` • 🚶 ${stop.linkedPois[0].name} (${stop.linkedPois[0].distMeters}m)`
-                    : '';
-
-                const item = document.createElement('div');
-                item.className = 'card';
-                item.style.cursor = 'pointer';
-                if (isFull) item.style.borderColor = '#ef4444';
-
-                const usedByRoutes = gameState.routes.filter(r => r.nodes.some(n => n.type === 'STOP' && n.stopId === stop.id));
-                const unusedBadge = usedByRoutes.length === 0
-                    ? `<span class="badge" style="background:#475569; color:#cbd5e1;">Tak Terpakai</span>`
-                    : `<span style="font-size:9.5px; color:#94a3b8;">${usedByRoutes.length} Rute</span>`;
-                item.innerHTML = `
-                    <div style="display:flex; justify-content:space-between; align-items:center; gap:4px;">
-                        <strong style="font-size:11px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${tier.icon} ${stop.name}</strong>
-                        <div style="display:flex; align-items:center; gap:4px; flex-shrink:0;">
-                            ${isFull 
-                                ? `<span class="badge badge-full">PENUH ${waitingTotal}/${tier.capacity}</span>`
-                                : `<span style="font-size:10px; color:#38bdf8; font-weight:700;">🧍 ${waitingTotal}/${tier.capacity}</span>`
-                            }
-                            <button class="danger" style="padding:2px 6px; font-size:10px;" title="Hapus / Bulldoze Halte" onclick="event.stopPropagation(); bulldozeStopById('${stop.id}', false)">🚜</button>
-                        </div>
-                    </div>
-                    <div style="display:flex; justify-content:space-between; align-items:center; margin-top:2px;">
-                        <span style="font-size:10px; color:#94a3b8;">${tier.name}${poiTxt}</span>
-                        ${unusedBadge}
-                    </div>
-                `;
-                item.onclick = () => {
-                    map.flyTo(stop.coords, 14);
-                    openStopInspector(stop.id);
-                };
-                listEl.appendChild(item);
-            });
+            renderAllStopsList(listEl);
         }
 
         function openStopInspector(stopId) {
@@ -11983,6 +11990,9 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                     st.boardYesterday = st.boardToday || 0; st.alightYesterday = st.alightToday || 0;
                     st.boardToday = 0; st.alightToday = 0; st.destToday = {};
                 });
+                [...gameState.stops, ...((gameState.airSea && gameState.airSea.airports) || []), ...((gameState.airSea && gameState.airSea.ports) || [])].forEach(o => {
+                    const c = stopCnt(o); c.bY = c.bT; c.aY = c.aT; c.bT = 0; c.aT = 0;
+                });
                 rollRegionStatsDaily();
                 gameState.day++;
                 saveGameToLocalStorage(false); // Auto-save tiap pergantian hari!
@@ -13298,6 +13308,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
             const waiting = from.waiting[route.id] || 0;
             const board = Math.min(m.cap, Math.floor(waiting));
             from.waiting[route.id] = waiting - board;
+            stopCnt(from).bT += board;
             veh.onboard = board;
             if (board > 0) {
                 const rev = board * route.fare;
@@ -13360,6 +13371,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
             veh.pos = gateCoordsFor(to, veh);
             veh.alt = 0;
             if (alighted > 0) spawnPaxBubbles(veh.pos, 0, alighted);
+            if (to) stopCnt(to).aT += alighted;
             if (alighted > 0 && to) connTransferFrom(to.rwy ? 'AIRPORT' : 'PORT', to.id, alighted);
             veh.state = 'DWELL';
             veh.holdTicks = m.kind === 'AIR' ? 180 : 240;
@@ -13804,6 +13816,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
             refreshStopMarkerVisual(stopObj);
             const isOp = isWithinOperatingHours(gameState.gameMinutes, bus.route.startTime, bus.route.endTime);
             bus.marker.setIcon(buildBusLeafletDivIcon(bus, isOp));
+            const sc = stopCnt(stopObj); sc.bT += boardedCount; sc.aT += alightedCount;
             return { boarded: boardedCount, alighted: alightedCount };
         }
 
