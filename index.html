@@ -18131,9 +18131,9 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
             }
             let status = '🟢 Berjalan normal';
             if (tr.opState !== 'OPERATING') status = trainParkedStatusText(tr);
-            else if (tr.endingService && !(tr.dwellTicks > 0)) status = '🏁 Menyelesaikan rute sampai ujung, lalu masuk depo';
             else if (tr.dwellTicks > 0) status = `🚉 Berhenti di ${getTrainStationName(tr.dockedStationId)}`;
             else if (tr.signalState === 'RED_HOLD') status = '🔴 Sinyal merah / menunggu peron';
+            else if (tr.endingService) status = '🏁 Menyelesaikan rute sampai ujung, lalu masuk depo';
             else if (tr.signalState === 'YELLOW_CAUTION') status = '🟡 Sinyal kuning (jaga jarak)';
             else if (tr.isOvertaking) status = '⚡ Menyusul di jalur ekspres';
             const rows = Object.entries(tr.paxByDest || {}).sort((a, b) => b[1] - a[1])
@@ -18221,6 +18221,41 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
             return false;
         }
 
+        // ===== ANTI-DEADLOCK: deteksi kereta saling kunci (siklus tunggu) lalu lepaskan satu kereta =====
+        const DEADLOCK_TICKS = 25;      // lama merah sebelum dicurigai terkunci
+        const DEADLOCK_FORCE_TICKS = 30; // lama "lampu hijau paksa" untuk kereta pemenang
+        function resolveTrainDeadlocks() {
+            const trs = (gameState.trains || []).filter(t => t.opState === 'OPERATING');
+            const byId = new Map(trs.map(t => [t.id, t]));
+            const better = (a, b) => {
+                const ra = trainPriorityRank(a), rb = trainPriorityRank(b);
+                if (ra !== rb) return ra > rb;
+                return String(a.id) < String(b.id);
+            };
+            trs.forEach(t => {
+                if (t.signalState !== 'RED_HOLD' || (t._redTicks || 0) < DEADLOCK_TICKS || t._forceGo > 0) return;
+                // telusuri rantai "menunggu siapa"
+                const chain = [t]; let cur = t, cyc = null;
+                for (let i = 0; i < 24; i++) {
+                    const nx = cur._blocker ? byId.get(cur._blocker) : null;
+                    if (!nx || nx.signalState !== 'RED_HOLD') break;
+                    const at = chain.indexOf(nx);
+                    if (at >= 0) { cyc = chain.slice(at); break; }
+                    chain.push(nx); cur = nx;
+                }
+                if (cyc) {
+                    // siklus: hanya SATU pemenang yang dilepas
+                    let w = cyc[0]; cyc.forEach(c => { if (better(c, w)) w = c; });
+                    w._forceGo = DEADLOCK_FORCE_TICKS; w._redTicks = 0;
+                } else if (!cur._blocker && (cur._redTicks || 0) >= DEADLOCK_TICKS * 3) {
+                    // ujung rantai merah tanpa penghalang jelas (peron/petak macet) -> lepas
+                    cur._forceGo = DEADLOCK_FORCE_TICKS; cur._redTicks = 0;
+                } else if ((t._redTicks || 0) >= DEADLOCK_TICKS * 8) {
+                    t._forceGo = DEADLOCK_FORCE_TICKS; t._redTicks = 0;
+                }
+            });
+        }
+
         function simulateTrainTick(opexMult, fuelDiscountMult) {
             if (!gameState.trains || gameState.trains.length === 0) return;
             const holidayInfo = getActiveHolidayAndMultiplier();
@@ -18229,6 +18264,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
             spawnTrainStationPassengers(demandMult);
             refreshRailNetSignature();
             rebuildPetakOccupancy();
+            resolveTrainDeadlocks();
 
             // Hitung jumlah kereta yang sedang berhenti (docked) di setiap stasiun saat tick ini
             const stationOccupancy = new Map();
@@ -18318,8 +18354,9 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                 // 2. Fisika Anti-Tabrakan & Sinyal Blok + Menyusul di Stasiun Multi-Peron (>= 3 Peron)
                 if (tr.signalState === 'RED_HOLD') {
                     tr._redTicks = (tr._redTicks || 0) + 1;
-                    if (tr._redTicks > 300) { tr._forceGo = 80; tr._redTicks = 0; }
+                    if (tr._redTicks > 600) { tr._forceGo = DEADLOCK_FORCE_TICKS; tr._redTicks = 0; }
                 } else tr._redTicks = 0;
+                tr._blocker = null;
                 if (tr._forceGo > 0) tr._forceGo -= 1;
                 let speedFactor = 1.0;
                 tr.signalState = 'GREEN';
@@ -18347,7 +18384,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                         if (o !== tr && o.opState === 'OPERATING' && o.dwellTicks > 0 && o.dockedStationId === st.id) bypassDocked.add(o.id);
                     });
                 }
-                if (nearSt) {
+                if (nearSt && !(tr._forceGo > 0)) {
                     const st = nearSt;
                     const occCount = stationOccupancy.get(st.id) || 0;
                     const totalPlats = st.platforms || 2;
@@ -18370,8 +18407,8 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                                 tr.signalState = 'RED_HOLD';
                                 speedFactor = 0;
                             }
-                        } else if (nearD <= 360) {
-                            // Kereta ini JUGA berhenti di stasiun ini
+                        } else if (nearD <= 360 && tr.lastStationId !== st.id) {
+                            // Kereta ini JUGA berhenti di stasiun ini (belum dilayani; yang sudah berangkat tidak ditahan)
                             if (occCount < totalPlats) {
                                 tr.overtakeOffsetPx = occCount % 2 === 1 ? 6 : -6;
                             } else {
@@ -18399,12 +18436,26 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                         if (trainsHeadOpposite(tr, line, other, otherLine) && getRailLanesAt(curPos) >= 2) continue;
 
                         // Cek apakah kereta lain berada di depan arah gerak kereta ini
-                        const bearingToOther = computeSegmentBearingDeg(curPos, otherPos);
-                        const angleDiff = Math.abs(((bearingToOther - pathHeadingAt(line, tr.pathIdx) + 540) % 360) - 180);
-                        if (angleDiff < 55) {
+                        let isAhead;
+                        if (distM < 25) {
+                            // hampir menumpuk: arah bearing tidak bisa dipercaya -> pakai urutan indeks jalur, lalu id
+                            isAhead = other.lineId === tr.lineId
+                                ? (other.pathIdx > tr.pathIdx || (other.pathIdx === tr.pathIdx && String(other.id) < String(tr.id)))
+                                : String(other.id) < String(tr.id);
+                        } else {
+                            const bearingToOther = computeSegmentBearingDeg(curPos, otherPos);
+                            const angleDiff = Math.abs(((bearingToOther - pathHeadingAt(line, tr.pathIdx) + 540) % 360) - 180);
+                            isAhead = angleDiff < 55;
+                        }
+                        // saling tunggu (A menunggu B dan B menunggu A): yang id-nya lebih kecil jalan duluan
+                        if (isAhead && other._blocker === tr.id && String(tr.id) < String(other.id)) isAhead = false;
+                        // kereta berlawanan arah di rel tunggal: hanya satu pihak yang mengalah (petak blok yang menjaga tabrakan)
+                        if (isAhead && trainsHeadOpposite(tr, line, other, otherLine) && String(tr.id) < String(other.id)) isAhead = false;
+                        if (isAhead) {
                             if (distM < 420) {
                                 // Aspek Sinyal Merah -> Rem penuh mencegah tabrakan
                                 tr.signalState = 'RED_HOLD';
+                                tr._blocker = other.id;
                                 speedFactor = 0;
                                 break;
                             } else if (distM < 1050) {
@@ -18417,6 +18468,8 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                 }
 
                 if (speedFactor <= 0) {
+                    if (tr._holdOffsetPx === undefined || tr._holdOffsetFor !== tr.lastStationId) { tr._holdOffsetPx = tr.overtakeOffsetPx; tr._holdOffsetFor = tr.lastStationId; }
+                    tr.overtakeOffsetPx = tr._holdOffsetPx;
                     if (tr.marker) {
                         tr.marker.setIcon(buildTrainDivIcon(tr, line));
                         tr.marker.setTooltipContent(`<b>🚆 ${tr.code} • ${tr.model.name} (${tr.coachCount || 8} Grb)</b><br>🔴 Sinyal Merah: Menjaga jarak aman / Menunggu peron`);
@@ -18437,6 +18490,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                             const dirT = trainDirOnLine(tr, line, tentIdx);
                             if (!petakAllows(petT, tr, dirT)) {
                                 tr.signalState = 'RED_HOLD';
+                                { const occ = (pkOcc.get(petT.key) || []).find(o => o.id !== tr.id); tr._blocker = occ ? occ.id : null; }
                                 if (tr.marker) {
                                     tr.marker.setIcon(buildTrainDivIcon(tr, line));
                                     tr.marker.setTooltipContent(`<b>🚆 ${tr.code} • ${tr.model.name} (${tr.coachCount || 8} Grb)</b><br>🔴 Menunggu petak blok di depan kosong (${petT.lanes >= 4 ? 'DDT' : petT.lanes === 2 ? 'DT' : 'Single'})`);
