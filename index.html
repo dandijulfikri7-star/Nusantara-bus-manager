@@ -6965,6 +6965,7 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
                 customTrainGroups: gameState.customTrainGroups || [],
                 subsidyStats: gameState.subsidyStats,
                 interRegion: gameState.interRegion || null,
+                photoPicks: gameState.photoPicks || {},
                 financeToday: gameState.financeToday,
                 financeYesterday: gameState.financeYesterday,
                 region: gameState.region,
@@ -7190,6 +7191,7 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
             gameState.region = data.region || REGIONS[2];
             gameState.gameMinutes = data.gameMinutes !== undefined ? data.gameMinutes : 360;
             gameState.day = data.day || 1;
+            gameState.photoPicks = data.photoPicks || {};
             gameState.interRegion = data.interRegion || { awarded: {}, badges: {}, linkedCount: 0 };
             gameState.customRouteGroups = data.customRouteGroups || ['Koridor Utama', 'Feeder Stasiun', 'Lintas Tol'];
             gameState.darkMap = data.darkMapV2 === true;
@@ -9056,9 +9058,9 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
             const showroomEl = document.getElementById('bus-modal-showroom');
             if (showroomEl) {
                 showroomEl.innerHTML = `
-                    <div>${getBusSVG(bus.model.livery, 'SHOWROOM')}</div>
+                    ${photoOrSvgHTML('bus', bus.model, bus.model.livery)}
                     <div class="bus-showroom-caption">
-                        <b>${bus.model.name}</b> • No. Lambung: <b style="color:#38bdf8;">${bus.code}</b> • Trayek: <b style="color:#facc15;">${bus.route.signageText || bus.route.name}</b>
+                        <b>${bus.model.name}</b> • No. Lambung: <b style="color:#38bdf8;">${bus.code}</b> • Trayek: <b style="color:#facc15;">${bus.route.signageText || bus.route.name}</b> ${photoBtnHTML('bus', bus.model)}
                     </div>
                 `;
             }
@@ -10822,6 +10824,104 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
             updateCatalogBuyTotal(modelId);
         }
 
+        // ==========================================
+        // FOTO ASLI ARMADA (Wikimedia Commons, lisensi bebas + kredit otomatis)
+        // ==========================================
+        function catalogPhotoHTML(model) {
+            const kind = model.category === 'TRAIN' ? 'train' : 'bus';
+            const pick = (gameState.photoPicks || {})[photoKeyOf(kind, model)];
+            return (pick ? `<img src="${photoEsc(pick.thumb)}" alt="" loading="lazy" style="width:100%; max-height:140px; object-fit:cover; border-radius:6px; margin-top:4px; display:block;"><div style="font-size:8.5px; color:#64748b;">📷 ${photoEsc(pick.artist) || 'Tanpa nama'} • ${photoEsc(pick.license)}</div>` : '')
+                + photoBtnHTML(kind, model);
+        }
+        function photoKeyOf(kind, model) { return kind + ':' + model.id; }
+        function photoQueryOf(kind, model) {
+            if (model.photoQuery) return model.photoQuery;
+            if (kind === 'airsea') return `${model.op} ${model.name}`;
+            const base = model.name.replace(/\(.*?\)/g, ' ').replace(/\bPO\b/g, ' ').replace(/\s+/g, ' ').trim();
+            if (kind === 'train') return base;
+            return /bus|trans|damri/i.test(base) ? base : base + ' bus';
+        }
+        function photoEsc(t) { return String(t || '').replace(/<[^>]*>/g, '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])).trim(); }
+        function photoBtnHTML(kind, model) {
+            const key = photoKeyOf(kind, model);
+            return `<button type="button" class="secondary" style="padding:3px 8px; font-size:10px; margin-top:4px;" onclick="event.stopPropagation(); openRealPhoto('${key}', ${JSON.stringify(photoQueryOf(kind, model)).replace(/"/g, '&quot;')}, ${JSON.stringify(model.name).replace(/"/g, '&quot;')})">📷 Foto Asli</button>`;
+        }
+        // Tampilkan foto pilihan pemain (jika ada), selain itu gambar SVG bawaan
+        function photoOrSvgHTML(kind, model, livery) {
+            const pick = (gameState.photoPicks || {})[photoKeyOf(kind, model)];
+            const svg = getBusSVG(livery, 'SHOWROOM');
+            if (!pick) return `<div>${svg}</div>`;
+            return `<div><img src="${photoEsc(pick.thumb)}" alt="Foto ${photoEsc(model.name)}" loading="lazy" style="width:100%; max-height:210px; object-fit:cover; border-radius:8px; display:block;"
+                    onerror="this.parentElement.innerHTML=this.parentElement.dataset.svg">
+                <div style="font-size:8.5px; color:#94a3b8; margin-top:2px; text-align:right;">📷 ${photoEsc(pick.artist) || 'Tanpa nama'} • ${photoEsc(pick.license)} • <a href="${photoEsc(pick.page)}" target="_blank" rel="noopener" style="color:#38bdf8;">Wikimedia Commons</a></div></div>`
+                .replace('<div>', `<div data-svg="${svg.replace(/"/g, '&quot;')}">`);
+        }
+        const photoUI = { key: null, title: '', results: [] };
+        function openRealPhoto(key, query, title) {
+            photoUI.key = key; photoUI.title = title;
+            let ov = document.getElementById('real-photo-overlay');
+            if (!ov) {
+                ov = document.createElement('div');
+                ov.id = 'real-photo-overlay';
+                ov.style.cssText = 'position:fixed; inset:0; z-index:99999; background:rgba(2,6,23,0.82); display:flex; align-items:center; justify-content:center; padding:12px;';
+                ov.onclick = (e) => { if (e.target === ov) ov.remove(); };
+                document.body.appendChild(ov);
+            }
+            const picked = (gameState.photoPicks || {})[key];
+            ov.innerHTML = `<div style="background:#0f172a; border:1px solid #334155; border-radius:12px; width:100%; max-width:520px; max-height:88vh; display:flex; flex-direction:column; overflow:hidden;">
+                <div style="display:flex; justify-content:space-between; align-items:center; padding:10px 12px; border-bottom:1px solid #334155;">
+                    <strong style="font-size:13px; color:#38bdf8;">📷 Foto Asli: ${photoEsc(title)}</strong>
+                    <button class="secondary" style="padding:3px 9px;" onclick="document.getElementById('real-photo-overlay').remove()">✕</button></div>
+                <div style="padding:10px 12px; display:flex; gap:6px;">
+                    <input id="real-photo-q" type="text" value="${photoEsc(query)}" style="flex:1; margin:0; font-size:12px;" onkeydown="if(event.key==='Enter') searchRealPhoto(this.value)">
+                    <button style="font-size:11px; padding:4px 10px;" onclick="searchRealPhoto(document.getElementById('real-photo-q').value)">🔍 Cari</button></div>
+                ${picked ? `<div style="padding:0 12px 6px;"><button class="danger" style="font-size:10px; padding:3px 8px;" onclick="setRealPhoto(-1)">↩️ Kembali ke gambar bawaan</button></div>` : ''}
+                <div id="real-photo-grid" style="padding:0 12px 12px; overflow-y:auto; display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:8px;"></div>
+                <div style="font-size:9.5px; color:#64748b; padding:6px 12px 10px; border-top:1px solid #1e293b;">Foto dari Wikimedia Commons berlisensi bebas (CC/Public Domain). Nama fotografer & lisensi ditampilkan otomatis. Ketuk foto untuk dipakai di game.</div></div>`;
+            searchRealPhoto(query);
+        }
+        async function searchRealPhoto(q) {
+            const grid = document.getElementById('real-photo-grid');
+            if (!grid) return;
+            grid.innerHTML = `<p style="grid-column:1/-1; font-size:11px; color:#94a3b8; text-align:center; padding:16px;">Mencari foto…</p>`;
+            const url = 'https://commons.wikimedia.org/w/api.php?action=query&format=json&origin=*&generator=search&gsrnamespace=6&gsrlimit=16'
+                + '&gsrsearch=' + encodeURIComponent(q + ' filetype:bitmap') + '&prop=imageinfo&iiprop=url|extmetadata&iiurlwidth=640';
+            try {
+                const res = await fetch(url);
+                const data = await res.json();
+                const pages = Object.values((data.query && data.query.pages) || {}).sort((a, b) => (a.index || 0) - (b.index || 0));
+                photoUI.results = pages.map(pg => {
+                    const ii = (pg.imageinfo || [])[0] || {};
+                    const md = ii.extmetadata || {};
+                    return { thumb: ii.thumburl || ii.url, page: ii.descriptionurl, artist: md.Artist ? md.Artist.value : '', license: md.LicenseShortName ? md.LicenseShortName.value : 'Lisensi bebas', title: pg.title };
+                }).filter(r => r.thumb);
+                if (!photoUI.results.length) {
+                    grid.innerHTML = `<p style="grid-column:1/-1; font-size:11px; color:#94a3b8; text-align:center; padding:16px;">Tidak ada foto untuk kata kunci ini. Coba kata yang lebih umum, misalnya nama PO + "bus" atau nama model saja.</p>`;
+                    return;
+                }
+                grid.innerHTML = photoUI.results.map((r, i) => `<div onclick="setRealPhoto(${i})" style="cursor:pointer; background:#131b2e; border:1px solid #334155; border-radius:8px; overflow:hidden;">
+                    <img src="${photoEsc(r.thumb)}" loading="lazy" alt="" style="width:100%; height:110px; object-fit:cover; display:block;">
+                    <div style="font-size:9px; color:#94a3b8; padding:3px 5px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">📷 ${photoEsc(r.artist) || 'Tanpa nama'} • ${photoEsc(r.license)}</div></div>`).join('');
+            } catch (e) {
+                grid.innerHTML = `<p style="grid-column:1/-1; font-size:11px; color:#f87171; text-align:center; padding:16px;">Gagal memuat foto. Periksa koneksi internet, lalu coba lagi.</p>`;
+            }
+        }
+        function setRealPhoto(i) {
+            gameState.photoPicks = gameState.photoPicks || {};
+            if (i < 0) { delete gameState.photoPicks[photoUI.key]; showToast('↩️ Kembali memakai gambar bawaan.'); }
+            else {
+                const r = photoUI.results[i]; if (!r) return;
+                gameState.photoPicks[photoUI.key] = { thumb: r.thumb, page: r.page, artist: photoEsc(r.artist), license: photoEsc(r.license) };
+                showToast(`📷 Foto ${photoUI.title} dipakai di game.`);
+            }
+            const ov = document.getElementById('real-photo-overlay'); if (ov) ov.remove();
+            try { saveGameToLocalStorage(false); } catch (e) {}
+            try { if (typeof renderBusCatalog === 'function') renderBusCatalog(); } catch (e) {}
+            const vis = (id) => { const el = document.getElementById(id); return el && el.style.display !== 'none' && el.style.display !== ''; };
+            try { if (window._trainInfoLineId && vis('lini-detail-modal')) openTrainLineDetailModal(window._trainInfoLineId); } catch (e) {}
+            try { if (gameState.inspectingBusId && vis('bus-modal')) openBusInspector(gameState.inspectingBusId); } catch (e) {}
+        }
+
         function renderBusCatalog() {
             const container = document.getElementById('bus-catalog');
             container.innerHTML = '';
@@ -10863,7 +10963,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                             <strong id="train-price-${model.id}" style="color:#4ade80; font-size:12px;">${formatJtOrM(cfg.unitPrice)} / set</strong>
                         </div>
                         <div class="bus-info" style="margin-bottom:4px;">
-                            <h4>${model.name}</h4>
+                            <h4>${model.name}</h4>${catalogPhotoHTML(model)}
                             <p id="train-specs-${model.id}">Kap: <b style="color:#4ade80;">${cfg.capacity.toLocaleString('id-ID')} Pnp</b> (${model.capPerCoach}/grb) • Kec: <b>${model.speedKmh} km/j</b><br>
                             Energi: Rp ${effFuel.toLocaleString('id-ID')}/km • Rawat: Rp ${(effMaint/1000).toFixed(0)} rb/hr</p>
                         </div>
@@ -10907,7 +11007,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                         <div class="bus-preview">
                             <div>${getBusSVG(model.livery, 'CATALOG')}</div>
                             <div class="bus-info">
-                                <h4>${model.name}</h4>
+                                <h4>${model.name}</h4>${catalogPhotoHTML(model)}
                                 <p>Kap: <b>${model.capacity} Pnp</b> • Kec: <b>${model.speedKmh} km/j</b><br>
                                 BBM: Rp ${effFuel.toLocaleString('id-ID')}/km • Rawat: Rp ${(effMaint/1000).toFixed(0)} rb/hr</p>
                             </div>
@@ -14059,7 +14159,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                     if (!vehs.length) h += `<p style="font-size:11px;color:#64748b;text-align:center;padding:14px;">Belum ada ${name.toLowerCase()}.</p>`;
                     vehs.forEach(v => {
                         const m = getAirSeaModel(v.modelId), r = routes.find(x => x.id === v.routeId);
-                        h += `<div class="card" style="font-size:11px;"><b>${v.code} • ${m.op} ${m.name}</b><div style="font-size:10px;color:#94a3b8;">Rute: ${r ? r.name : '-'} • ${m.cap} pnp</div>
+                        h += `<div class="card" style="font-size:11px;"><b>${v.code} • ${m.op} ${m.name}</b><div style="font-size:10px;color:#94a3b8;">Rute: ${r ? r.name : '-'} • ${m.cap} pnp</div>${(gameState.photoPicks || {})['airsea:' + m.id] ? photoOrSvgHTML('airsea', m, '').replace(/<div data-svg="[^"]*">/, '<div>') : ''}${photoBtnHTML('airsea', m)}
                             <div style="display:flex;gap:5px;margin-top:5px;"><button class="secondary" style="flex:1;font-size:10px;" onclick="openAirSeaModal('VEH')">Detail</button><button class="danger" style="padding:3px 8px;font-size:10px;" onclick="sellAirSeaVehicle('${v.id}'); renderAsInfo('armada','${type}')">Jual</button></div></div>`;
                     });
                 }
@@ -18414,7 +18514,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
             const fb = document.getElementById('btn-follow-train-modal');
             if (fb) { fb.innerText = following ? '⏹️ Berhenti Ikuti' : '🎥 Ikuti Kereta Ini'; fb.className = following ? 'warning' : ''; }
             document.getElementById('train-inspect-body').innerHTML = `
-                <div class="bus-showroom-box"><div>${getBusSVG(tr.model.livery, 'SHOWROOM')}</div>
+                <div class="bus-showroom-box">${photoOrSvgHTML('train', tr.model, tr.model.livery)}${photoBtnHTML('train', tr.model)}
                     <div class="bus-showroom-caption"><b>${tr.model.name}</b> • ${tr.coachCount || 8} gerbong • Lini: <b style="color:#facc15;">${line ? (line.signageText + ' ' + line.name) : '-'}</b></div></div>
                 <div class="lini-stat-row"><span>Status</span><strong>${status}</strong></div>
                 <div class="lini-stat-row"><span>Stasiun Berikutnya</span><strong>${nextName}</strong></div>
@@ -19311,8 +19411,8 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
 
                     <!-- VISUAL GAMBAR KERETA EKSKLUSIF DI INFO RUTE -->
                     <div class="bus-showroom-box" style="margin-top:8px;">
-                        <div>${getBusSVG(showcaseLivery, 'SHOWROOM')}</div>
-                        <div class="bus-showroom-caption">🚆 ${showcaseName}</div>
+                        ${primaryTrain ? photoOrSvgHTML('train', primaryTrain.model, showcaseLivery) : `<div>${getBusSVG(showcaseLivery, 'SHOWROOM')}</div>`}
+                        <div class="bus-showroom-caption">🚆 ${showcaseName} ${primaryTrain ? photoBtnHTML('train', primaryTrain.model) : ''}</div>
                     </div>
 
                     ${editSectionHtml}
