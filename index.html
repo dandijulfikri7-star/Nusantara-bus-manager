@@ -3111,13 +3111,23 @@
     }
     addTo(t) { t.addLayer(this); return this; }
     remove() { if (this._group) this._group.removeLayer(this); else this._remove(); return this; }
-    setIcon(ic) { this._icon = ic; if (this._gm) this._paint(); return this; }
+    setIcon(ic) {
+      this._icon = ic;
+      if (this._gm) {
+        // gambar baru harus menempel di posisi terbaru (kalau tidak, kereta "meliuk di tempat")
+        if (this._stale) { this._stale = false; this._gm.setLngLat([this._ll.lng, this._ll.lat]); }
+        this._paint();
+      }
+      return this;
+    }
     setLatLng(ll) {
       this._ll = toLL(ll);
       if (this._gm) {
         if (this._seen) { if (!this._mvOn && this._el && !this.options.draggable) { this._mvOn = 1; this._el.classList.add('kcn-mv'); } } else this._seen = 1;
         const m = this._map;
-        if (m && m._vb && !m._inVB(this._ll)) {
+        // ikon besar (armada skala asli) bisa masih terlihat walau titik tengahnya di luar layar
+        const sz = this._icon.options.iconSize, big = sz && (Array.isArray(sz) ? sz[0] : sz.x) > 60;
+        if (!big && m && m._vb && !m._inVB(this._ll)) {
           if (this._off) this._stale = true; else { this._off = true; this._stale = false; this._gm.setLngLat([this._ll.lng, this._ll.lat]); }
         } else { this._off = false; this._stale = false; this._gm.setLngLat([this._ll.lng, this._ll.lat]); }
       }
