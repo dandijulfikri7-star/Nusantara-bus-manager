@@ -2492,9 +2492,10 @@
                         Pin bergaya peta menandai <b>Stasiun, Bandara, Terminal, Kampus, Sekolah, RS, Pasar, Museum, Tempat Ibadah & Taman</b>. Tempelkan halte di jalan dalam radius <b>≤ 200m</b> (jarak jalan kaki) untuk terhubung otomatis!
                     </p>
                     <div class="filter-row" style="margin-top:6px;">
-                        <span class="pill active" id="pill-view-stops" onclick="switchTransitSubView('STOPS')">🚏 Halte Aktif Saya</span>
+                        <span class="pill active" id="pill-view-stops" onclick="switchTransitSubView('STOPS')">🚏 Pemberhentian Saya</span>
                         <span class="pill" id="pill-view-pois" onclick="switchTransitSubView('POIS')">📍 Titik Keramaian Peta</span>
                     </div>
+                    <div class="filter-row" id="transit-mode-row" style="margin-top:6px;"></div>
                 </div>
                 <div id="transit-list" style="display:flex; flex-direction:column; gap:6px;"></div>
             </div>
@@ -6963,6 +6964,7 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
                 regionStats: gameState.regionStats || {},
                 customTrainGroups: gameState.customTrainGroups || [],
                 subsidyStats: gameState.subsidyStats,
+                interRegion: gameState.interRegion || null,
                 financeToday: gameState.financeToday,
                 financeYesterday: gameState.financeYesterday,
                 region: gameState.region,
@@ -7187,6 +7189,7 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
             gameState.region = data.region || REGIONS[2];
             gameState.gameMinutes = data.gameMinutes !== undefined ? data.gameMinutes : 360;
             gameState.day = data.day || 1;
+            gameState.interRegion = data.interRegion || { awarded: {}, badges: {}, linkedCount: 0 };
             gameState.customRouteGroups = data.customRouteGroups || ['Koridor Utama', 'Feeder Stasiun', 'Lintas Tol'];
             gameState.darkMap = data.darkMapV2 === true;
 
@@ -7389,7 +7392,7 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
 
             const sBadge = document.getElementById('tab-badge-stops');
             if (sBadge) {
-                sBadge.innerText = gameState.stops.length;
+                sBadge.innerText = gameState.stops.length + getAllNonBusStops().length;
                 const hasFullStop = gameState.stops.some(s => s.isFull);
                 sBadge.className = 'tab-badge' + (hasFullStop ? ' alert' : '');
             }
@@ -7607,7 +7610,7 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
             { id: 'tier_4', name: 'Tier 4: Kota Ramah Transportasi Publik', minModalShare: 8, minServedPop: 600000, minStops: 22, minRoutes: 5, ticketSubsidyPct: 30, fuelDiscountPct: 25, dailyGrantRp: 50000000 }
         ];
         SUBSIDY_TIERS.forEach(t => {
-            t.desc = `Penetrasi ≥ ${t.minModalShare}% dari warga terlayani, ≥ ${(t.minServedPop / 1000).toLocaleString('id-ID')} rb warga dlm radius halte, min. ${t.minRoutes} trayek & ${t.minStops} halte aktif — bertahan rata-rata 3 hari.`;
+            t.desc = `Penetrasi ≥ ${t.minModalShare}% dari warga terlayani, ≥ ${(t.minServedPop / 1000).toLocaleString('id-ID')} rb warga dlm radius pemberhentian, min. ${t.minRoutes} trayek/lini & ${t.minStops} pemberhentian aktif (bus, KA, bandara, pelabuhan) — bertahan rata-rata 3 hari.`;
         });
 
         // Metrik NYATA: penumpang per hari dibanding jumlah penduduk di sekitar halte yang aktif (bukan skor karangan)
@@ -7615,9 +7618,16 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
             const activeStops = gameState.stops.filter(st =>
                 gameState.routes.some(r => r.nodes.some(n => n.type === 'STOP' && n.stopId === st.id))
             );
+            // Semua moda: stasiun KA yang dilayani lini, bandara & pelabuhan yang punya rute
+            const activeStations = (gameState.trainStations || []).filter(st =>
+                (gameState.trainLines || []).some(l => (l.nodes || []).some(n => n.type === 'STATION' && n.stationId === st.id)));
+            const asR = (gameState.airSea && gameState.airSea.routes) || [];
+            const activeHubs = getAllNonBusStops().filter(x => x.mode !== 'TRAIN' && x.lines > 0);
+            const allNodes = activeStops.map(st => ({ coords: st.coords, catchment: st.catchment }))
+                .concat(activeStations.map(st => ({ coords: st.coords })), activeHubs.map(h => ({ coords: h.coords })));
             let servedPop = 0;
             const counted = [];
-            activeStops.forEach(st => {
+            allNodes.forEach(st => {
                 const info = st.catchment || computeStopCatchment(st.coords);
                 let near = 0;
                 counted.forEach(c => { if (haversineMeters(c[0], c[1], st.coords[0], st.coords[1]) <= 800) near++; });
@@ -7627,7 +7637,77 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
             const hist = (gameState.paxHistory || []).slice(-3);
             const dailyRiders = hist.length > 0 ? hist.reduce((a, b) => a + b, 0) / hist.length : (gameState.paxToday || 0);
             const modalSharePct = servedPop > 0 ? Math.round((dailyRiders / servedPop) * 1000) / 10 : 0;
-            return { activeStopsCount: activeStops.length, activeRoutesCount: gameState.routes.length, servedPop: Math.round(servedPop), dailyRiders: Math.round(dailyRiders), modalSharePct };
+            const trainLinesCount = (gameState.trainLines || []).length;
+            return { activeStopsCount: activeStops.length + activeStations.length + activeHubs.length, activeRoutesCount: gameState.routes.length + trainLinesCount + asR.length,
+                busStops: activeStops.length, stations: activeStations.length, hubs: activeHubs.length, busRoutes: gameState.routes.length, trainLines: trainLinesCount, asRoutes: asR.length,
+                servedPop: Math.round(servedPop), dailyRiders: Math.round(dailyRiders), modalSharePct };
+        }
+
+        // ===== REWARD KONEKTIVITAS ANTARDAERAH =====
+        // Pasangan wilayah dihitung "terhubung" bila satu trayek/lini/rute melayani keduanya & mengangkut penumpang hari itu.
+        const IR_GRANT = { BUS: 150000000, TRAIN: 250000000, AIR: 400000000, SEA: 300000000 };
+        const IR_BADGES = [
+            { id: 'b1', need: 1, icon: '🥉', name: 'Perintis Antardaerah', bonus: 'Subsidi tiket +2%' },
+            { id: 'b2', need: 3, icon: '🥈', name: 'Koridor Regional', bonus: 'Subsidi tiket +5%, diskon BBM +3%' },
+            { id: 'b3', need: 6, icon: '🥇', name: 'Simpul Nasional', bonus: 'Subsidi tiket +8%, diskon BBM +5%' },
+            { id: 'b4', need: 10, icon: '💎', name: 'Integrasi Nusantara', bonus: 'Subsidi tiket +12%, diskon BBM +8%' }
+        ];
+        const IR_BONUS = { b1: [2, 0], b2: [5, 3], b3: [8, 5], b4: [12, 8] };
+        const IR_MULTIMODA = { id: 'mm', icon: '🔗', name: 'Antarmoda Terpadu', bonus: 'Hibah sekali Rp 500 Jt' };
+        function rgName(gid) { const g = REGION_GROUPS.find(x => x.id === gid); return g ? g.name : gid; }
+        function computeInterRegionLinks(onlyActive) {
+            const pairs = {};
+            const add = (coordsList, mode, pax) => {
+                if (onlyActive && !(pax > 0)) return;
+                const gs = [...new Set(coordsList.filter(Boolean).map(c => regionGroupOf(c[0], c[1])))].sort();
+                for (let i = 0; i < gs.length; i++) for (let j = i + 1; j < gs.length; j++) {
+                    const k = gs[i] + '|' + gs[j];
+                    (pairs[k] = pairs[k] || { a: gs[i], b: gs[j], modes: new Set() }).modes.add(mode);
+                }
+            };
+            gameState.routes.forEach(r => add(r.nodes.filter(n => n.type === 'STOP').map(n => { const st = gameState.stops.find(x => x.id === n.stopId); return st && st.coords; }), 'BUS', r.paxToday));
+            (gameState.trainLines || []).forEach(l => add((l.nodes || []).filter(n => n.type === 'STATION').map(n => { const st = (gameState.trainStations || []).find(x => x.id === n.stationId); return st && st.coords; }), 'TRAIN', l.paxToday));
+            ((gameState.airSea && gameState.airSea.routes) || []).forEach(r => { const A = hubById(r.fromId), B = hubById(r.toId); if (A && B) add([hubCoords(A), hubCoords(B)], r.kind === 'AIR' ? 'AIR' : 'SEA', r.paxToday); });
+            return pairs;
+        }
+        function settleInterRegionDaily() {
+            const ir = gameState.interRegion = gameState.interRegion || { awarded: {}, badges: {}, linkedCount: 0 };
+            const pairs = computeInterRegionLinks(true);
+            const keys = Object.keys(pairs);
+            let grant = 0;
+            keys.forEach(k => {
+                const aw = ir.awarded[k] = ir.awarded[k] || [];
+                pairs[k].modes.forEach(md => { if (!aw.includes(md)) { aw.push(md); grant += IR_GRANT[md]; } });
+                if (aw.length >= 2 && !ir.badges.mm) { ir.badges.mm = true; grant += 500000000; showToast(`🔗 Lencana ${IR_MULTIMODA.name}: ${rgName(pairs[k].a)} ⇄ ${rgName(pairs[k].b)} terlayani 2+ moda!`); }
+            });
+            if (grant > 0) {
+                gameState.money += grant;
+                gameState.financeToday.dailyGrantRev = (gameState.financeToday.dailyGrantRev || 0) + grant;
+                showToast(`🤝 Hibah Konektivitas Antardaerah: +${formatJtOrM(grant)} untuk koneksi wilayah baru!`);
+            }
+            ir.linkedCount = keys.length;
+            IR_BADGES.forEach(b => { if (keys.length >= b.need && !ir.badges[b.id]) { ir.badges[b.id] = true; showToast(`${b.icon} Lencana baru: ${b.name}!`); } });
+            const cur = [...IR_BADGES].reverse().find(b => keys.length >= b.need);
+            const [tk, fd] = cur ? IR_BONUS[cur.id] : [0, 0];
+            gameState.subsidyStats.ticketSubsidyPct = (gameState.subsidyStats.ticketSubsidyPct || 0) + tk;
+            gameState.subsidyStats.fuelDiscountPct = Math.min(40, (gameState.subsidyStats.fuelDiscountPct || 0) + fd);
+            gameState.subsidyStats.irTicketPct = tk; gameState.subsidyStats.irFuelPct = fd;
+        }
+        function renderInterRegionHTML() {
+            const ir = gameState.interRegion || { awarded: {}, badges: {}, linkedCount: 0 };
+            const now = computeInterRegionLinks(false);
+            const modeIcon = { BUS: '🚌', TRAIN: '🚆', AIR: '✈️', SEA: '🚢' };
+            const rows = Object.values(now).map(p => `<div style="display:flex; justify-content:space-between; gap:6px;"><span>${rgName(p.a)} ⇄ ${rgName(p.b)}</span><span>${[...p.modes].map(m => modeIcon[m]).join(' ')}</span></div>`).join('')
+                || '<div style="color:#64748b;">Belum ada koneksi. Buat trayek AKDP/AKAP, lini KA, rute pesawat atau kapal yang melintasi 2 wilayah.</div>';
+            const badges = IR_BADGES.concat([Object.assign({ need: '2 moda' }, IR_MULTIMODA)]).map(b => {
+                const got = !!ir.badges[b.id];
+                return `<div style="display:flex; gap:6px; align-items:center; opacity:${got ? 1 : 0.5};"><span style="font-size:16px;">${got ? b.icon : '🔒'}</span><div><b style="color:${got ? '#facc15' : '#cbd5e1'};">${b.name}</b> <span style="color:#94a3b8;">(${typeof b.need === 'number' ? b.need + ' koneksi' : b.need})</span><br><span style="color:#4ade80;">${b.bonus}</span></div></div>`;
+            }).join('');
+            return `<div class="card" style="border-color:#38bdf8;">
+                <h3 style="font-size:12.5px; color:#38bdf8; margin-bottom:4px;">🤝 Reward Konektivitas Antardaerah</h3>
+                <p style="font-size:10px; color:#94a3b8; margin-bottom:6px; line-height:1.4;">Hubungkan wilayah berbeda dengan moda apa pun. Tiap koneksi baru per moda: hibah sekali (Bus Rp 150 Jt • KA Rp 250 Jt • Kapal Rp 300 Jt • Pesawat Rp 400 Jt). Jumlah koneksi membuka lencana dengan bonus subsidi permanen. Dicek tiap pergantian hari; rute harus mengangkut penumpang.</p>
+                <div style="font-size:10.5px; color:#cbd5e1; background:#0f172a; border-radius:6px; padding:6px; margin-bottom:6px;">Koneksi aktif (dihitung kemarin): <b>${ir.linkedCount || 0}</b><div style="margin-top:4px; display:flex; flex-direction:column; gap:2px;">${rows}</div></div>
+                <div style="font-size:10.5px; display:flex; flex-direction:column; gap:6px;">${badges}</div></div>`;
         }
 
         // Dipanggil sering: hanya memperbarui angka tampilan. Tier subsidi TIDAK berubah di sini.
@@ -7642,6 +7722,10 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
         }
 
         // Dipanggil sekali tiap pergantian hari: catat penumpang hari ini, lalu tentukan tier dari rata-rata 3 hari terakhir
+        function applyTicketSubsidy(rev) {
+            const add = Math.round(rev * (((gameState.subsidyStats || {}).ticketSubsidyPct || 0) / 100));
+            if (add > 0) { gameState.money += add; gameState.financeToday.subsidyTicketRev = (gameState.financeToday.subsidyTicketRev || 0) + add; }
+        }
         function settleCitySubsidyDaily() {
             gameState.paxHistory = (gameState.paxHistory || []).concat([gameState.paxToday || 0]).slice(-3);
             gameState.paxToday = 0;
@@ -7659,6 +7743,7 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
                 gameState.subsidyStats = { modalSharePct: m.modalSharePct, servedPop: m.servedPop, dailyRiders: m.dailyRiders, ticketSubsidyPct: 0, fuelDiscountPct: 0, dailyGrantRp: 0, tierId: null, tierName: 'Belum Memenuhi Kriteria' };
                 if (prevId) showToast('⚠️ Subsidi Pemda dicabut: capaian layanan turun di bawah syarat tier.');
             }
+            try { settleInterRegionDaily(); } catch (e) { console.warn('IR', e); }
             const hudSubEl = document.getElementById('hud-subsidy');
             if (hudSubEl) hudSubEl.innerText = `${gameState.subsidyStats.ticketSubsidyPct}%`;
         }
@@ -7678,7 +7763,7 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
                             <strong style="color:#38bdf8; font-size:12px;">${st.modalSharePct}%</strong>
                         </div>
                         <div style="display:flex; justify-content:space-between; margin-bottom:4px;">
-                            <span style="color:#94a3b8;">Warga dlm radius halte aktif:</span>
+                            <span style="color:#94a3b8;">Warga dlm radius pemberhentian aktif:</span>
                             <strong>${m.servedPop.toLocaleString('id-ID')} jiwa</strong>
                         </div>
                         <div style="display:flex; justify-content:space-between; margin-bottom:4px;">
@@ -7687,7 +7772,7 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
                         </div>
                         <div style="display:flex; justify-content:space-between; margin-bottom:4px;">
                             <span style="color:#94a3b8;">Jaringan Aktif:</span>
-                            <strong>${m.activeRoutesCount} Trayek • ${m.activeStopsCount} Halte</strong>
+                            <strong style="text-align:right;">🚌 ${m.busRoutes} trayek/${m.busStops} halte • 🚆 ${m.trainLines} lini/${m.stations} sta • ✈️⚓ ${m.asRoutes} rute/${m.hubs} hub</strong>
                         </div>
                         <div style="display:flex; justify-content:space-between; margin-bottom:4px;">
                             <span style="color:#94a3b8;">Subsidi Tiket Penumpang:</span>
@@ -7701,7 +7786,8 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
                             <span style="color:#94a3b8;">Hibah Harian (maks. 40% biaya operasional):</span>
                             <strong style="color:#facc15;">≤ Rp ${(st.dailyGrantRp / 1000000).toFixed(0)} Jt/hari</strong>
                         </div>
-                        <div style="font-size:9.5px; color:#64748b; margin-top:6px;">Tier dievaluasi tiap pergantian hari, bukan seketika.</div>
+                        ${st.irTicketPct ? `<div style="font-size:10px; color:#38bdf8; margin-top:4px;">Termasuk bonus antardaerah: tiket +${st.irTicketPct}% • BBM -${st.irFuelPct}%</div>` : ''}
+                        <div style="font-size:9.5px; color:#64748b; margin-top:6px;">Tier dievaluasi tiap pergantian hari, bukan seketika. Dihitung dari semua moda: bus, kereta, pesawat & kapal.</div>
                     </div>
                 `;
             }
@@ -7712,7 +7798,7 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
 
             const listEl = document.getElementById('subsidy-tiers-list');
             if (!listEl) return;
-            listEl.innerHTML = '';
+            listEl.innerHTML = renderInterRegionHTML();
             const awardedIdx = SUBSIDY_TIERS.findIndex(t => t.id === st.tierId);
             const ok = (v) => v ? '✅' : '▫️';
             SUBSIDY_TIERS.forEach((t, idx) => {
@@ -7728,8 +7814,8 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
                     <div style="font-size:10px; color:#cbd5e1; margin-bottom:4px; line-height:1.5;">
                         ${ok(m.modalSharePct >= t.minModalShare)} Penetrasi ${m.modalSharePct}% / ${t.minModalShare}% &nbsp;
                         ${ok(m.servedPop >= t.minServedPop)} Warga ${m.servedPop.toLocaleString('id-ID')} / ${t.minServedPop.toLocaleString('id-ID')}<br>
-                        ${ok(m.activeStopsCount >= t.minStops)} Halte ${m.activeStopsCount} / ${t.minStops} &nbsp;
-                        ${ok(m.activeRoutesCount >= t.minRoutes)} Trayek ${m.activeRoutesCount} / ${t.minRoutes}
+                        ${ok(m.activeStopsCount >= t.minStops)} Pemberhentian ${m.activeStopsCount} / ${t.minStops} &nbsp;
+                        ${ok(m.activeRoutesCount >= t.minRoutes)} Trayek/Lini ${m.activeRoutesCount} / ${t.minRoutes}
                     </div>
                     <div style="font-size:10px; color:#cbd5e1; background:#131b2e; padding:5px 7px; border-radius:6px;">
                         🎁 Reward: <b>Subsidi Tiket +${t.ticketSubsidyPct}%</b> • <b>Potongan BBM ${t.fuelDiscountPct}%</b> • <b>Hibah ≤ Rp ${(t.dailyGrantRp/1000000).toFixed(0)} Jt/hari</b>
@@ -8105,6 +8191,64 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
             });
         }
 
+        // Semua pemberhentian non-bus: stasiun KA, bandara, pelabuhan
+        function getAllNonBusStops() {
+            const out = [];
+            (gameState.trainStations || []).forEach(st => {
+                const lines = (gameState.trainLines || []).filter(l => (l.nodes || []).some(n => n.type === 'STATION' && n.stationId === st.id));
+                out.push({ mode: 'TRAIN', icon: '🚉', id: st.id, name: st.name || 'Stasiun', coords: st.coords, lines: lines.length,
+                    info: `Naik kemarin: ${(st.boardYesterday || 0).toLocaleString('id-ID')} pnp • ${st.coachLength || '-'} gerbong peron` });
+            });
+            const as = gameState.airSea;
+            if (as) {
+                const cnt = (h) => (as.routes || []).filter(r => r.fromId === h.id || r.toId === h.id).length;
+                (as.airports || []).forEach(h => out.push({ mode: 'AIR', icon: '✈️', id: h.id, name: h.name || 'Bandara', coords: hubCoords(h), lines: cnt(h), info: `${h.terminal ? h.terminal.gates : 0} gate terminal` }));
+                (as.ports || []).forEach(h => out.push({ mode: 'SEA', icon: '⚓', id: h.id, name: h.name || 'Pelabuhan', coords: hubCoords(h), lines: cnt(h), info: `${h.docks || 0} dermaga` }));
+            }
+            return out;
+        }
+        const TRANSIT_MODE_LABEL = { TRAIN: 'Stasiun Kereta', AIR: 'Bandara', SEA: 'Pelabuhan' };
+        function renderTransitModeRow() {
+            const row = document.getElementById('transit-mode-row');
+            if (!row) return;
+            if (gameState.transitSubView === 'POIS') { row.style.display = 'none'; return; }
+            row.style.display = '';
+            const all = getAllNonBusStops();
+            const c = { ALL: gameState.stops.length + all.length, BUS: gameState.stops.length, TRAIN: 0, AIR: 0, SEA: 0 };
+            all.forEach(x => c[x.mode]++);
+            const cur = gameState.transitModeFilter || 'ALL';
+            row.innerHTML = [['ALL', 'Semua'], ['BUS', '🚏 Bus'], ['TRAIN', '🚉 Kereta'], ['AIR', '✈️ Pesawat'], ['SEA', '⚓ Kapal']]
+                .map(([k, l]) => `<span class="pill${cur === k ? ' active' : ''}" onclick="gameState.transitModeFilter='${k}'; renderStopsSidebarList();">${l} ${c[k]}</span>`).join('');
+        }
+        function renderOtherStopsList(listEl, modeF) {
+            const all = getAllNonBusStops().filter(x => modeF === 'ALL' || x.mode === modeF);
+            if (all.length === 0) {
+                if (modeF !== 'ALL') listEl.innerHTML = `<p style="font-size:11px; color:#94a3b8; text-align:center; padding:14px;">Belum ada ${TRANSIT_MODE_LABEL[modeF].toLowerCase()} yang dibangun. Buka tab Bangun untuk membuatnya.</p>`;
+                return;
+            }
+            ['TRAIN', 'AIR', 'SEA'].forEach(md => {
+                const items = all.filter(x => x.mode === md);
+                if (!items.length) return;
+                const h = document.createElement('div');
+                h.style.cssText = 'font-size:11px; font-weight:700; color:#38bdf8; margin-top:4px;';
+                h.textContent = `${items[0].icon} ${TRANSIT_MODE_LABEL[md]} (${items.length})`;
+                listEl.appendChild(h);
+                items.forEach(x => {
+                    const item = document.createElement('div');
+                    item.className = 'card'; item.style.cursor = 'pointer';
+                    const badge = x.lines === 0 ? `<span class="badge" style="background:#475569; color:#cbd5e1;">Tak Terpakai</span>` : `<span style="font-size:9.5px; color:#94a3b8;">${x.lines} ${md === 'TRAIN' ? 'Lini' : 'Rute'}</span>`;
+                    item.innerHTML = `<div style="display:flex; justify-content:space-between; align-items:center; gap:4px;">
+                            <strong style="font-size:11px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${x.icon} ${x.name}</strong>${badge}</div>
+                        <span style="font-size:10px; color:#94a3b8;">${x.info}</span>`;
+                    item.onclick = () => {
+                        map.flyTo(x.coords, 15);
+                        if (md === 'TRAIN') openTrainStationInspector(x.id); else openAirSeaHub(x.id);
+                    };
+                    listEl.appendChild(item);
+                });
+            });
+        }
+
         function switchTransitSubView(sub) {
             gameState.transitSubView = sub;
             document.getElementById('pill-view-stops').className = sub === 'STOPS' ? 'pill active' : 'pill';
@@ -8115,6 +8259,7 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
         function renderStopsSidebarList() {
             const listEl = document.getElementById('transit-list');
             listEl.innerHTML = '';
+            renderTransitModeRow();
 
             if (gameState.transitSubView === 'POIS') {
                 // Urutkan POI berdasarkan jarak terdekat ke pusat wilayah aktif
@@ -8147,11 +8292,15 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
                 return;
             }
 
+            const modeF = gameState.transitModeFilter || 'ALL';
+            if (modeF !== 'BUS') { renderOtherStopsList(listEl, modeF); if (modeF !== 'ALL') return; }
             if (gameState.stops.length === 0) {
+                if (modeF === 'ALL' && listEl.children.length > 0) return;
                 listEl.innerHTML = `<p style="font-size:11px; color:#94a3b8; text-align:center; padding:14px;">Belum ada halte yang dibangun. Gambar trayek baru & tempelkan halte di jalan dekat tempat keramaian!</p>`;
                 return;
             }
 
+            if (modeF === 'ALL') { const h = document.createElement('div'); h.style.cssText = 'font-size:11px; font-weight:700; color:#38bdf8; margin-top:4px;'; h.textContent = `🚏 Halte Bus (${gameState.stops.length})`; listEl.appendChild(h); }
             const sortedStops = [...gameState.stops].sort((a, b) => {
                 const waitA = a.waitingList.reduce((s, w) => s + w.count, 0);
                 const waitB = b.waitingList.reduce((s, w) => s + w.count, 0);
@@ -13157,6 +13306,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                 gameState.paxToday = (gameState.paxToday || 0) + board;
                 gameState.financeToday.ticketRev += rev;
                 route.paxToday += board; route.revToday += rev; veh.revToday += rev;
+                applyTicketSubsidy(rev);
                 recordRegionPax(hubCoords(from), route.kind === 'AIR' ? 'air' : 'sea', board);
                 spawnPaxBubbles(gateCoordsFor(from, veh), board, 0);
             }
@@ -18712,6 +18862,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                             gameState.paxToday = (gameState.paxToday || 0) + boarding;
                             line.revToday = (line.revToday || 0) + rev;
                             line.paxToday = (line.paxToday || 0) + boarding;
+                            applyTicketSubsidy(rev);
                             recordRegionPax(stObj ? stObj.coords : null, (line.serviceType === 'KA_JARAK_JAUH' || line.serviceType === 'HSR') ? 'railLong' : 'railLocal', boarding);
                             gameState.financeToday.ticketRev += rev;
                         }
