@@ -3379,6 +3379,7 @@
     hasLayer(l) { return !!l._map; }
     distance(a, b) { return hav(toLL(a), toLL(b)); }
     getZoom() { return this._gl.getZoom() + ZOFF; }
+    getCenter() { const c = this._gl.getCenter(); return new LatLng(c.lat, c.lng); }
     setView(c, z) { const ll = toLL(c); this._gl.jumpTo({ center: [ll.lng, ll.lat], zoom: z === undefined ? this._gl.getZoom() : z - ZOFF }); return this; }
     flyTo(c, z, o) { const ll = toLL(c); this._gl.flyTo({ center: [ll.lng, ll.lat], zoom: z === undefined ? this._gl.getZoom() : z - ZOFF, essential: true, duration: o && o.duration ? o.duration * 1000 : 1200 }); return this; }
     panTo(c, o) { const ll = toLL(c); const p = { center: [ll.lng, ll.lat] }; if (o && o.animate === false) this._gl.jumpTo(p); else this._gl.easeTo(p); return this; }
