@@ -310,7 +310,7 @@
      yang akan diunduh untuk area layar, dan saran zoom bila terlalu luas.
      Tile masuk lewat service worker -> cache yang sama dengan peta biasa.
      --------------------------------------------------------- */
-  const MAX_TILES = 800, CACHE_LIMIT = 4000, KB_PER_TILE = 40;
+  const MAX_TILES = 800, CACHE_LIMIT = 6000, KB_PER_TILE = 40;
   function lonToX(lon, z) { return Math.floor((lon + 180) / 360 * Math.pow(2, z)); }
   function latToY(lat, z) {
     const r = lat * Math.PI / 180, n = Math.pow(2, z);
@@ -345,22 +345,81 @@
     }
     return null;
   }
-  function mapSource() {
-    const gl = map._gl, st = gl.getStyle();
-    const sid = Object.keys(st.sources).find(k => st.sources[k].type === 'vector') || Object.keys(st.sources).find(k => st.sources[k].type === 'raster');
-    const src = sid && gl.getSource(sid);
-    const tpl = src && ((src.tiles && src.tiles[0]) || (src._options && src._options.tiles && src._options.tiles[0]));
-    return { gl, src, tpl };
-  }
+  const STYLE_URL = 'https://tiles.openfreemap.org/styles/positron';
+  const TILE_CACHE = 'nt-tiles', STYLE_CACHE = 'nt-style';
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
   function viewBounds(gl) { const b = gl.getBounds(); return { w: b.getWest(), e: b.getEast(), n: b.getNorth(), s: b.getSouth() }; }
   function fmtMB(tiles) { const mb = tiles * KB_PER_TILE / 1024; return mb < 1 ? '<1 MB' : '±' + (mb < 10 ? mb.toFixed(1) : Math.round(mb)).toString().replace('.', ',') + ' MB'; }
+  function fetchT(url, ms) {
+    const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), ms);
+    return fetch(url, { signal: ctl.signal }).finally(() => clearTimeout(t));
+  }
+
+  // Cari sumber peta aktif + pola alamat potongan. Tidak bergantung pada properti internal MapLibre:
+  // bila pola belum ada di objek sumber, ambil dari TileJSON (sudah tersimpan di cache bila pernah dibuka).
+  let srcMemo = null;
+  async function resolveSource() {
+    const gl = map._gl, st = gl.getStyle();
+    const sid = Object.keys(st.sources).find(k => st.sources[k].type === 'vector') || Object.keys(st.sources).find(k => st.sources[k].type === 'raster');
+    if (!sid) return {};
+    const def = st.sources[sid] || {}, live = gl.getSource(sid) || {};
+    const memoKey = sid + '|' + (def.url || '') + '|' + (st.sprite || '');
+    if (srcMemo && srcMemo.key === memoKey && srcMemo.tpl) return Object.assign({ gl, st }, srcMemo);
+    let tpl = (live.tiles && live.tiles[0]) || (live._options && live._options.tiles && live._options.tiles[0]) || (def.tiles && def.tiles[0]);
+    let maxzoom = typeof live.maxzoom === 'number' ? live.maxzoom : (typeof def.maxzoom === 'number' ? def.maxzoom : undefined);
+    let minzoom = typeof live.minzoom === 'number' ? live.minzoom : (typeof def.minzoom === 'number' ? def.minzoom : undefined);
+    const tjUrl = def.url || live.url || null;
+    if (!tpl && tjUrl) {
+      try {
+        const r = await fetchT(tjUrl, 12000), j = await r.json();
+        tpl = j.tiles && j.tiles[0];
+        if (maxzoom === undefined && typeof j.maxzoom === 'number') maxzoom = j.maxzoom;
+        if (minzoom === undefined && typeof j.minzoom === 'number') minzoom = j.minzoom;
+      } catch (e) {}
+    }
+    const out = { key: memoKey, sid, tpl, src: { maxzoom, minzoom }, tjUrl, vector: def.type === 'vector' };
+    if (tpl) srcMemo = out;
+    return Object.assign({ gl, st }, out);
+  }
+  const urlOfTile = (tpl, t) => tpl.replace('{z}', t[0]).replace('{x}', t[1]).replace('{y}', t[2]).replace('{ratio}', '').replace('{r}', '');
+
+  // berkas pendukung peta vektor: style, TileJSON, ikon (sprite) & huruf (glyph) agar nama jalan/kota tetap tampil offline
+  function supportUrls(ms) {
+    const out = [];
+    if (!ms.vector) return out;
+    out.push(STYLE_URL);
+    if (ms.tjUrl) out.push(ms.tjUrl);
+    const st = ms.st;
+    if (typeof st.sprite === 'string') ['.json', '.png', '@2x.json', '@2x.png'].forEach(x => out.push(st.sprite + x));
+    if (typeof st.glyphs === 'string') {
+      const stacks = new Set();
+      (st.layers || []).forEach(l => {
+        let f = l.layout && l.layout['text-font'];
+        if (Array.isArray(f) && f[0] === 'literal' && Array.isArray(f[1])) f = f[1];
+        if (Array.isArray(f) && f.length && f.every(x => typeof x === 'string')) stacks.add(f.join(','));
+      });
+      if (!stacks.size) stacks.add('Open Sans Regular,Arial Unicode MS Regular');
+      stacks.forEach(fs => ['0-255', '256-511', '8192-8447'].forEach(r => out.push(st.glyphs.replace('{fontstack}', fs).replace('{range}', r))));
+    }
+    return [...new Set(out)];
+  }
 
   let dl = null, panelUpd = null;
   async function storedCount() {
     try {
-      const names = (await caches.keys()).filter(k => /-tiles$/.test(k));
-      let n = 0; for (const k of names) n += (await (await caches.open(k)).keys()).length;
+      let n = 0;
+      for (const k of (await caches.keys()).filter(k => /-tiles$/.test(k))) n += (await (await caches.open(k)).keys()).length;
       return n;
+    } catch (e) { return null; }
+  }
+  async function coverage(plan, tpl) { // berapa potongan area layar yang SUDAH tersimpan
+    try {
+      const c = await caches.open(TILE_CACHE); let have = 0;
+      for (let i = 0; i < plan.list.length; i += 60) {
+        const r = await Promise.all(plan.list.slice(i, i + 60).map(t => c.match(urlOfTile(tpl, t), { ignoreVary: true })));
+        r.forEach(x => { if (x) have++; });
+      }
+      return have;
     } catch (e) { return null; }
   }
   function closePanel() {
@@ -379,22 +438,26 @@
       <div class="ntmd-status" id="ntmd-status">Memeriksa peta…</div>
       <div class="ntmd-sub" id="ntmd-sub"></div>
       <div class="ntmd-bar"><i id="ntmd-fill"></i></div>
+      <div class="ntmd-sub" id="ntmd-cover"></div>
       <div class="ntmd-sub" id="ntmd-stored"></div>
       <div class="ntmd-btns"><button type="button" class="success" id="ntmd-go">⬇ Unduh area di layar</button></div>
-      <div class="ntmd-hint">Geser/zoom peta, angka di atas ikut berubah. Untuk detail jalan, zoom in ke 12 atau lebih lalu unduh. Wilayah luas: unduh bertahap sambil menggeser peta.</div>`;
+      <div class="ntmd-hint">Geser/zoom peta, angka di atas ikut berubah. Untuk detail jalan, zoom in ke 12 atau lebih lalu unduh. Wilayah luas: unduh bertahap sambil menggeser peta. Unduhan bisa dilanjutkan; potongan yang sudah ada dilewati.</div>`;
     document.body.appendChild(el);
     document.getElementById('ntmd-close').onclick = closePanel;
     document.getElementById('ntmd-go').onclick = startDownload;
 
     const $ = id => document.getElementById(id);
-    let state = { ok: false, plan: null, tpl: null };
+    let state = { ok: false, plan: null, ms: null };
+    let updSeq = 0;
     const upd = async () => {
       if (dl) return;
+      const seq = ++updSeq;
       const st = $('ntmd-status'), sub = $('ntmd-sub'), go = $('ntmd-go'); if (!st) return;
-      state = { ok: false, plan: null, tpl: null };
+      state = { ok: false, plan: null, ms: null };
       go.disabled = true;
-      let ms; try { ms = mapSource(); } catch (e) { ms = {}; }
-      if (!ms.tpl) { st.className = 'ntmd-status warn'; st.textContent = '⏳ Peta belum siap. Tunggu peta tampil.'; sub.textContent = ''; }
+      let ms; try { ms = await resolveSource(); } catch (e) { ms = {}; }
+      if (seq !== updSeq || !$('ntmd-status')) return;
+      if (!ms.tpl) { st.className = 'ntmd-status warn'; st.textContent = '⏳ Peta belum siap. Tunggu peta tampil, lalu geser sedikit.'; sub.textContent = ''; $('ntmd-cover').textContent = ''; }
       else {
         const b = viewBounds(ms.gl), zr = ms.gl.getZoom(), plan = tilePlan(b, zr, ms.src), n = plan.list.length;
         const kmW = (b.e - b.w) * 111.32 * Math.cos(((b.n + b.s) / 2) * Math.PI / 180), kmH = (b.n - b.s) * 110.57;
@@ -404,15 +467,25 @@
           const k = zoomInNeeded(b, zr, ms.src);
           st.className = 'ntmd-status bad';
           st.textContent = '🔎 Area terlalu luas (' + n.toLocaleString('id-ID') + ' potongan, maks ' + MAX_TILES + '). ' + (k ? 'Perbesar (zoom in) sekitar ' + k + ' tingkat, sampai zoom ±' + Math.ceil(zr + k) + '.' : 'Perbesar peta ke wilayah yang lebih kecil.');
-        } else if (!navigator.onLine) {
-          st.className = 'ntmd-status warn'; st.textContent = '📴 Tidak ada internet. Unduh hanya bisa saat online.';
-        } else if (!(navigator.serviceWorker && navigator.serviceWorker.controller)) {
-          st.className = 'ntmd-status warn'; st.textContent = 'ℹ️ Mode offline belum aktif. Muat ulang game sekali saat online.';
+          $('ntmd-cover').textContent = '';
+        } else if (!window.caches) {
+          st.className = 'ntmd-status bad'; st.textContent = '⚠️ Penyimpanan offline tidak tersedia. Buka game lewat alamat https:// (bukan file).';
         } else {
-          st.className = 'ntmd-status good';
-          st.textContent = '✅ Muat: ' + n.toLocaleString('id-ID') + ' potongan (' + fmtMB(n) + ', perkiraan).';
-          state = { ok: true, plan, tpl: ms.tpl };
-          go.disabled = false;
+          const have = await coverage(plan, ms.tpl);
+          if (seq !== updSeq || !$('ntmd-status')) return;
+          const cv = $('ntmd-cover');
+          if (cv) cv.textContent = have == null ? '' : (have >= n ? '✅ Seluruh area layar ini sudah tersimpan untuk offline.' : 'Sudah tersimpan di area ini: ' + have.toLocaleString('id-ID') + ' / ' + n.toLocaleString('id-ID') + ' potongan.');
+          if (navigator.onLine === false) {
+            st.className = 'ntmd-status warn'; st.textContent = '📴 Tidak ada internet. Unduh hanya bisa saat online.';
+          } else if (have != null && have >= n && !ms.vector) {
+            st.className = 'ntmd-status good'; st.textContent = '✅ Area ini sudah lengkap tersimpan.';
+            state = { ok: true, plan, ms }; go.disabled = false;
+          } else {
+            st.className = 'ntmd-status good';
+            const rest = have == null ? n : n - have;
+            st.textContent = '✅ Siap: ' + rest.toLocaleString('id-ID') + ' potongan baru (' + fmtMB(rest) + ', perkiraan).';
+            state = { ok: true, plan, ms }; go.disabled = false;
+          }
         }
       }
       const sc = await storedCount();
@@ -426,25 +499,53 @@
     async function startDownload() {
       if (dl) { dl.cancel = true; return; }
       if (!state.ok) return;
-      const plan = state.plan, tpl = state.tpl, go = $('ntmd-go'), fill = $('ntmd-fill'), st = $('ntmd-status');
+      const plan = state.plan, ms = state.ms, tpl = ms.tpl, go = $('ntmd-go'), fill = $('ntmd-fill'), st = $('ntmd-status');
       dl = { cancel: false };
       go.textContent = '⏹ Batalkan'; go.disabled = false; go.className = 'danger';
-      st.className = 'ntmd-status'; st.textContent = '⏳ Mengunduh…';
+      st.className = 'ntmd-status'; st.textContent = '⏳ Menyiapkan…';
+      try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {} // cegah browser menghapus peta saat memori penuh
+      let tc, sc;
+      try { tc = await caches.open(TILE_CACHE); sc = await caches.open(STYLE_CACHE); }
+      catch (e) { dl = null; go.textContent = '⬇ Unduh area di layar'; go.className = 'success'; st.className = 'ntmd-status bad'; st.textContent = '⚠️ Penyimpanan offline ditolak browser.'; return; }
+
+      let quotaHit = false;
+      // ambil satu alamat -> simpan langsung ke cache (tidak bergantung pada service worker). Ulang 2x bila sinyal lemah.
+      const grab = async (cache, url, ms2) => {
+        try { if (await cache.match(url, { ignoreVary: true })) return 'have'; } catch (e) {}
+        for (let k = 0; k < 3 && !dl.cancel; k++) {
+          try {
+            const r = await fetchT(url, ms2);
+            if (r.ok) { try { await cache.put(url, r); } catch (e) { if (e && e.name === 'QuotaExceededError') { quotaHit = true; return 'quota'; } return 'fail'; } return 'new'; }
+            if (r.status === 404 || r.status === 403) return 'miss';   // tidak ada (mis. glyph tak dipakai): bukan kegagalan sinyal
+          } catch (e) { /* timeout / putus */ }
+          await sleep(700 * (k + 1));
+        }
+        return 'fail';
+      };
+
+      // 1) berkas pendukung (style, ikon, huruf) -> label & ikon peta tetap tampil offline
+      const sup = supportUrls(ms);
+      let supFail = 0;
+      for (let i = 0; i < sup.length && !dl.cancel; i++) {
+        const s2 = $('ntmd-status'); if (s2) s2.textContent = '⏳ Menyimpan style & huruf peta… ' + (i + 1) + ' / ' + sup.length;
+        const r = await grab(sc, sup[i], 15000);
+        if (r === 'fail') supFail++;
+      }
+
+      // 2) potongan peta
       let done = 0, fail = 0, idx = 0;
-      const urlOf = t => tpl.replace('{z}', t[0]).replace('{x}', t[1]).replace('{y}', t[2]).replace('{ratio}', '').replace('{r}', '');
+      const total = plan.list.length;
       const worker = async () => {
-        while (!dl.cancel) {
+        while (!dl.cancel && !quotaHit) {
           const t = plan.list[idx++]; if (!t) return;
-          const ctl = new AbortController(), to = setTimeout(() => ctl.abort(), 15000);
-          try { const r = await fetch(urlOf(t), { signal: ctl.signal }); if (!r.ok) fail++; else await r.arrayBuffer(); }
-          catch (e) { fail++; }
-          clearTimeout(to);
+          const r = await grab(tc, urlOfTile(tpl, t), 15000);
+          if (r === 'fail') fail++;
           done++;
-          const s2 = $('ntmd-status'); if (s2 && done % 5 === 0) s2.textContent = '⏳ Mengunduh… ' + done + ' / ' + plan.list.length;
-          if (fill) fill.style.width = Math.round(done / plan.list.length * 100) + '%';
+          const s2 = $('ntmd-status'); if (s2 && done % 4 === 0) s2.textContent = '⏳ Mengunduh potongan peta… ' + done + ' / ' + total;
+          if (fill) fill.style.width = Math.round(done / total * 100) + '%';
         }
       };
-      await Promise.all([worker(), worker(), worker(), worker(), worker(), worker()]);
+      await Promise.all([worker(), worker(), worker(), worker()]);
       const cancelled = dl.cancel; dl = null;
       if (!$('ntmd-panel')) return;
       go.textContent = '⬇ Unduh area di layar'; go.className = 'success';
@@ -452,9 +553,11 @@
       await upd();
       const s3 = $('ntmd-status');
       if (s3) {
-        s3.className = 'ntmd-status ' + (cancelled ? 'warn' : (fail ? 'warn' : 'good'));
-        s3.textContent = cancelled ? '⏹ Dibatalkan. Yang sudah terunduh tetap tersimpan.'
-          : (fail === 0 ? '✅ Selesai: ' + plan.list.length + ' potongan tersimpan untuk offline.' : '⚠️ ' + (plan.list.length - fail) + ' tersimpan, ' + fail + ' gagal (sinyal lemah?). Coba lagi.');
+        const bad = fail > 0 || supFail > 0;
+        s3.className = 'ntmd-status ' + (quotaHit ? 'bad' : (cancelled || bad ? 'warn' : 'good'));
+        s3.textContent = quotaHit ? '⚠️ Penyimpanan HP penuh. Kosongkan ruang lalu coba lagi (yang sudah terunduh tetap tersimpan).'
+          : cancelled ? '⏹ Dibatalkan. Yang sudah terunduh tetap tersimpan; tekan Unduh lagi untuk melanjutkan.'
+          : (!bad ? '✅ Selesai: ' + total + ' potongan peta tersimpan untuk offline.' : '⚠️ ' + (total - fail) + ' tersimpan, ' + fail + (supFail ? ' (+' + supFail + ' pelengkap)' : '') + ' gagal (sinyal lemah?). Tekan Unduh lagi untuk melengkapi.');
       }
     }
   };

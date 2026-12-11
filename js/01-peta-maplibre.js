@@ -351,7 +351,7 @@
         const m = e && e.error && String(e.error.message || '');
         if (!this._styleOk && !this._fellBack && m) { this._fallback(); }
       });
-      this._fbTimer = setTimeout(() => { if (!this._styleOk) this._fallback(); }, 10000);
+      this._fbTimer = setTimeout(() => { if (!this._styleOk) this._fallback(); }, (navigator.onLine === false || global.ntLowSignal) ? 40000 : 12000);   // sinyal lemah: beri waktu style (atau salinan tersimpan) sebelum ganti ke peta cadangan
       gl.on('click', e => this._onClick(e));
       this._vb = null;
       const ct = gl.getContainer();

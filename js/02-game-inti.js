@@ -11668,7 +11668,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
             let midJoint = null;
             if (mode !== 'PARALLEL_RAIL') {
                 const isTouchJ = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
-                const JOINT_M = (isTouchJ ? 15 : 11) * (40075016 * Math.cos(rawCoords[0] * Math.PI / 180) / (256 * Math.pow(2, map.getZoom())));
+                const JOINT_M = (isTouchJ ? 20 : 13) * (40075016 * Math.cos(rawCoords[0] * Math.PI / 180) / (256 * Math.pow(2, map.getZoom())));
                 const jr = findNearestRailEndpoint(rawCoords, JOINT_M, buildType);
                 if (jr) {
                     return { coords: jr.pt, snapped: true, joint: true, bearingDeg: jr.bearing, lineRef: null, segIdx: -1 };
@@ -11678,6 +11678,9 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                 if (jm) midJoint = { coords: jm.pt, snapped: true, joint: true, bearingDeg: jm.bearing, lineRef: null, segIdx: -1 };
             }
 
+            // Sambungan ke rel yang sudah dibangun SELALU diutamakan dibanding menempel ke rel asli OSM
+            // (dulu titik bergeser 8 m ke samping sehingga dua rel tidak pernah menyatu)
+            if (midJoint) return midJoint;
             if (mode === 'FREEHAND') {
                 if (midJoint) return midJoint;
                 return { coords: rawCoords, snapped: false, bearingDeg: 0, lineRef: null, segIdx: -1 };
@@ -12248,6 +12251,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                 dailyMaint: segMaint
             };
             railBlueprint.segments.push(segObj);
+            try { weldNewTracksIntoNetwork([segObj]); } catch (e) { console.warn('weld', e); }
             railBlueprint.undoStack.push({ kind: 'SEGMENT', item: segObj });
             railBlueprint.redoStack = [];
 
@@ -13971,46 +13975,82 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
             return best;
         }
 
-        // Sambungkan ujung rel baru ke rel lama (cabang otomatis): sisipkan simpul identik agar graf rel menyatu
+        // Sambungkan ujung rel ke rel lain (cabang otomatis): sisipkan simpul identik agar graf rel menyatu.
+        // Dua arah: ujung rel baru -> badan rel lama, dan ujung rel lama -> badan rel baru.
+        // Mencakup rel terbangun DAN rencana (blueprint), jadi langsung tersambung saat digambar, tidak menunggu dibayar.
         function weldNewTracksIntoNetwork(newTracks) {
-            const all = gameState.railTracks || [];
+            if (!newTracks || !newTracks.length) return;
+            const pool = [...(gameState.railTracks || []), ...((railBlueprint && railBlueprint.segments) || [])];
             const changed = new Set();
-            const toXY = (o, p) => [(p[1] - o[1]) * 111320 * Math.cos(o[0] * Math.PI / 180), (p[0] - o[0]) * 110540];
+            const TOL = 6, KY = 110540;
+            const sameKind = (a, b) => (a.railType || 'KA') === (b.railType || 'KA') && Number(a.elevation || 0) === Number(b.elevation || 0);
+            const bbCache = new Map();
+            const bboxOf = (ot) => {
+                let b = bbCache.get(ot);
+                if (!b) { b = [Infinity, -Infinity, Infinity, -Infinity]; (ot.coords || []).forEach(q => { if (q[0] < b[0]) b[0] = q[0]; if (q[0] > b[1]) b[1] = q[0]; if (q[1] < b[2]) b[2] = q[1]; if (q[1] > b[3]) b[3] = q[1]; }); bbCache.set(ot, b); }
+                return b;
+            };
+            const probe = (p, ot) => {
+                const c = ot.coords || []; let best = null;
+                const bb = bboxOf(ot), mg = 0.0001;   // ±11 m; bbox rel yang disisipi simpul tidak berubah melewati margin ini
+                if (p[0] < bb[0] - mg || p[0] > bb[1] + mg || p[1] < bb[2] - mg || p[1] > bb[3] + mg) return null;
+                const kx = 111320 * Math.cos(p[0] * Math.PI / 180);
+                for (let i = 0; i < c.length - 1; i++) {
+                    const ax = (c[i][1] - p[1]) * kx, ay = (c[i][0] - p[0]) * KY;
+                    const bx = (c[i + 1][1] - p[1]) * kx, by = (c[i + 1][0] - p[0]) * KY;
+                    if (Math.min(ax, bx) > TOL || Math.max(ax, bx) < -TOL || Math.min(ay, by) > TOL || Math.max(ay, by) < -TOL) continue;
+                    const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
+                    const t = l2 ? Math.max(0, Math.min(1, (-ax * dx - ay * dy) / l2)) : 0;
+                    const d = Math.hypot(ax + t * dx, ay + t * dy);
+                    if (d <= TOL && (!best || d < best.d)) best = { d, i, t, dA: Math.hypot(ax, ay), dB: Math.hypot(bx, by) };
+                }
+                return best;
+            };
+            // tempelkan ujung ke-ei milik 'trk' pada badan 'target' (hasil probe r)
+            const attach = (trk, ei, target, r) => {
+                const c = target.coords, i = r.i;
+                if (r.dA < 0.05 || r.dB < 0.05) return;                       // sudah menyatu persis
+                if (r.dA <= 3) { trk.coords[ei] = [...c[i]]; changed.add(trk); }
+                else if (r.dB <= 3) { trk.coords[ei] = [...c[i + 1]]; changed.add(trk); }
+                else {
+                    const jp = [c[i][0] + (c[i + 1][0] - c[i][0]) * r.t, c[i][1] + (c[i + 1][1] - c[i][1]) * r.t];
+                    c.splice(i + 1, 0, jp);
+                    trk.coords[ei] = [...jp];
+                    changed.add(target); changed.add(trk);
+                }
+            };
+            const ends = (trk) => (trk.coords && trk.coords.length >= 2) ? [0, trk.coords.length - 1] : [];
             newTracks.forEach(nt => {
-                [0, nt.coords.length - 1].forEach(ei => {
-                    const ep = nt.coords[ei];
+                ends(nt).forEach(ei => {
                     let best = null;
-                    all.forEach(ot => {
-                        if (ot === nt) return;
-                        if ((ot.railType || 'KA') !== (nt.railType || 'KA')) return;
-                        if (Number(ot.elevation || 0) !== Number(nt.elevation || 0)) return;
-                        const c = ot.coords;
-                        for (let i = 0; i < c.length - 1; i++) {
-                            const a = toXY(ep, c[i]), b = toXY(ep, c[i + 1]);
-                            const dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy;
-                            const t = l2 ? Math.max(0, Math.min(1, (-a[0] * dx - a[1] * dy) / l2)) : 0;
-                            const d = Math.hypot(a[0] + t * dx, a[1] + t * dy);
-                            if (d <= 6 && (!best || d < best.d)) best = { d, ot, i, t };
-                        }
+                    pool.forEach(ot => {
+                        if (ot === nt || !sameKind(ot, nt) || !ot.coords || ot.coords.length < 2) return;
+                        const r = probe(nt.coords[ei], ot);
+                        if (r && (!best || r.d < best.r.d)) best = { r, ot };
                     });
-                    if (!best) return;
-                    const c = best.ot.coords, i = best.i;
-                    const dA = map.distance(ep, c[i]), dB = map.distance(ep, c[i + 1]);
-                    if (dA <= 3) { nt.coords[ei] = [...c[i]]; }
-                    else if (dB <= 3) { nt.coords[ei] = [...c[i + 1]]; }
-                    else {
-                        const jp = [c[i][0] + (c[i + 1][0] - c[i][0]) * best.t, c[i][1] + (c[i + 1][1] - c[i][1]) * best.t];
-                        c.splice(i + 1, 0, jp);
-                        nt.coords[ei] = [...jp];
-                        changed.add(best.ot);
-                    }
-                    changed.add(nt);
+                    if (best) attach(nt, ei, best.ot, best.r);
+                });
+                pool.forEach(ot => {
+                    if (ot === nt || !sameKind(ot, nt) || !ot.coords || ot.coords.length < 2) return;
+                    ends(ot).forEach(ei => {
+                        const r = probe(ot.coords[ei], nt);
+                        if (r) attach(ot, ei, nt, r);
+                    });
                 });
             });
+            if (!changed.size) return;
+            // graf rel harus dihitung ulang
+            try { _railGraphCache = null; _railPathCache = new Map(); _railGraphSig = ''; stitchedRealRailGraph = null; } catch (e) {}
+            let bpTouched = false;
             changed.forEach(tk => {
-                if (tk.layers) tk.layers.forEach(l => { try { if (map.hasLayer(l)) map.removeLayer(l); } catch (e) {} });
-                drawBuiltRailTrackOnMap(tk);
+                if (Array.isArray(tk.layers)) {
+                    tk.layers.forEach(l => { try { if (map.hasLayer(l)) map.removeLayer(l); } catch (e) {} });
+                    tk.layers = [];
+                    if (railElevVisible(tk.elevation)) drawBuiltRailTrackOnMap(tk);
+                } else bpTouched = true;
             });
+            if (bpTouched) { try { renderRailBlueprintLayers(); } catch (e) {} }
+            try { refreshRailEndpointDots(); } catch (e) {}
         }
 
         // ==========================================
@@ -16261,6 +16301,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                 drawBuiltRailTrackOnMap(trackObj);
                 gameState.railTracks.push(trackObj);
             });
+            try { weldNewTracksIntoNetwork(gameState.railTracks); } catch (e) { console.warn('weld load', e); }   // rapikan sambungan rel save lama
             (data.trainStations || []).forEach(st => {
                 registerOrGetTrainStation({ ...st, platforms: st.platforms || 2 });
             });
