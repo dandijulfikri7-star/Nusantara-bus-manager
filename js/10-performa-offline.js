@@ -9,7 +9,7 @@
   // ---------- 1. Sembunyikan ikon menumpuk (halte & POI) + lapisan peta ----------
   const CELL = 30; // px: ikon yang jatuh di kotak yang sama dianggap menumpuk
   // Zoom jauh: hanya halte/stasiun UJUNG rute (awal & akhir tiap lini) yang tampil. Zoom dekat: semua.
-  const ZOOM_ALL_STOP = 15, ZOOM_ALL_STATION = 14;
+  const ZOOM_ALL_STOP = 15, ZOOM_ALL_STATION = 14, ZOOM_STOP_DOTS = 12.5;
   function terminalMarkers() {
     const out = { stop: new Set(), station: new Set(), servedStop: new Set(), servedStation: new Set() };
     try {
@@ -31,6 +31,21 @@
     } catch (e) {}
     return out;
   }
+  // Armada bus/kapal/pesawat: makin jauh zoom makin buram & samar; sangat jauh -> hilang (tinggal garis rute)
+  const VEH_HIDE_Z = 10.5, VEH_FULL_Z = 14;
+  function fadeVeh(l, z) {
+    const el = l._el; if (!el) return;
+    if (z >= VEH_FULL_Z) { if (el._fd) { el.style.opacity = ''; el.style.filter = ''; el._fd = 0; } return; }
+    const f = Math.max(0, Math.min(1, (z - VEH_HIDE_Z) / (VEH_FULL_Z - VEH_HIDE_Z)));
+    el.style.opacity = (0.12 + 0.88 * f * f).toFixed(2);
+    el.style.filter = 'blur(' + ((1 - f) * 1.6).toFixed(1) + 'px)';
+    el._fd = 1;
+  }
+  function fadeAllVeh() {
+    if (!window.map || !map._reg) return;
+    const z = map.getZoom();
+    map._reg.forEach(l => { if (l.options && l.options.dc === 'veh' && l._el) { fadeVeh(l, z); l._el.style.visibility = (prefs.veh !== false && z >= VEH_HIDE_Z) ? '' : 'hidden'; } });
+  }
   function declutter() {
     if (!window.map || !map._reg || !map._gl) return;
     const gl = map._gl, z = map.getZoom();
@@ -41,11 +56,12 @@
       const t = l.options && l.options.dc;
       if (!t || !l._el) return;
       let show = t === 'station' ? true : prefs[t] !== false;
-      if (show && t === 'stop' && z < 13 && !(TM && TM.stop.has(l))) show = false;
+      if (show && t === 'stop' && z < (TM ? ZOOM_STOP_DOTS : 13)) show = false; // zoom jauh: titik halte hilang, tinggal garis rute
       if (show && TM && t === 'stop' && z < ZOOM_ALL_STOP && !TM.stop.has(l)) show = false;
       if (show && TM && t === 'station' && z < ZOOM_ALL_STATION && TM.servedStation.has(l) && !TM.station.has(l)) show = false;
       if (show && t === 'poi' && z < ((l.options.dcPri || 1) >= 3 ? 11 : 14)) show = false;
       if (show && t !== 'veh' && map._inVB && !map._inVB(l._ll)) show = false;
+      if (t === 'veh') { show = show && z >= VEH_HIDE_Z; fadeVeh(l, z); }
       if (show && t !== 'veh') items.push(l); else l._el.style.visibility = show ? '' : 'hidden';
     });
     // yang lebih penting digambar dulu: halte (tier tinggi) > POI (rank tinggi)
@@ -64,7 +80,7 @@
   const dcSoon = () => { clearTimeout(dcT); dcT = setTimeout(declutter, 120); };
   function hookMap() {
     if (!window.map || !map._gl) return setTimeout(hookMap, 1000);
-    map._gl.on('moveend', dcSoon); map._gl.on('zoomend', dcSoon);
+    map._gl.on('moveend', dcSoon); map._gl.on('zoomend', dcSoon); map._gl.on('zoom', fadeAllVeh);
     setInterval(declutter, prefs.hemat ? 6000 : 3000); // halte/POI baru ikut tersaring
     declutter();
   }
