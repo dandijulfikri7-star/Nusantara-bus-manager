@@ -5432,13 +5432,15 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
 
             let cumulativeSec = 0;
             let totalDwellSec = 0;
+            let cumShowSec = 0; // waktu sejak perhentian pertama (jalan + berhenti)
             const perhentianRowsHtml = stopsOnly.map((node, idx) => {
                 let segTravelText = '';
                 if (idx > 0) {
                     const distMeters = map ? map.distance(stopsOnly[idx - 1].coords, node.coords) : 1200;
                     const segSec = Math.max(45, Math.round((distMeters / 1000 / avgSpeedKmh) * 3600));
                     cumulativeSec += segSec;
-                    segTravelText = `<span style="font-size:10px; color:#94a3b8; margin-left:6px;">${formatSecondsToMinSec(segSec)}</span>`;
+                    cumShowSec += segSec + 20;
+                    segTravelText = `<span style="font-size:10px; color:#94a3b8; margin-left:6px;" title="Waktu dari perhentian pertama">${formatSecondsToMinSec(cumShowSec)}</span>`;
                 }
                 totalDwellSec += 20;
 
@@ -5456,10 +5458,12 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
                     : 0;
                 const dailyBoardEst = Math.max(stopWaitingHere, Math.round((fin.pax / Math.max(1, stopsOnly.length)) + stopWaitingHere));
 
+                const xferStubs = (typeof ntXferStubsHTML === 'function') ? ntXferStubsHTML(transferRoutes.map(tr => tr.signageColor || '#6366f1')) : '';
                 return `
                     <div class="lini-stop-node" onclick="closeModal('lini-detail-modal'); openStopInspector('${node.stopId}');">
                         <div class="lini-stop-line-seg" style="background:${sigBg};"></div>
-                        <div class="lini-stop-ring" style="border-color:${sigBg};"></div>
+                        ${xferStubs}
+                        <div class="lini-stop-ring${transferRoutes.length ? ' xfer' : ''}" style="border-color:${sigBg};"></div>
                         <div style="display:flex; align-items:center; flex-wrap:wrap; min-width:0;">
                             <strong style="font-size:11.5px; color:#f8fafc;">${node.name}</strong>
                             ${segTravelText}
@@ -6904,6 +6908,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                 groupsMap[groupKey].push(r);
             });
 
+            if (typeof ntGroupDiagReset === 'function') ntGroupDiagReset();
             Object.entries(groupsMap).forEach(([gTitle, routesInGroup]) => {
                 let grpPax = 0;
                 let grpNet = 0;
@@ -6921,6 +6926,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                     <div class="route-group-header" style="flex-wrap:wrap; gap:4px;">
                         <span>${gTitle} (${routesInGroup.length} Rute)</span>
                         <span style="font-size:10px; color:#cbd5e1;">👥 ${grpPax.toLocaleString('id-ID')} Pnp • <b style="color:${grpNetCol};">${grpNetStr}</b></span>
+                        ${typeof ntGroupDiagBtn === 'function' ? ntGroupDiagBtn('bus', routesInGroup.map(x => x.id), gTitle) : ''}
                     </div>
                 `;
                 routesInGroup.forEach(r => groupBox.appendChild(buildSingleRouteCardElement(r)));
@@ -15976,7 +15982,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                     const distM = map ? map.distance(stationsOnly[idx - 1].coords, node.coords) : 1500;
                     const segSec = Math.max(40, Math.round((distM / 1000 / 75) * 3600));
                     cumulativeSec += segSec;
-                    segText = `<span style="font-size:10px; color:#94a3b8; margin-left:6px;">${formatSecondsToMinSec(segSec)}</span>`;
+                    segText = `<span style="font-size:10px; color:#94a3b8; margin-left:6px;" title="Waktu dari stasiun pertama">${formatSecondsToMinSec(cumulativeSec)}</span>`;
                 }
                 const stObj = (gameState.trainStations || []).find(s => s.id === node.stationId);
                 const plats = stObj ? (stObj.platforms || 2) : 2;
@@ -15984,10 +15990,12 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                 const otherLines = (gameState.trainLines || []).filter(ol => ol.id !== line.id && ol.nodes.some(n => n.stationId === node.stationId));
                 const transferPills = otherLines.map(ol => `<span class="lini-transfer-pill" style="background:${ol.signageColor};" onclick="event.stopPropagation(); openTrainLineDetailModal('${ol.id}')">${ol.signageText}</span>`).join('');
 
+                const xferStubs = (typeof ntXferStubsHTML === 'function') ? ntXferStubsHTML(otherLines.map(ol => ol.signageColor || '#6366f1')) : '';
                 return `
                     <div class="lini-stop-node" onclick="closeModal('lini-detail-modal'); openTrainStationInspector('${node.stationId}');">
                         <div class="lini-stop-line-seg" style="background:${sigBg};"></div>
-                        <div class="lini-stop-ring" style="border-color:${sigBg};"></div>
+                        ${xferStubs}
+                        <div class="lini-stop-ring${otherLines.length ? ' xfer' : ''}" style="border-color:${sigBg};"></div>
                         <div style="display:flex; align-items:center; flex-wrap:wrap; min-width:0; gap:4px;">
                             <strong style="font-size:11.5px; color:#f8fafc;">${node.name}</strong>
                             ${segText}
@@ -16213,10 +16221,12 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                 const k = (mode === 'CUSTOM' && l.customGroup && l.customGroup.trim()) ? '📁 ' + l.customGroup.trim() : '🚆 ' + (TRAIN_SVC_LABEL[l.serviceType] || l.serviceType);
                 (gm[k] = gm[k] || []).push(l);
             });
+            if (typeof ntGroupDiagReset === 'function') ntGroupDiagReset();
             listEl.innerHTML = Object.entries(gm).map(([title, ls]) => {
                 const pax = ls.reduce((x, l) => x + (l.paxToday || 0), 0), rev = ls.reduce((x, l) => x + (l.revToday || 0), 0);
                 return `<div class="route-group-box"><div class="route-group-header" style="flex-wrap:wrap; gap:4px;"><span>${title} (${ls.length} Lini)</span>
-                    <span style="font-size:10px; color:#cbd5e1;">👥 ${pax.toLocaleString('id-ID')} Pnp • <b style="color:#4ade80;">+Rp ${Math.round(rev).toLocaleString('id-ID')}</b></span></div>${ls.map(cardOf).join('')}</div>`;
+                    <span style="font-size:10px; color:#cbd5e1;">👥 ${pax.toLocaleString('id-ID')} Pnp • <b style="color:#4ade80;">+Rp ${Math.round(rev).toLocaleString('id-ID')}</b></span>
+                    ${typeof ntGroupDiagBtn === 'function' ? ntGroupDiagBtn('train', ls.map(x => x.id), title) : ''}</div>${ls.map(cardOf).join('')}</div>`;
             }).join('');
         }
 
