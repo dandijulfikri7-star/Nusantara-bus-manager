@@ -3528,6 +3528,8 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
                 subsidyStats: gameState.subsidyStats,
                 interRegion: gameState.interRegion || null,
                 photoPicks: gameState.photoPicks || {},
+                inbox: gameState.inbox || [],
+                lastBackupDay: gameState.lastBackupDay || 0,
                 financeToday: gameState.financeToday,
                 financeYesterday: gameState.financeYesterday,
                 region: gameState.region,
@@ -3704,6 +3706,7 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
         }
 
         function exportSaveFile() {
+            gameState.lastBackupDay = gameState.day;
             const payload = serializeGameState();
             if (window.Capacitor && Capacitor.isNativePlatform && Capacitor.isNativePlatform() && Capacitor.Plugins && (Capacitor.Plugins.Filesystem || Capacitor.Plugins.Share)) { nativeExportSave(payload); return; }
             const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
@@ -3754,6 +3757,8 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
             gameState.gameMinutes = data.gameMinutes !== undefined ? data.gameMinutes : 360;
             gameState.day = data.day || 1;
             gameState.photoPicks = data.photoPicks || {};
+            gameState.inbox = data.inbox || [];
+            gameState.lastBackupDay = data.lastBackupDay || data.day || 0;
             gameState.interRegion = data.interRegion || { awarded: {}, badges: {}, linkedCount: 0 };
             gameState.customRouteGroups = data.customRouteGroups || ['Koridor Utama', 'Feeder Stasiun', 'Lintas Tol'];
             gameState.darkMap = data.darkMapV2 === true;
@@ -10720,22 +10725,33 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
         }
         function sbChip(label, on, js, sm) { return `<button type="button" class="sb-chip${sm ? ' sm' : ''}${on ? ' on' : ''}" onclick="${js}">${label}</button>`; }
         function typeChipsHtml(cur, fn) { return `<div class="sb-row">${HUB_TYPES.map(t => sbChip(t[1], cur === t[0], `${fn}('${t[0]}')`)).join('')}</div>`; }
+        function openSection(name) {
+            window._hubSkipDock = true;
+            try { switchTab(name); } finally { window._hubSkipDock = false; }
+        }
+        function sectionRowHtml(h) {
+            const g = tabGroupOf(h);
+            const secs = g === 'jaringan' ? [['mkline', '🧭 Buat Lini'], ['trayek', '📋 Daftar Lini'], ['transit', '🚏 Pemberhentian']]
+                : g === 'keuangan' ? [['finance', '📊 Laporan Keuangan'], ['subsidy', '🏆 Subsidi & Reward']] : null;
+            if (!secs) return '';
+            return `<div class="sb-row" style="border-bottom:1px solid #1e293b; padding-bottom:4px;">${secs.map(([k, l]) => sbChip(l, h === k, `openSection('${k}')`)).join('')}</div>`;
+        }
         function renderSubBar() {
             const el = document.getElementById('sub-bar');
             if (!el) return;
-            const h = hubCur.hub; let html = '';
+            const h = hubCur.hub; let html = sectionRowHtml(h);
             if (h === 'build') {
                 if (hubCur.panel !== 'build') html = `<div class="sb-row">${sbChip('← Bangun Infrastruktur', false, "openHub('build')")}<span class="sb-title">${hubCur.title || ''}</span></div>`;
             } else if (h === 'mkline') {
-                html = typeChipsHtml(hubState.mkline.type, 'openMkline');
+                html += typeChipsHtml(hubState.mkline.type, 'openMkline');
             } else if (h === 'trayek') {
                 const t = hubState.trayek.type;
-                html = typeChipsHtml(t, 'openTrayek');
+                html += typeChipsHtml(t, 'openTrayek');
                 if (t === 'bus') html += `<div class="sb-row">${BUS_GROUPS.map(g => sbChip(g[1], hubState.trayek.busType === g[0], `setTrayekBusType('${g[0]}')`, true)).join('')}</div>`;
                 if (t === 'train') html += `<div class="sb-row">${TRAIN_GROUPS.map(g => sbChip(g[1], hubState.trayek.trainSvc === g[0], `setTrayekTrainSvc('${g[0]}')`, true)).join('')}</div>`;
             } else if (h === 'armada') {
                 const a = hubState.armada;
-                html = `<div class="sb-row">${sbChip('🛒 Beli (Dealer)', a.view === 'buy', "openArmada(hubState.armada.type,'buy')")}${sbChip('🚦 Armada Saya', a.view === 'mine', "openArmada(hubState.armada.type,'mine')")}</div>` + typeChipsHtml(a.type, 'armadaSetType');
+                html += `<div class="sb-row">${sbChip('🛒 Beli (Dealer)', a.view === 'buy', "openArmada(hubState.armada.type,'buy')")}${sbChip('🚦 Armada Saya', a.view === 'mine', "openArmada(hubState.armada.type,'mine')")}</div>` + typeChipsHtml(a.type, 'armadaSetType');
                 if (a.type === 'bus') html += `<div class="sb-row">${BUS_GROUPS.map(g => sbChip(g[1], a.group === g[0], `armadaSetGroup('${g[0]}')`, true)).join('')}</div>`;
                 if (a.type === 'train') html += `<div class="sb-row">${TRAIN_GROUPS.map(g => sbChip(g[1], a.group === g[0], `armadaSetGroup('${g[0]}')`, true)).join('')}</div>`;
             }
@@ -10901,9 +10917,15 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
             }).join('');
         }
 
-        let currentActiveTab = 'trayek';
+        let currentActiveTab = 'jaringan';
         setTimeout(() => { try { renderSubBar(); } catch (e) {} }, 0);
+        const TAB_GROUPS = { mkline: 'jaringan', trayek: 'jaringan', transit: 'jaringan', finance: 'keuangan', subsidy: 'keuangan' };
+        function tabGroupOf(t) { return TAB_GROUPS[t] || t; }
+        window.tabGroupOf = tabGroupOf;
+        const tabSection = { jaringan: 'trayek', keuangan: 'finance' };
         function switchTab(tabName) {
+            if (tabName === 'jaringan' || tabName === 'keuangan') tabName = tabSection[tabName];
+            if (TAB_GROUPS[tabName]) tabSection[TAB_GROUPS[tabName]] = tabName;
             if (['build', 'mkline', 'trayek', 'armada'].includes(tabName)) return openHub(tabName);
             // panel lama dipanggil dari kode lain → petakan ke menu induknya
             if (tabName === 'routes') { hubState.routesCtx = 'list'; setPanelMode('routes', 'list'); hubCur = { hub: 'trayek', panel: 'routes' }; hubState.trayek.type = 'bus'; }
@@ -10919,6 +10941,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
 
         function _switchTabCore(tabName, hl, fromTab) {
             setTimeout(refreshRailEndpointDots, 30);
+            hl = tabGroupOf(hl);
             const isSameTab = fromTab && (currentActiveTab === hl) && !(window._hubSkipDock);
             currentActiveTab = hl;
 
@@ -16374,6 +16397,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
         }
 
         function showToast(msg) {
+            try { if (window.inboxLogToast) inboxLogToast(msg); } catch (e) {}
             const toast = document.getElementById('toast');
             toast.innerText = msg;
             toast.style.display = 'block';

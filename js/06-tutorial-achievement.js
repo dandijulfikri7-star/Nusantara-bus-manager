@@ -6,7 +6,7 @@ const ORDER=['n','f','i','m'];
 const faces=()=>window.__KT_FACES||{};
 const names=()=>window.__KT_NAMES||{};
 const g=()=>gameState;
-const tab=t=>'.tab[data-tab="'+t+'"]';
+const tab=t=>'.tab[data-tab="'+(window.tabGroupOf?tabGroupOf(t):t)+'"]';
 const PRAISE=['Gokil, kelar! ✅','Mantul! Lanjut yuk 🔥','Nah gitu dong, auto jago! 😎','Slay! Satu misi beres ✨','Keren banget, cepet juga ya 👏','Anjay lancar jaya! 🚀'];
 const draftStops=()=>(g().draftNodes||[]).filter(n=>n.type==='STOP').length;
 const stopCnt=()=>Math.max(draftStops(),(g().stops||[]).length);
