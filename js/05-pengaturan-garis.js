@@ -10,7 +10,7 @@ window.KCN_LINECFG=cfg;window.KCN_SMOOTH=cfg.smooth;
 const zexp=(f,k)=>['interpolate',['linear'],['zoom'],9,f*0.4*k,12,f*0.7*k,14,f*k,17,f*1.5*k];
 window.KCN_linePaint=function(pl,p){
  const w=pl._kcn.kind==='rail'?cfg.railW:cfg.busW,o=(pl._kcn.lane||0)*cfg.gap;
- p['line-opacity']=cfg.opacity;
+ p['line-opacity']=(window.KCN_solidOp?window.KCN_solidOp(cfg.opacity,3):cfg.opacity);
  if(cfg.zoomScale){p['line-width']=zexp(w,1);p['line-offset']=o?zexp(o,1):0}else{p['line-width']=w;p['line-offset']=o}
 };
 window.KCN_batchWidth=function(){

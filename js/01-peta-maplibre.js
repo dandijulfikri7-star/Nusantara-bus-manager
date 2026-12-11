@@ -2,6 +2,12 @@
 /* Lapisan kompatibilitas "L.*" di atas MapLibre GL (tanpa Leaflet).
    Koordinat game tetap [lat,lng]; zoom game = zoom MapLibre + 1 (skala sama dengan Leaflet). */
 (function (global) {
+  // Perbaikan: game memakai "let gameState / map / railBlueprint" sehingga TIDAK terbaca sebagai window.*.
+  // Skrip lain (08-jaringan-inbox, 10-performa-offline) memeriksa window.gameState/window.map -> selama ini
+  // Kotak Pesan mati & perapih ikon halte tidak terpasang. Getter ini mengaktifkannya sesuai rancangan.
+  [['gameState', () => gameState], ['railBlueprint', () => railBlueprint], ['map', () => map]].forEach(([k, get]) => {
+    try { Object.defineProperty(global, k, { get() { try { return get(); } catch (e) { return undefined; } }, set(v) {}, configurable: true }); } catch (e) {}
+  });
   const RAD = Math.PI / 180;
   const ZOFF = 1;
   const STYLE_URL = 'https://tiles.openfreemap.org/styles/positron';
@@ -201,11 +207,50 @@
     const k = Math.max(w || 1, 1);
     return a.map(n => Math.max(0.2, n / k));
   }
+  // ---------- perapih garis (hanya tampilan; koordinat asli tidak diubah) ----------
+  // Masalah umum garis rute dari OSRM: titik ganda, "jarum" (jalur masuk-keluar ke titik waypoint),
+  // dan ratusan titik hampir segaris -> tepi bergerigi/bergelombang & lajur (offset) tampak berantakan.
+  function tidyLine(pts) {
+    const n = pts.length; if (n < 4) return pts;
+    const kx = 111320 * Math.cos(pts[0][1] * RAD), ky = 110540;
+    const d = (a, b) => Math.hypot((a[0] - b[0]) * kx, (a[1] - b[1]) * ky);
+    let out = [pts[0]];
+    for (let i = 1; i < n; i++) if (d(out[out.length - 1], pts[i]) >= 0.4 || i === n - 1) out.push(pts[i]);
+    for (let pass = 0; pass < 3 && out.length > 3; pass++) {
+      let changed = false; const res = [out[0]];
+      for (let i = 1; i < out.length; i++) {
+        const a = res[res.length - 1], b = out[i], c = out[i + 1];
+        if (c && i < out.length - 1 && d(a, b) <= 18 && d(a, c) <= 6) { i++; changed = true; continue; } // jarum: a -> b -> kembali ke a
+        res.push(b);
+      }
+      out = res; if (!changed) break;
+    }
+    if (out.length < 4) return out;
+    // Douglas-Peucker toleransi 0,8 m: buang titik yang nyaris segaris
+    const keep = new Uint8Array(out.length); keep[0] = keep[out.length - 1] = 1;
+    const st = [[0, out.length - 1]];
+    while (st.length) {
+      const [i0, i1] = st.pop(); let md = 0, mi = -1;
+      const ax = out[i0][0] * kx, ay = out[i0][1] * ky, bx = out[i1][0] * kx, by = out[i1][1] * ky, dx = bx - ax, dy = by - ay, L2 = dx * dx + dy * dy;
+      for (let i = i0 + 1; i < i1; i++) {
+        const px = out[i][0] * kx - ax, py = out[i][1] * ky - ay;
+        let t = L2 ? (px * dx + py * dy) / L2 : 0; t = t < 0 ? 0 : t > 1 ? 1 : t;
+        const e = Math.hypot(px - t * dx, py - t * dy);
+        if (e > md) { md = e; mi = i; }
+      }
+      if (md > 0.8 && mi > 0) { keep[mi] = 1; st.push([i0, mi], [mi, i1]); }
+    }
+    return out.filter((_, i) => keep[i]);
+  }
+  // opacity 0,85-0,99 pada garis tebal membuat bulatan gelap di tiap sambungan/titik belok. Jadikan solid.
+  function solidOp(o, w) { return (o != null && o >= 0.85 && o < 1 && (+w || 0) >= 3) ? 1 : o; }
+  global.KCN_solidOp = solidOp;
+
   // ---------- batch garis non-interaktif: banyak garis -> sedikit layer GPU ----------
   const BG = new Map(); let bgSeq = 0, bgPending = false, bgGl = null;
   function bgKey(pl) { const o = pl.options, d = dashArr(o.dashArray, o.weight); return (d ? d.map(n => n.toFixed(2)).join('_') : '-') + '|' + (d ? 'butt' : (o.lineCap || 'round')) + '|' + (o.lineJoin || 'round'); }
   function bgFeat(pl) {
-    if (!pl._bf) { const f = pl._geo(), o = pl.options; f.properties = { c: o.color || '#3388ff', w: +o.weight || 1, o: o.opacity == null ? 1 : +o.opacity, f: +o.offset || 0, k: o.kcnKind || '' }; pl._bf = f; }
+    if (!pl._bf) { const f = pl._geo(), o = pl.options; f.properties = { c: o.color || '#3388ff', w: +o.weight || 1, o: o.opacity == null ? 1 : solidOp(+o.opacity, o.weight), f: +o.offset || 0, k: o.kcnKind || '' }; pl._bf = f; }
     return pl._bf;
   }
   function bgWidth() { try { if (global.KCN_batchWidth) return global.KCN_batchWidth(); } catch (e) {} return ['get', 'w']; }
@@ -251,14 +296,15 @@
       this.options = Object.assign({ color: '#3388ff', weight: 3, opacity: 1, interactive: true, lineCap: 'round', lineJoin: 'round' }, o || {});
     }
     _geo() {
-      const conv = a => a.map(p => { const q = toLL(p); return [q.lng, q.lat]; });
+      const tidy = this.options.tidy !== false && !this.options.dashArray && (+this.options.weight || 0) >= 3;
+      const conv = a => { const r = a.map(p => { const q = toLL(p); return [q.lng, q.lat]; }); return tidy ? tidyLine(r) : r; };
       const l = this._lls;
       const multi = l.length && Array.isArray(l[0]) && Array.isArray(l[0][0]);
       return { type: 'Feature', properties: {}, geometry: multi ? { type: 'MultiLineString', coordinates: l.map(conv) } : { type: 'LineString', coordinates: conv(l) } };
     }
     _paintProps() {
       const o = this.options;
-      const p = { 'line-color': o.color, 'line-width': o.weight, 'line-opacity': o.opacity, 'line-offset': o.offset || 0 };
+      const p = { 'line-color': o.color, 'line-width': o.weight, 'line-opacity': solidOp(o.opacity, o.weight), 'line-offset': o.offset || 0 };
       if (this._kcn && global.KCN_linePaint) { try { global.KCN_linePaint(this, p); } catch (e) {} }
       return p;
     }

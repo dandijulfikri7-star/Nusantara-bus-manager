@@ -11902,7 +11902,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
             const st = pendingBlueprintStation;
 
             L.circle(st.coords, {
-                radius: 450,
+                radius: 800,
                 color: '#0284c7',
                 fillColor: '#38bdf8',
                 fillOpacity: 0.14,
@@ -11923,7 +11923,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
             m.bindTooltip(`
                 <div style="text-align:left; line-height:1.35;">
                     <b>🚉 ${st.name}</b> (${st.coachLength} grb • ${platCount} Peron)<br>
-                    <span style="color:#4ade80;">🚶 ~${paxEst} rb perjalanan dalam radius transit</span>
+                    <span style="color:#4ade80;">🚶 ~${paxEst} rb perjalanan dalam radius transit</span>${(window.ntjStationHtml ? window.ntjStationHtml(st) : '')}
                     ${overtakeNote}<br>
                     <span style="color:#facc15;">Biaya: ${formatJtOrM(st.cost)} • Tekan ✓ untuk pasang</span>
                 </div>

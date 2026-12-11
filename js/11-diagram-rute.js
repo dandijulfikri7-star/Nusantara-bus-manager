@@ -310,7 +310,33 @@
      yang akan diunduh untuk area layar, dan saran zoom bila terlalu luas.
      Tile masuk lewat service worker -> cache yang sama dengan peta biasa.
      --------------------------------------------------------- */
-  const MAX_TILES = 800, CACHE_LIMIT = 6000, KB_PER_TILE = 40;
+  const MAX_TILES = 800, PRESET_MAX = 30000, CACHE_LIMIT = 40000, KB_PER_TILE = 40;
+  // Wilayah siap unduh: [id, nama, [barat,timur,utara,selatan], zoom tertinggi]. Zoom 14 = detail jalan.
+  const PRESETS = [
+    ['jabodetabek', 'Jabodetabek', [106.45, 107.25, -5.95, -6.65], 14],
+    ['bandung', 'Bandung Raya', [107.45, 107.85, -6.75, -7.10], 14],
+    ['semarang', 'Semarang', [110.25, 110.60, -6.85, -7.15], 14],
+    ['yogya', 'Yogyakarta', [110.20, 110.55, -7.65, -7.95], 14],
+    ['surabaya', 'Surabaya Raya', [112.40, 113.00, -7.00, -7.60], 14],
+    ['medan', 'Medan', [98.50, 98.85, 3.75, 3.40], 14],
+    ['makassar', 'Makassar', [119.30, 119.60, -5.00, -5.30], 14],
+    ['bali', 'Bali selatan (Denpasar-Badung)', [115.00, 115.45, -8.40, -8.90], 13],
+    ['jawa12', 'Pulau Jawa: gambaran luas (zoom ≤12)', [105.0, 114.7, -5.8, -8.9], 12],
+    ['jawa13', 'Pulau Jawa: detail kota (zoom ≤13, besar)', [105.0, 114.7, -5.8, -8.9], 13],
+    ['id10', 'Seluruh Indonesia: gambaran luas (zoom ≤10)', [95.0, 141.1, 6.2, -11.1], 10]
+  ];
+  function presetPlan(pr, src) {
+    const [w, e, n, s] = pr[2];
+    const maxZ = (src && typeof src.maxzoom === 'number') ? src.maxzoom : 14, minZ = (src && typeof src.minzoom === 'number') ? src.minzoom : 0;
+    const hi = Math.min(maxZ, pr[3]), list = [];
+    for (let z = minZ; z <= hi; z++) {
+      const nn = Math.pow(2, z);
+      const x1 = Math.max(0, lonToX(w, z)), x2 = Math.min(nn - 1, lonToX(e, z));
+      const y1 = Math.max(0, latToY(n, z)), y2 = Math.min(nn - 1, latToY(s, z));
+      for (let x = x1; x <= x2; x++) for (let y = y1; y <= y2; y++) list.push([z, x, y]);
+    }
+    return { list, hi, z0: hi, lo: minZ };
+  }
   function lonToX(lon, z) { return Math.floor((lon + 180) / 360 * Math.pow(2, z)); }
   function latToY(lat, z) {
     const r = lat * Math.PI / 180, n = Math.pow(2, z);
@@ -435,13 +461,14 @@
     el.id = 'ntmd-panel';
     el.innerHTML = `
       <div class="ntmd-head"><strong>🗺️ Unduh Peta Offline</strong><button type="button" class="secondary ntmd-x" id="ntmd-close">✕</button></div>
+      <select id="ntmd-preset" class="ntmd-sel"><option value="">📍 Area yang tampil di layar</option>${PRESETS.map(p => '<option value="' + p[0] + '">' + p[1] + '</option>').join('')}</select>
       <div class="ntmd-status" id="ntmd-status">Memeriksa peta…</div>
       <div class="ntmd-sub" id="ntmd-sub"></div>
       <div class="ntmd-bar"><i id="ntmd-fill"></i></div>
       <div class="ntmd-sub" id="ntmd-cover"></div>
       <div class="ntmd-sub" id="ntmd-stored"></div>
-      <div class="ntmd-btns"><button type="button" class="success" id="ntmd-go">⬇ Unduh area di layar</button></div>
-      <div class="ntmd-hint">Geser/zoom peta, angka di atas ikut berubah. Untuk detail jalan, zoom in ke 12 atau lebih lalu unduh. Wilayah luas: unduh bertahap sambil menggeser peta. Unduhan bisa dilanjutkan; potongan yang sudah ada dilewati.</div>`;
+      <div class="ntmd-btns"><button type="button" class="success" id="ntmd-go">⬇ Unduh area di layar</button><button type="button" class="secondary" id="ntmd-clear" style="margin-top:6px">🗑 Hapus semua peta tersimpan</button></div>
+      <div class="ntmd-hint">Pilih wilayah siap pakai di atas (ukuran tampil sebelum unduh), atau pilih "Area yang tampil di layar" lalu geser/zoom peta. Pakai WiFi untuk wilayah besar. Unduhan bisa dilanjutkan; potongan yang sudah ada dilewati.</div>`;
     document.body.appendChild(el);
     document.getElementById('ntmd-close').onclick = closePanel;
     document.getElementById('ntmd-go').onclick = startDownload;
@@ -459,12 +486,14 @@
       if (seq !== updSeq || !$('ntmd-status')) return;
       if (!ms.tpl) { st.className = 'ntmd-status warn'; st.textContent = '⏳ Peta belum siap. Tunggu peta tampil, lalu geser sedikit.'; sub.textContent = ''; $('ntmd-cover').textContent = ''; }
       else {
-        const b = viewBounds(ms.gl), zr = ms.gl.getZoom(), plan = tilePlan(b, zr, ms.src), n = plan.list.length;
+        const prSel = $('ntmd-preset') ? $('ntmd-preset').value : '', pr = PRESETS.find(p => p[0] === prSel) || null;
+        const b = pr ? { w: pr[2][0], e: pr[2][1], n: pr[2][2], s: pr[2][3] } : viewBounds(ms.gl), zr = pr ? pr[3] : ms.gl.getZoom(), plan = pr ? presetPlan(pr, ms.src) : tilePlan(b, zr, ms.src), n = plan.list.length;
         const kmW = (b.e - b.w) * 111.32 * Math.cos(((b.n + b.s) / 2) * Math.PI / 180), kmH = (b.n - b.s) * 110.57;
         const q = plan.hi >= 14 ? 'detail jalan ✅' : (plan.hi >= 12 ? 'detail kota (kurang detail untuk jalan kecil)' : 'gambaran luas saja (zoom in untuk detail jalan)');
         sub.textContent = 'Area di layar ±' + Math.round(kmW) + ' × ' + Math.round(kmH) + ' km • zoom ' + zr.toFixed(1) + ' • tersimpan sampai zoom ' + plan.hi + ': ' + q;
-        if (n > MAX_TILES) {
-          const k = zoomInNeeded(b, zr, ms.src);
+        if (pr) sub.textContent = pr[1] + ' • ±' + Math.round(kmW) + ' × ' + Math.round(kmH) + ' km • tersimpan sampai zoom ' + plan.hi + ': ' + q;
+        if (n > (pr ? PRESET_MAX : MAX_TILES)) {
+          const k = pr ? null : zoomInNeeded(b, zr, ms.src);
           st.className = 'ntmd-status bad';
           st.textContent = '🔎 Area terlalu luas (' + n.toLocaleString('id-ID') + ' potongan, maks ' + MAX_TILES + '). ' + (k ? 'Perbesar (zoom in) sekitar ' + k + ' tingkat, sampai zoom ±' + Math.ceil(zr + k) + '.' : 'Perbesar peta ke wilayah yang lebih kecil.');
           $('ntmd-cover').textContent = '';
@@ -493,6 +522,13 @@
       if (stEl) stEl.textContent = sc == null ? '' : 'Tersimpan di perangkat: ' + sc.toLocaleString('id-ID') + ' / ' + CACHE_LIMIT.toLocaleString('id-ID') + ' potongan' + (sc > CACHE_LIMIT * 0.9 ? ' (hampir penuh, yang lama akan tergeser)' : '');
     };
     panelUpd = upd;
+    $('ntmd-preset').onchange = () => upd();
+    $('ntmd-clear').onclick = async () => {
+      if (dl) return;
+      if (!confirm('Hapus SEMUA peta offline yang tersimpan di perangkat ini? (Peta akan diunduh lagi saat online)')) return;
+      try { await caches.delete(TILE_CACHE); await caches.delete(STYLE_CACHE); } catch (e) {}
+      upd();
+    };
     try { map._gl.on('moveend', upd); } catch (e) {}
     upd();
 
