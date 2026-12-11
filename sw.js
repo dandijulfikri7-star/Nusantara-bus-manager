@@ -1,53 +1,109 @@
-/* Service worker: game bisa dibuka offline. File game selalu diambil terbaru saat online (tanpa perlu menaikkan VERSION); cache hanya dipakai saat offline. */
-const VERSION = 'nt-v3';
+/* Service worker: game & peta bisa dipakai saat sinyal lemah / tanpa internet.
+   - File game: saat online ambil terbaru, tetapi sinyal lemah (>1,8 dtk) langsung pakai salinan tersimpan.
+   - Potongan peta, font peta, ikon: cache-first (alamatnya berversi, tidak berubah) -> tidak menunggu jaringan.
+   - Cache peta TIDAK ikut terhapus saat versi game naik (unduhan peta pengguna aman). */
+const VERSION = 'nt-v4';
+const SHELL_CACHE = VERSION + '-shell';
+const TILE_CACHE = 'nt-tiles', IMG_CACHE = 'nt-img', LIB_CACHE = 'nt-lib', STYLE_CACHE = 'nt-style';
 const SHELL = [
   './', './index.html', './css/style.css', './manifest.json', './assets/icon.png', './assets/icon-192.png', './assets/icon-512.png',
-    "./js/00-penyimpanan.js",   "./js/01-peta-maplibre.js",   "./js/02-game-inti.js",   "./js/03-intro-maskot.js",   "./js/04-label-stasiun.js",   "./js/05-pengaturan-garis.js",   "./js/06-tutorial-achievement.js",   "./js/07-pilih-jenis-trayek.js",   "./js/08-jaringan-inbox.js",   "./js/10-performa-offline.js",  "./js/11-diagram-rute.js", 
-  'https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js', 'https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css'
+  './js/00-sinyal-lemah.js', './js/00-penyimpanan.js', './js/01-peta-maplibre.js', './js/02-game-inti.js', './js/03-intro-maskot.js',
+  './js/04-label-stasiun.js', './js/05-pengaturan-garis.js', './js/06-tutorial-achievement.js', './js/07-pilih-jenis-trayek.js',
+  './js/08-jaringan-inbox.js', './js/10-performa-offline.js', './js/11-diagram-rute.js',
+  './js/maplibre-gl.js', './css/maplibre-gl.css'
 ];
-const LIMITS = { tiles: 4000, img: 300, lib: 60 };
+const LIBS = ['https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js', 'https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css'];
+const LIMITS = { tiles: 6000, img: 300, lib: 60, style: 400 };
+const NET_TIMEOUT = 9000;          // batas tunggu jaringan untuk potongan peta / lib
+const SHELL_WAIT = 1800;           // batas tunggu file game sebelum pakai salinan tersimpan
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(VERSION + '-shell').then(c => Promise.all(SHELL.map(u => c.add(u).catch(() => {})))).then(() => self.skipWaiting()));
+  e.waitUntil(Promise.all([
+    caches.open(SHELL_CACHE).then(c => Promise.all(SHELL.map(u => c.add(u).catch(() => {})))),
+    caches.open(LIB_CACHE).then(c => Promise.all(LIBS.map(u => c.match(u).then(h => h || c.add(u)).catch(() => {}))))
+  ]).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', e => {
-  e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => !k.startsWith(VERSION)).map(k => caches.delete(k)))).then(() => self.clients.claim()));
+  e.waitUntil((async () => {
+    const keys = await caches.keys();
+    // pindahkan tile hasil unduhan versi lama (nt-v3-tiles dst.) ke cache tetap, lalu hapus yang lama
+    for (const k of keys) {
+      if (/^nt-(v|apk-)\d+-tiles$/.test(k)) {
+        try {
+          const from = await caches.open(k), to = await caches.open(TILE_CACHE);
+          for (const rq of await from.keys()) { const r = await from.match(rq); if (r) await to.put(rq, r); }
+        } catch (err) {}
+      }
+    }
+    // hapus cache versi lama (nt-v3-*, nt-apk-N-*); cache tetap nt-tiles/nt-style/nt-lib/nt-img TIDAK disentuh
+    await Promise.all(keys.filter(k => /^nt-(v|apk-)\d+-/.test(k) && k !== SHELL_CACHE).map(k => caches.delete(k)));
+    await self.clients.claim();
+  })());
 });
+
+const putCount = {};
 async function trim(name, max) {
+  // keys() mahal untuk cache besar: cek hanya tiap ±60 penulisan
+  putCount[name] = (putCount[name] || 0) + 1;
+  if (putCount[name] % 60 !== 0) return;
   const c = await caches.open(name); const keys = await c.keys();
   for (let i = 0; i < keys.length - max; i++) await c.delete(keys[i]);
 }
+function fetchTimeout(req, ms, init) {
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(), ms);
+  return fetch(req, Object.assign({}, init || {}, { signal: ctl.signal })).finally(() => clearTimeout(t));
+}
+function store(c, req, res, name, max) {
+  if (res && (res.ok || res.type === 'opaque')) { c.put(req, res.clone()).then(() => trim(name, max)).catch(() => {}); }
+}
+// alamat tanpa query (?t=...&u=...) agar salinan tersimpan ketemu saat offline
+function cleanKey(req) { const u = new URL(req.url); u.search = ''; return new Request(u.href); }
+
 async function cacheFirst(req, name, max) {
   const c = await caches.open(name);
-  const hit = await c.match(req);
+  const hit = await c.match(req, { ignoreVary: true });
   if (hit) return hit;
-  const res = await fetch(req);
-  if (res && (res.ok || res.type === 'opaque')) { c.put(req, res.clone()); trim(name, max); }
+  const res = await fetchTimeout(req, NET_TIMEOUT);
+  store(c, req, res, name, max);
   return res;
 }
 async function staleWhileRevalidate(req, name, max) {
   const c = await caches.open(name);
-  const hit = await c.match(req);
-  const net = fetch(req).then(res => { if (res && (res.ok || res.type === 'opaque')) { c.put(req, res.clone()); trim(name, max); } return res; }).catch(() => hit);
-  return hit || net;
+  const hit = await c.match(req, { ignoreVary: true });
+  if (hit) {
+    // ada salinan: langsung dipakai. Perbarui diam-diam hanya jika online (tanpa menahan layar)
+    if (self.navigator.onLine !== false) fetchTimeout(req, NET_TIMEOUT).then(res => store(c, req, res, name, max)).catch(() => {});
+    return hit;
+  }
+  const res = await fetchTimeout(req, NET_TIMEOUT);
+  store(c, req, res, name, max);
+  return res;
 }
 async function networkFirst(req) {
-  // Online & sinyal bagus: ambil terbaru. Sinyal lemah (>4 detik) atau offline: pakai cache supaya game tetap cepat terbuka.
-  const c = await caches.open(VERSION + '-shell');
-  const net = fetch(req, { cache: 'no-cache' }).then(res => { if (res && res.ok) c.put(req, res.clone()); return res; });
+  const c = await caches.open(SHELL_CACHE);
+  const key = cleanKey(req);
+  const hit = (await c.match(key)) || (await c.match(req, { ignoreSearch: true }));
+  if (hit && self.navigator.onLine === false) return hit;
+  const net = fetchTimeout(req, hit ? 15000 : 30000, { cache: 'no-cache' }).then(res => { if (res && res.ok) c.put(key, res.clone()); return res; });
   net.catch(() => {});
-  const hit = await c.match(req);
   try {
-    if (!hit) return await net; // belum pernah disimpan: tunggu jaringan
-    return await Promise.race([net, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 4000))]);
+    if (!hit) return await net;   // belum pernah disimpan: tunggu jaringan
+    return await Promise.race([net, new Promise((_, rej) => setTimeout(() => rej(new Error('lambat')), SHELL_WAIT))]);
   } catch (e) { return hit || (await c.match('./index.html')) || Response.error(); }
 }
+
+const TILE_EXT = /\.(pbf|mvt|png|jpe?g|webp)$/i;
 self.addEventListener('fetch', e => {
   const req = e.request;
   if (req.method !== 'GET') return; // Overpass/OSRM POST tetap online
   const u = new URL(req.url);
-  if (u.origin === location.origin) return e.respondWith(networkFirst(req)); // file game: terbaru saat online, cache saat offline
-  if (/openfreemap\.org|tile\.openstreetmap\.org/.test(u.host)) return e.respondWith(staleWhileRevalidate(req, VERSION + '-tiles', LIMITS.tiles));
-  if (/upload\.wikimedia\.org/.test(u.host)) return e.respondWith(cacheFirst(req, VERSION + '-img', LIMITS.img));
-  if (/unpkg\.com|fonts\.(googleapis|gstatic)\.com/.test(u.host)) return e.respondWith(cacheFirst(req, VERSION + '-lib', LIMITS.lib));
+  if (u.origin === location.origin) return e.respondWith(networkFirst(req));
+  if (/openfreemap\.org|tile\.openstreetmap\.org/.test(u.host)) {
+    // potongan peta, font (glyph) & ikon: alamat berversi -> cache-first. Style & TileJSON: stale-while-revalidate.
+    if (TILE_EXT.test(u.pathname)) return e.respondWith(cacheFirst(req, TILE_CACHE, LIMITS.tiles));
+    return e.respondWith(staleWhileRevalidate(req, STYLE_CACHE, LIMITS.style));
+  }
+  if (/upload\.wikimedia\.org/.test(u.host)) return e.respondWith(cacheFirst(req, IMG_CACHE, LIMITS.img));
+  if (/unpkg\.com|fonts\.(googleapis|gstatic)\.com/.test(u.host)) return e.respondWith(cacheFirst(req, LIB_CACHE, LIMITS.lib));
 });
