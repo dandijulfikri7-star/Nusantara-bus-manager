@@ -12726,6 +12726,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
             } catch (e) { stObj.fpLayer = null; }
             const marker = L.marker(stObj.coords, {
                 zIndexOffset: 340,
+                dc: 'station', dcPri: 20,
                 icon: buildTrainStationDivIcon(stObj, zoom, false)
             }).addTo(map);
             stObj.marker = marker;
@@ -15471,10 +15472,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                                 tr.overtakeOffsetPx = 7;
                                 tr.signalState = 'OVERTAKING';
                                 speedFactor = 1.05;
-                                if (Date.now() - lastOvertakeToastAt > 14000) {
-                                    lastOvertakeToastAt = Date.now();
-                                    showToast(`⚡ ${tr.code} menyusul kereta yang berhenti di ${st.name} (${totalPlats} Peron)!`);
-                                }
+                                // (notifikasi "menyusul" dihapus: setiap kereta menyalip jadi spam)
                             } else if (nearD <= 360) {
                                 // Hanya 2 peron atau semua peron penuh -> Tahan sinyal merah di luar stasiun agar tidak menabrak
                                 tr.signalState = 'RED_HOLD';

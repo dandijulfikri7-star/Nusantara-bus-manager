@@ -2,21 +2,48 @@
 (function () {
   'use strict';
   const PREF_KEY = 'nt_perf_prefs';
-  const prefs = Object.assign({ hemat: false, fps: false, stop: true, poi: true, veh: true, offline: true }, (() => { try { return JSON.parse(localStorage.getItem(PREF_KEY) || '{}'); } catch (e) { return {}; } })());
+  const prefs = Object.assign({ hemat: false, fps: false, stop: true, poi: true, veh: true, offline: true, ujung: true },(() => { try { return JSON.parse(localStorage.getItem(PREF_KEY) || '{}'); } catch (e) { return {}; } })());
   const savePrefs = () => { try { localStorage.setItem(PREF_KEY, JSON.stringify(prefs)); } catch (e) {} };
   window.perfPrefs = prefs;
 
   // ---------- 1. Sembunyikan ikon menumpuk (halte & POI) + lapisan peta ----------
   const CELL = 30; // px: ikon yang jatuh di kotak yang sama dianggap menumpuk
+  // Zoom jauh: hanya halte/stasiun UJUNG rute (awal & akhir tiap lini) yang tampil. Zoom dekat: semua.
+  const ZOOM_ALL_STOP = 15, ZOOM_ALL_STATION = 14;
+  function terminalMarkers() {
+    const out = { stop: new Set(), station: new Set(), servedStop: new Set(), servedStation: new Set() };
+    try {
+      const gs = window.gameState; if (!gs) return out;
+      const stopById = new Map((gs.stops || []).map(s => [s.id, s]));
+      (gs.routes || []).forEach(r => {
+        const ns = (r.nodes || []).filter(n => n.type === 'STOP');
+        const find = (n) => (n && (stopById.get(n.stopId) || (n.coords && (gs.stops || []).find(s => map.distance(s.coords, n.coords) < 25)))) || null;
+        ns.forEach(n => { const s = find(n); if (s && s.marker) out.servedStop.add(s.marker); });
+        [ns[0], ns[ns.length - 1]].forEach(n => { const s = find(n); if (s && s.marker) out.stop.add(s.marker); });
+      });
+      const stById = new Map((gs.trainStations || []).map(s => [s.id, s]));
+      const byComplex = (st) => st.complexId ? (gs.trainStations || []).filter(x => x.complexId === st.complexId) : [st];
+      (gs.trainLines || []).forEach(ln => {
+        const ns = (ln.nodes || []).filter(n => n.type === 'STATION');
+        ns.forEach(n => { const s = stById.get(n.stationId); if (s) byComplex(s).forEach(x => x.marker && out.servedStation.add(x.marker)); });
+        [ns[0], ns[ns.length - 1]].forEach(n => { const s = n && stById.get(n.stationId); if (s) byComplex(s).forEach(x => x.marker && out.station.add(x.marker)); });
+      });
+    } catch (e) {}
+    return out;
+  }
   function declutter() {
     if (!window.map || !map._reg || !map._gl) return;
     const gl = map._gl, z = map.getZoom();
     const items = [];
+    const building = !!(window.gameState && (gameState.isRailBuilderActive || gameState.isBuildingRoute || gameState.isBuildingRail));
+    const TM = (prefs.ujung !== false && !building) ? terminalMarkers() : null;
     map._reg.forEach(l => {
       const t = l.options && l.options.dc;
       if (!t || !l._el) return;
-      let show = prefs[t] !== false;
-      if (show && t === 'stop' && z < 13) show = false;
+      let show = t === 'station' ? true : prefs[t] !== false;
+      if (show && t === 'stop' && z < 13 && !(TM && TM.stop.has(l))) show = false;
+      if (show && TM && t === 'stop' && z < ZOOM_ALL_STOP && !TM.stop.has(l)) show = false;
+      if (show && TM && t === 'station' && z < ZOOM_ALL_STATION && TM.servedStation.has(l) && !TM.station.has(l)) show = false;
       if (show && t === 'poi' && z < ((l.options.dcPri || 1) >= 3 ? 11 : 14)) show = false;
       if (show && t !== 'veh' && map._inVB && !map._inVB(l._ll)) show = false;
       if (show && t !== 'veh') items.push(l); else l._el.style.visibility = show ? '' : 'hidden';
@@ -27,7 +54,8 @@
     items.forEach(l => {
       const p = gl.project([l._ll.lng, l._ll.lat]);
       const k = Math.floor(p.x / CELL) + ':' + Math.floor(p.y / CELL);
-      const free = !used.has(k) || z >= 17;
+      // stasiun berbentuk kapsul (zoom >= 13) tidak ikut disaring per-kotak agar tidak "hilang" saat didekati
+      const free = !used.has(k) || z >= 17 || (l.options.dc === 'station' && z >= 13);
       if (free) used.add(k);
       l._el.style.visibility = free ? '' : 'hidden';
     });
@@ -83,6 +111,7 @@
   const ROWS = [['hemat', '🔋 Mode Hemat', 'Armada di peta diperbarui lebih jarang & tanpa animasi halus. Cocok saat HP panas atau baterai tipis.'],
     ['fps', '📊 Indikator Performa', 'Tampilkan FPS, pemakaian RAM & jumlah ikon di pojok kiri bawah.'],
     ['stop', '🚏 Tampilkan Halte Bus', 'Halte disembunyikan otomatis saat zoom jauh atau menumpuk.'],
+    ['ujung', '🏁 Zoom Jauh: Hanya Halte/Stasiun Ujung Rute', 'Saat peta di-zoom keluar, hanya halte & stasiun awal/akhir lini yang tampil. Zoom dekat menampilkan semuanya. Otomatis tampil semua saat mode bangun aktif.'],
     ['poi', '📍 Tampilkan Titik Keramaian', 'POI kecil hanya muncul saat zoom dekat.'],
     ['veh', '🚌 Tampilkan Armada di Peta', 'Armada tetap beroperasi walau ikonnya disembunyikan.'],
     ['offline', '🌙 Progres Offline', 'Saat game dibuka lagi, hitung hasil operasional selama ditutup (maks. 3 hari game).']];
