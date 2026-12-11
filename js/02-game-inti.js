@@ -2846,7 +2846,7 @@ function buildTrainDetailIcon(trainObj, line, zoom) {
         // Cek apakah ada Save Game tersimpan saat halaman dibuka
         function checkSavedGameOnStart() {
             try {
-                const raw = localStorage.getItem(SAVE_STORAGE_KEY);
+                const raw = saveStoreRead(SAVE_STORAGE_KEY);
                 const infoEl = document.getElementById('start-autosave-info');
                 const btnEl = document.getElementById('btn-load-local-start');
                 if (raw) {
@@ -3048,7 +3048,7 @@ function buildTrainDetailIcon(trainObj, line, zoom) {
             if (!poiData.rank) poiData.rank = 1;
             const icon = getPoiDivIconByZoom(poiData, zoom);
 
-            const marker = L.marker(poiData.coords, { icon, zIndexOffset: 100 });
+            const marker = L.marker(poiData.coords, { icon, zIndexOffset: 100, dc: 'poi', dcPri: poiData.rank || 1 });
             if (!skipAdd) marker.addTo(map);
             marker.bindTooltip(() => `
                 <b>${catMeta.icon} ${poiEsc(poiData.name)}</b><br>
@@ -3517,6 +3517,7 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
             return {
                 version: 15,
                 savedAt,
+                savedAtTs: Date.now(),
                 gameMode: gameState.gameMode,
                 companyProfile: gameState.companyProfile,
                 money: gameState.money,
@@ -3683,7 +3684,7 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
         function saveGameToLocalStorage(notify = true) {
             try {
                 const payload = serializeGameState();
-                localStorage.setItem(SAVE_STORAGE_KEY, JSON.stringify(payload));
+                saveStoreWrite(SAVE_STORAGE_KEY, JSON.stringify(payload), payload);
                 if (notify) showToast(`💾 Game tersimpan otomatis! (${payload.savedAt})`);
             } catch (err) {
                 if (notify) showToast('Gagal menyimpan ke browser (memori penuh). Gunakan fitur Unduh File Save (.json)!');
@@ -3692,12 +3693,16 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
 
         function loadGameFromLocalStorage() {
             try {
-                const raw = localStorage.getItem(SAVE_STORAGE_KEY);
+                const raw = saveStoreRead(SAVE_STORAGE_KEY);
                 if (!raw) {
                     showToast('Belum ada data save tersimpan.');
                     return;
                 }
                 const data = JSON.parse(raw);
+                if (data.__idb) {
+                    if (!saveStoreIsReady()) { showToast('⏳ Menyiapkan save besar…'); saveStoreReady.then(loadGameFromLocalStorage); return; }
+                    showToast('Save penuh tidak ditemukan di penyimpanan browser. Muat dari file .json.'); return;
+                }
                 restoreFromSavedObject(data);
                 closeModal('saveload-modal');
             } catch (err) {
@@ -3740,6 +3745,7 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
 
         let gameLoopStarted = false;
         function restoreFromSavedObject(data) {
+            window._offlineFrom = data && data.savedAtTs ? data : null;
             gameState.gameMode = data.gameMode || 'EASY';
             gameState.companyProfile = data.companyProfile || gameState.companyProfile;
             gameState.money = data.money !== undefined ? data.money : 800000000;
@@ -3833,7 +3839,7 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
                     iconSize: [56, 36],
                     iconAnchor: [28, 18]
                 });
-                const marker = L.marker(route.pathCoords[safeIdx], { icon: busIcon, zIndexOffset: 500 }).addTo(map);
+                const marker = L.marker(route.pathCoords[safeIdx], { icon: busIcon, zIndexOffset: 500, dc: 'veh' }).addTo(map);
                 marker.bindTooltip(`<b>${b.code} • ${model.name}</b><br>Klik bus untuk lihat penumpang & ikuti perjalanan`);
                 marker.on('click', (e) => {
                     L.DomEvent.stopPropagation(e);
@@ -3888,7 +3894,7 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
         }
 
         function updateSaveLoadModalInfo() {
-            const raw = localStorage.getItem(SAVE_STORAGE_KEY);
+            const raw = saveStoreRead(SAVE_STORAGE_KEY);
             const el = document.getElementById('saveload-status-text');
             if (raw) {
                 const parsed = JSON.parse(raw);
@@ -4590,7 +4596,7 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
             const tier = STOP_TIERS[tierLevel];
             const icon = getStopLeafletIcon(tierLevel, false, data.name);
 
-            const marker = L.marker(data.coords, { icon, zIndexOffset: 200 + tierLevel * 10 }).addTo(map);
+            const marker = L.marker(data.coords, { icon, zIndexOffset: 200 + tierLevel * 10, dc: 'stop', dcPri: 10 + tierLevel }).addTo(map);
             const poiTag = linkedPois.length > 0 ? `<br><span style="color:#4ade80;">🚶 Terhubung: ${linkedPois[0].name} (${linkedPois[0].distMeters}m)</span>` : '';
             marker.bindTooltip(`<b>${data.name}</b><br>${tier.name} (Kap: ${tier.capacity} Pnp)${poiTag}`);
 
@@ -7905,7 +7911,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                 iconAnchor: [28, 18]
             });
 
-            const marker = L.marker(startCoords, { icon: busIcon, zIndexOffset: 500 }).addTo(map);
+            const marker = L.marker(startCoords, { icon: busIcon, zIndexOffset: 500, dc: 'veh' }).addTo(map);
             const busId = 'bus_' + Date.now() + Math.floor(Math.random()*1000);
             const busCode = 'B ' + (1000 + gameState.buses.length + 1) + ' NST';
 
@@ -9778,7 +9784,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
             veh.pos = gateCoordsFor(hub, veh);
             veh.heading = hub.terminal ? airSeaBearing(hub.terminal.coords, hub.taxiway ? hub.taxiway[1] : hub.rwy.a) : ((hub.seaDir || 90) + 180) % 360;
             veh.alt = 0;
-            veh.marker = L.marker(veh.pos, { zIndexOffset: 800, icon: L.divIcon({ className: 'av-marker', html: vehIconHtml(veh, m, veh.heading, 0), iconSize: [1, 1], iconAnchor: [0, 0] }) }).addTo(map);
+            veh.marker = L.marker(veh.pos, { zIndexOffset: 800, dc: 'veh', icon: L.divIcon({ className: 'av-marker', html: vehIconHtml(veh, m, veh.heading, 0), iconSize: [1, 1], iconAnchor: [0, 0] }) }).addTo(map);
             veh.marker.bindTooltip(`<b>${m.kind === 'AIR' ? '✈️' : '🚢'} ${veh.code}</b><br>${m.op} ${m.name}`);
             veh.marker.on('click', (e) => { L.DomEvent.stopPropagation(e); if (gameState.isBulldozeMode || gameState.airSeaTool) return; openAirSeaVehicle(veh.id); });
             veh.state = 'DWELL';
@@ -16411,7 +16417,7 @@ function openExitModal(){xbSub('');document.getElementById('exit-modal').style.d
 function exitAskMenu(){xbSub('Kembali ke menu utama? Progres sejak save terakhir akan hilang.<div class="xb-acts"><button class="success" onclick="saveGameToLocalStorage(true);setTimeout(()=>location.reload(),600)">💾 Simpan lalu ke menu</button><button class="danger" onclick="location.reload()">Tanpa simpan</button><button class="secondary" onclick="xbSub(\'\')">Batal</button></div>');}
 function exitShowLoad(){
   let info='Belum ada save di browser/perangkat ini.',has=false;
-  try{const raw=localStorage.getItem(SAVE_STORAGE_KEY);if(raw){const p=JSON.parse(raw);has=true;
+  try{const raw=saveStoreRead(SAVE_STORAGE_KEY);if(raw){const p=JSON.parse(raw);has=true;
     info=`Save terakhir: <b style="color:#f8fafc">${p.companyProfile?.companyName||'PO'}</b> (Hari ${p.day||1} • ${p.routes?.length||0} trayek) — <i>${p.savedAt||'-'}</i>`;}}catch(e){}
   xbSub(info+'<br><small style="color:#fbbf24">Game yang sedang berjalan akan diganti (yang belum di-save hilang).</small><div class="xb-acts">'+
    (has?'<button class="success" onclick="loadGameFromLocalStorage();closeModal(\'exit-modal\')">▶️ Muat save terakhir</button>':'')+
