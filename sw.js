@@ -1,5 +1,5 @@
 /* Service worker: game bisa dibuka offline. Naikkan VERSION setiap kali file game diperbarui. */
-const VERSION = 'nt-v1';
+const VERSION = 'nt-v2';
 const SHELL = [
   './', './index.html', './css/style.css', './manifest.json', './assets/icon.png', './assets/icon-192.png', './assets/icon-512.png',
     "./js/00-penyimpanan.js",   "./js/01-peta-maplibre.js",   "./js/02-game-inti.js",   "./js/03-intro-maskot.js",   "./js/04-label-stasiun.js",   "./js/05-pengaturan-garis.js",   "./js/06-tutorial-achievement.js",   "./js/07-pilih-jenis-trayek.js",   "./js/08-jaringan-inbox.js",   "./js/09-performa-offline.js", 
