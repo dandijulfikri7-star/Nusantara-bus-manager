@@ -1,4 +1,4 @@
-/* Service worker: game bisa dibuka offline. Naikkan VERSION setiap kali file game diperbarui. */
+/* Service worker: game bisa dibuka offline. File game selalu diambil terbaru saat online (tanpa perlu menaikkan VERSION); cache hanya dipakai saat offline. */
 const VERSION = 'nt-v2';
 const SHELL = [
   './', './index.html', './css/style.css', './manifest.json', './assets/icon.png', './assets/icon-192.png', './assets/icon-512.png',
@@ -33,7 +33,7 @@ async function staleWhileRevalidate(req, name, max) {
 }
 async function networkFirst(req) {
   const c = await caches.open(VERSION + '-shell');
-  try { const res = await fetch(req); if (res && res.ok) c.put(req, res.clone()); return res; }
+  try { const res = await fetch(req, { cache: 'no-cache' }); if (res && res.ok) c.put(req, res.clone()); return res; }
   catch (e) { return (await c.match(req)) || (await c.match('./index.html')); }
 }
 self.addEventListener('fetch', e => {
