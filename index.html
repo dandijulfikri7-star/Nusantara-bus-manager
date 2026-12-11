@@ -113,6 +113,7 @@
                     </div>
                 </div>
             </div>
+            <button class="secondary hud-chev" id="inbox-btn" onclick="openInbox()" title="Kotak Pesan: info & peringatan" style="position:relative;">📬<span id="inbox-badge" style="display:none; position:absolute; top:-4px; right:-4px; background:#ef4444; color:#fff; font-size:9px; font-weight:800; border-radius:9px; padding:1px 5px;"></span></button>
             <button class="secondary hud-chev" id="kt-help" onclick="kcnTutorial()" title="Ulangi tutorial">❓</button>
             <button class="secondary hud-chev" id="hud-toggle-detail" onclick="toggleHudDetail()" title="Tampilkan / sembunyikan menu lengkap">⌄</button>
         </div>
@@ -343,23 +344,14 @@
                 <div class="tab" data-tab="build" onclick="switchTab('build')" title="Bangun halte, jalur kereta, stasiun, bandara/pelabuhan, garasi & depo">
                     <span class="tab-icon">🏗️</span><span class="tab-label">Bangun</span>
                 </div>
-                <div class="tab" data-tab="mkline" onclick="switchTab('mkline')" title="Buat lini bus, kereta, pesawat & kapal">
-                    <span class="tab-icon">🧭</span><span class="tab-label">Buat Lini</span>
-                </div>
-                <div class="tab active" data-tab="trayek" onclick="switchTab('trayek')" title="Daftar & info trayek bus, kereta, pesawat, kapal beserta kelompoknya">
-                    <span class="tab-icon">📋</span><span class="tab-label">Trayek</span><span class="tab-badge" id="tab-badge-trayek">0</span>
+                <div class="tab active" data-tab="jaringan" onclick="switchTab('jaringan')" title="Buat lini, daftar lini & semua pemberhentian">
+                    <span class="tab-icon">🗺️</span><span class="tab-label">Jaringan</span><span class="tab-badge" id="tab-badge-trayek">0</span><span id="tab-badge-stops" style="display:none"></span>
                 </div>
                 <div class="tab" data-tab="armada" onclick="switchTab('armada')" title="Dealer & armada: bus, kereta, pesawat, kapal">
                     <span class="tab-icon">🚦</span><span class="tab-label">Armada</span><span class="tab-badge" id="tab-badge-armada">0</span>
                 </div>
-                <div class="tab" data-tab="finance" onclick="switchTab('finance')" title="Laporan Keuangan PO & KAI, Pendapatan, Pengeluaran & Mode">
-                    <span class="tab-icon">💰</span><span class="tab-label">Keuangan</span><span class="tab-badge" id="tab-badge-finance">+0</span>
-                </div>
-                <div class="tab" data-tab="transit" onclick="switchTab('transit')" title="Halte Bus, Stasiun KA & Titik Keramaian">
-                    <span class="tab-icon">🚉</span><span class="tab-label">Halte/Sta</span><span class="tab-badge" id="tab-badge-stops">0</span>
-                </div>
-                <div class="tab" data-tab="subsidy" onclick="switchTab('subsidy')" title="Program Subsidi Pemda">
-                    <span class="tab-icon">🏆</span><span class="tab-label">Subsidi</span><span class="tab-badge" id="tab-badge-subsidy">0%</span>
+                <div class="tab" data-tab="keuangan" onclick="switchTab('keuangan')" title="Laporan keuangan, subsidi & reward Pemda">
+                    <span class="tab-icon">💰</span><span class="tab-label">Keuangan & Pemda</span><span class="tab-badge" id="tab-badge-finance">+0</span><span id="tab-badge-subsidy" style="display:none"></span>
                 </div>
                 <div id="legacy-tabs" style="display:none;">
                 <div class="tab" data-tab="routes" onclick="switchTab('routes')" title="Manajemen Trayek Bus & Untung-Rugi Rute">
@@ -1340,5 +1332,6 @@
 <script src="js/05-pengaturan-garis.js"></script>
 <script src="js/06-tutorial-achievement.js"></script>
 <script src="js/07-pilih-jenis-trayek.js"></script>
+<script src="js/08-jaringan-inbox.js"></script>
 </body>
 </html>
