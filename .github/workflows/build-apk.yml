@@ -12,7 +12,13 @@ jobs:
         with: { node-version: 20 }
       - uses: actions/setup-java@v5
         with: { distribution: temurin, java-version: 17 }
-      - run: mkdir -p www && cp index.html www/index.html
+      - name: Salin file game ke www
+        run: |
+          mkdir -p www
+          cp index.html www/
+          cp -r css js assets www/
+          for f in manifest.json sw.js; do [ -f "$f" ] && cp "$f" www/; done
+          if [ -f www/sw.js ]; then sed -i "s/const VERSION = '[^']*'/const VERSION = 'nt-apk-${{ github.run_number }}'/" www/sw.js; fi
       - run: npm install
       - run: npx cap add android
       - name: Pasang ikon kucing
