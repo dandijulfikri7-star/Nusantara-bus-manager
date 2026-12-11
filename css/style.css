@@ -1672,3 +1672,28 @@
 #kt-btns{display:flex;justify-content:space-between;align-items:center;margin-top:6px;gap:6px}
 #kt-btns button{border:0;border-radius:8px;padding:5px 10px;font:700 11.5px system-ui;cursor:pointer}
 #kt-skip{background:#e2e8f0;color:#475569}#kt-next{background:#0284c7;color:#fff}#kt-cnt{font-size:10px;color:#64748b}
+
+/* === DIAGRAM RUTE (per lini & per kelompok) === */
+.lini-xstub { position: absolute; left: 0; width: 20px; height: 3px; border-radius: 2px; z-index: 1; pointer-events: none; }
+.lini-stop-ring.xfer { background: #f8fafc; }
+.ntd-open-btn { padding: 3px 8px; font-size: 10px; margin-left: auto; }
+.ntd-scroll { overflow-x: auto; margin: 8px 0 2px; }
+.ntd-wrap { display: flex; align-items: flex-start; width: 100%; }
+.ntd-svg { flex: none; display: block; }
+.ntd-labels { flex: 1; min-width: 0; box-sizing: border-box; }
+.ntd-row { display: flex; align-items: center; gap: 4px; cursor: pointer; border-radius: 6px; padding: 0 4px; box-sizing: border-box; }
+.ntd-row:hover { background: rgba(56, 189, 248, 0.10); }
+.ntd-name { font-size: 11.5px; line-height: 1.15; color: #e2e8f0; min-width: 0; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; word-break: break-word; }
+.ntd-row.xfer .ntd-name { color: #f8fafc; font-weight: 800; }
+.ntd-row .lini-transfer-pill { flex: none; margin-left: 0; cursor: pointer; }
+.ntd-badge:hover circle { stroke: #fff; }
+.ntd-legend { display: flex; flex-direction: column; gap: 4px; margin-top: 4px; }
+.ntd-legend-row { display: flex; align-items: center; gap: 8px; padding: 4px 6px; border-radius: 8px; background: #0f172a; border: 1px solid #263147; cursor: pointer; font-size: 11px; }
+.ntd-legend-row:hover { border-color: #38bdf8; }
+.ntd-legend-name { flex: 1; min-width: 0; color: #e2e8f0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ntd-legend-num { flex: none; color: #cbd5e1; font-size: 10.5px; font-weight: 700; }
+/* ruang ekstra di kiri agar garis pindah lini terlihat (mirip Subway Creator) */
+.lini-stop-node { padding-left: 34px; }
+.lini-stop-line-seg { left: 18px; }
+.lini-stop-ring { left: 13px; }
+.tl-pax { margin-left: 14px; max-width: calc(100% - 14px); }
