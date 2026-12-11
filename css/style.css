@@ -1586,6 +1586,10 @@
         .hud2 .hud-kv { display:flex; flex-direction:column; line-height:1.18; min-width:0; cursor:pointer; flex:1 1 auto; }
         .hud2 .hud-kv .stat-val { font-size:12.5px; white-space:nowrap; }
         .hud2 .hud-kv .stat-label { white-space:nowrap; }
+        /* cegah teks Kas / Laba / Tanggal saling menimpa di layar sempit */
+        .hud2 .hud-kv { flex:1 1 0; overflow:hidden; }
+        .hud2 .hud-kv .stat-label, .hud2 .hud-kv .stat-val { overflow:hidden; text-overflow:ellipsis; }
+        .hud2 .hud-main { gap:6px; }
         .hud2 .speed-control-wrap { flex:0 0 auto; }
         .hud2 #btn-speed { padding:6px 8px; }
         .hud2 .hud-chev { flex:0 0 auto; width:32px; padding:6px 0; font-size:14px; line-height:1; }
