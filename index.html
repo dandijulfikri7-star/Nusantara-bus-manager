@@ -5,6 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <link rel="icon" type="image/png" href="assets/icon.png">
     <link rel="apple-touch-icon" href="assets/icon.png">
+    <link rel="manifest" href="manifest.json">
+    <meta name="theme-color" content="#0f172a">
     <meta name="application-name" content="KCNusantara Transport Tycoon">
     <title>KCNusantara Transport Tycoon : Edisi Jawa-Bali-Sumsel</title>
     <link rel="stylesheet" crossorigin="anonymous" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" />
@@ -113,6 +115,7 @@
                     </div>
                 </div>
             </div>
+            <button class="secondary hud-chev" id="perf-btn" onclick="openPerfSettings()" title="Pengaturan, performa & unduh save">⚙️</button>
             <button class="secondary hud-chev" id="inbox-btn" onclick="openInbox()" title="Kotak Pesan: info & peringatan" style="position:relative;">📬<span id="inbox-badge" style="display:none; position:absolute; top:-4px; right:-4px; background:#ef4444; color:#fff; font-size:9px; font-weight:800; border-radius:9px; padding:1px 5px;"></span></button>
             <button class="secondary hud-chev" id="kt-help" onclick="kcnTutorial()" title="Ulangi tutorial">❓</button>
             <button class="secondary hud-chev" id="hud-toggle-detail" onclick="toggleHudDetail()" title="Tampilkan / sembunyikan menu lengkap">⌄</button>
@@ -1321,6 +1324,7 @@
     <div id="toast">Notifikasi</div>
 
     <script crossorigin="anonymous" src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+    <script src="js/00-penyimpanan.js"></script>
     <script src="js/01-peta-maplibre.js"></script>
     <script src="js/02-game-inti.js"></script>
 
@@ -1333,5 +1337,6 @@
 <script src="js/06-tutorial-achievement.js"></script>
 <script src="js/07-pilih-jenis-trayek.js"></script>
 <script src="js/08-jaringan-inbox.js"></script>
+<script src="js/09-performa-offline.js"></script>
 </body>
 </html>
