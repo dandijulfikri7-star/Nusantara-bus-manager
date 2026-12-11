@@ -6164,7 +6164,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
             if (!stop.oppCoords) stop.oppCoords = [...coords];
             if (!stop.oppMarker) {
                 const icon = L.divIcon({ className: '', html: '<div style="width:14px;height:14px;border-radius:50%;background:#0ea5e9;border:2px solid #fff;box-shadow:0 0 4px #000a;"></div>', iconSize: [14, 14], iconAnchor: [7, 7] });
-                const m = L.marker(stop.oppCoords, { icon, zIndexOffset: 150 }).addTo(map);
+                const m = L.marker(stop.oppCoords, { icon, zIndexOffset: 150, dc: 'stop', dcPri: 9 }).addTo(map);
                 m.bindTooltip(`<b>${stop.name}</b><br>Peron arah seberang`);
                 m.on('click', (e) => {
                     L.DomEvent.stopPropagation(e);
