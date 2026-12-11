@@ -35,8 +35,9 @@
   const VEH_HIDE_Z = 10.5, VEH_FULL_Z = 14;
   function fadeVeh(l, z) {
     const el = l._el; if (!el) return;
-    if (z >= VEH_FULL_Z) { if (el._fd) { el.style.opacity = ''; el.style.filter = ''; el._fd = 0; } return; }
-    const f = Math.max(0, Math.min(1, (z - VEH_HIDE_Z) / (VEH_FULL_Z - VEH_HIDE_Z)));
+    const HZ = l.options.dc === 'depot' ? 11.5 : VEH_HIDE_Z, FZ = l.options.dc === 'depot' ? 14.5 : VEH_FULL_Z;
+    if (z >= FZ) { if (el._fd) { el.style.opacity = ''; el.style.filter = ''; el._fd = 0; } return; }
+    const f = Math.max(0, Math.min(1, (z - HZ) / (FZ - HZ)));
     el.style.opacity = (0.12 + 0.88 * f * f).toFixed(2);
     el.style.filter = 'blur(' + ((1 - f) * 1.6).toFixed(1) + 'px)';
     el._fd = 1;
@@ -44,7 +45,7 @@
   function fadeAllVeh() {
     if (!window.map || !map._reg) return;
     const z = map.getZoom();
-    map._reg.forEach(l => { if (l.options && l.options.dc === 'veh' && l._el) { fadeVeh(l, z); l._el.style.visibility = (prefs.veh !== false && z >= VEH_HIDE_Z) ? '' : 'hidden'; } });
+    map._reg.forEach(l => { const d = l.options && l.options.dc; if ((d === 'veh' || d === 'depot') && l._el) { fadeVeh(l, z); l._el.style.visibility = ((d === 'depot' || prefs.veh !== false) && z >= (d === 'depot' ? 11.5 : VEH_HIDE_Z)) ? '' : 'hidden'; } });
   }
   function declutter() {
     if (!window.map || !map._reg || !map._gl) return;
@@ -60,9 +61,9 @@
       if (show && TM && t === 'stop' && z < ZOOM_ALL_STOP && !TM.stop.has(l)) show = false;
       if (show && TM && t === 'station' && z < ZOOM_ALL_STATION && TM.servedStation.has(l) && !TM.station.has(l)) show = false;
       if (show && t === 'poi' && z < ((l.options.dcPri || 1) >= 3 ? 11 : 14)) show = false;
-      if (show && t !== 'veh' && map._inVB && !map._inVB(l._ll)) show = false;
-      if (t === 'veh') { show = show && z >= VEH_HIDE_Z; fadeVeh(l, z); }
-      if (show && t !== 'veh') items.push(l); else l._el.style.visibility = show ? '' : 'hidden';
+      if (show && t !== 'veh' && t !== 'depot' && map._inVB && !map._inVB(l._ll)) show = false;
+      if (t === 'veh' || t === 'depot') { show = show && z >= (t === 'depot' ? 11.5 : VEH_HIDE_Z); fadeVeh(l, z); }
+      if (show && t !== 'veh' && t !== 'depot') items.push(l); else l._el.style.visibility = show ? '' : 'hidden';
     });
     // yang lebih penting digambar dulu: halte (tier tinggi) > POI (rank tinggi)
     items.sort((a, b) => (b.options.dcPri || 0) - (a.options.dcPri || 0));

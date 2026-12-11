@@ -2232,7 +2232,7 @@ function buildTrainDetailIcon(trainObj, line, zoom) {
 
             const meta = getDepotTypeMeta(data.typeId);
             const icon = getBusDepotIcon({ id: data.id, typeId: data.typeId }, map ? map.getZoom() : 14);
-            const marker = L.marker(data.coords, { icon, zIndexOffset: 280 }).addTo(map);
+            const marker = L.marker(data.coords, { icon, zIndexOffset: 280, dc: 'depot' }).addTo(map);
             marker.bindTooltip(`<b>${meta.icon} ${data.name}</b><br>${meta.name} • Kapasitas: ${meta.capacity} Bus • Ketuk untuk kelola`);
             marker.on('click', (e) => {
                 L.DomEvent.stopPropagation(e);
@@ -14173,7 +14173,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                 bearingDeg: data.bearingDeg || 0,
                 marker: null
             };
-            const marker = L.marker(data.coords, { zIndexOffset: 330, icon: getTrainDepotIcon(depObj, map ? map.getZoom() : 14) }).addTo(map);
+            const marker = L.marker(data.coords, { zIndexOffset: 330, dc: 'depot', icon: getTrainDepotIcon(depObj, map ? map.getZoom() : 14) }).addTo(map);
             marker.bindTooltip(`<b>🏭 ${data.name}</b><br>Depo Perawatan & Parkir KA • Ketuk untuk kelola`);
             marker.on('click', (e) => {
                 L.DomEvent.stopPropagation(e);
