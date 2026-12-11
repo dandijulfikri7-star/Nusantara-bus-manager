@@ -1,8 +1,8 @@
 /* Service worker: game bisa dibuka offline. File game selalu diambil terbaru saat online (tanpa perlu menaikkan VERSION); cache hanya dipakai saat offline. */
-const VERSION = 'nt-v2';
+const VERSION = 'nt-v3';
 const SHELL = [
   './', './index.html', './css/style.css', './manifest.json', './assets/icon.png', './assets/icon-192.png', './assets/icon-512.png',
-    "./js/00-penyimpanan.js",   "./js/01-peta-maplibre.js",   "./js/02-game-inti.js",   "./js/03-intro-maskot.js",   "./js/04-label-stasiun.js",   "./js/05-pengaturan-garis.js",   "./js/06-tutorial-achievement.js",   "./js/07-pilih-jenis-trayek.js",   "./js/08-jaringan-inbox.js",   "./js/09-performa-offline.js", 
+    "./js/00-penyimpanan.js",   "./js/01-peta-maplibre.js",   "./js/02-game-inti.js",   "./js/03-intro-maskot.js",   "./js/04-label-stasiun.js",   "./js/05-pengaturan-garis.js",   "./js/06-tutorial-achievement.js",   "./js/07-pilih-jenis-trayek.js",   "./js/08-jaringan-inbox.js",   "./js/10-performa-offline.js", 
   'https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js', 'https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css'
 ];
 const LIMITS = { tiles: 4000, img: 300, lib: 60 };

@@ -115,8 +115,7 @@
                     </div>
                 </div>
             </div>
-            <button class="secondary hud-chev" id="perf-btn" onclick="if(window.openPerfSettings){openPerfSettings()}else{showToast('⚙️ Pengaturan belum termuat: file js/09-performa-offline.js tidak ditemukan di server. Pastikan sudah diunggah ke folder js repo, lalu muat ulang halaman.')}" title="Pengaturan, performa & unduh save">⚙️</button>
-            <button class="secondary hud-chev" id="inbox-btn" onclick="if(window.openInbox){openInbox()}else{showToast('📬 Kotak Pesan belum termuat: file js/08-jaringan-inbox.js tidak ditemukan di server. Pastikan sudah diunggah ke folder js repo, lalu muat ulang halaman.')}" title="Kotak Pesan: info & peringatan" style="position:relative;">📬<span id="inbox-badge" style="display:none; position:absolute; top:-4px; right:-4px; background:#ef4444; color:#fff; font-size:9px; font-weight:800; border-radius:9px; padding:1px 5px;"></span></button>
+            <button class="secondary hud-chev" id="inbox-btn" onclick="if(window.openInbox){openInbox()}else{ntLoad('08-jaringan-inbox.js','openInbox')}" title="Kotak Pesan: info & peringatan" style="position:relative;">📬<span id="inbox-badge" style="display:none; position:absolute; top:-4px; right:-4px; background:#ef4444; color:#fff; font-size:9px; font-weight:800; border-radius:9px; padding:1px 5px;"></span></button>
             <button class="secondary hud-chev" id="kt-help" onclick="kcnTutorial()" title="Ulangi tutorial">❓</button>
             <button class="secondary hud-chev" id="hud-toggle-detail" onclick="toggleHudDetail()" title="Tampilkan / sembunyikan menu lengkap">⌄</button>
         </div>
@@ -1323,6 +1322,20 @@
 
     <div id="toast">Notifikasi</div>
 
+<script>
+/* Muat ulang file js tertentu (anti-cache) bila fungsinya belum ada; beri tahu penyebab sebenarnya. */
+function ntLoad(file, fn) {
+  var s = document.createElement('script');
+  s.src = 'js/' + file + '?t=' + Date.now();
+  s.onload = function () {
+    if (typeof window[fn] === 'function') { window[fn](); }
+    else { fetch('js/' + file, { cache: 'no-store' }).then(function (r) { return r.text(); }).then(function (t) {
+      showToast('⚠️ js/' + file + ' di server (' + Math.round(t.length / 1024) + ' KB) tidak berisi ' + fn + ' → ini file versi LAMA/salah. Timpa dengan file dari zip terbaru.'); }); }
+  };
+  s.onerror = function () { showToast('⚠️ js/' + file + ' tidak ditemukan di server (404). Unggah ke folder js repo.'); };
+  document.head.appendChild(s);
+}
+</script>
     <script crossorigin="anonymous" src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
     <script src="js/00-penyimpanan.js"></script>
     <script src="js/01-peta-maplibre.js"></script>
@@ -1337,6 +1350,6 @@
 <script src="js/06-tutorial-achievement.js"></script>
 <script src="js/07-pilih-jenis-trayek.js"></script>
 <script src="js/08-jaringan-inbox.js"></script>
-<script src="js/09-performa-offline.js"></script>
+<script src="js/10-performa-offline.js"></script>
 </body>
 </html>
