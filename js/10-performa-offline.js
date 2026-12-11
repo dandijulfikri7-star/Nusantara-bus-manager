@@ -9,7 +9,7 @@
   // ---------- 1. Sembunyikan ikon menumpuk (halte & POI) + lapisan peta ----------
   const CELL = 30; // px: ikon yang jatuh di kotak yang sama dianggap menumpuk
   // Zoom jauh: hanya halte/stasiun UJUNG rute (awal & akhir tiap lini) yang tampil. Zoom dekat: semua.
-  const ZOOM_ALL_STOP = 15, ZOOM_ALL_STATION = 14, ZOOM_STOP_DOTS = 12.5;
+  const ZOOM_ALL_STOP = 15, ZOOM_ALL_STATION = 14, ZOOM_STOP_DOTS = 12.5, ZOOM_OPP = 16.5;
   function terminalMarkers() {
     const out = { stop: new Set(), station: new Set(), servedStop: new Set(), servedStation: new Set() };
     try {
@@ -58,6 +58,7 @@
       if (!t || !l._el) return;
       let show = t === 'station' ? true : prefs[t] !== false;
       if (show && t === 'stop' && z < (TM ? ZOOM_STOP_DOTS : 13)) show = false; // zoom jauh: titik halte hilang, tinggal garis rute
+      if (show && !building && t === 'stop' && l.options.dcPri === 9 && z < ZOOM_OPP) show = false; // peron seberang: hanya saat sangat dekat
       if (show && TM && t === 'stop' && z < ZOOM_ALL_STOP && !TM.stop.has(l)) show = false;
       if (show && TM && t === 'station' && z < ZOOM_ALL_STATION && TM.servedStation.has(l) && !TM.station.has(l)) show = false;
       if (show && t === 'poi' && z < ((l.options.dcPri || 1) >= 3 ? 11 : 14)) show = false;
