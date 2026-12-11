@@ -146,6 +146,8 @@
             <div class="controls">
                 <button class="success" onclick="saveGameToLocalStorage(true)" title="Simpan progres permainan">💾 Save</button>
                 <button class="secondary" onclick="openSaveLoadModal()" title="Kelola Save Slot & Ekspor/Impor">📂</button>
+                <button class="secondary" onclick="ntUpdateGame()" title="Unduh versi game terbaru saat online (progres tidak berubah)">🔄 Perbarui Game</button>
+                <button class="secondary" id="btn-dl-map" onclick="ntDownloadMapArea()" title="Simpan peta area yang sedang tampil agar bisa dipakai tanpa internet">🗺️ Peta Offline</button>
                 <button onclick="resetCamera()" title="Kembali ke posisi awal">🎯</button>
                 <button class="secondary" onclick="togglePotentialHeat()" id="btn-potensi" title="Peta potensi penumpang berdasarkan jumlah penduduk tiap wilayah">🔥 Potensi</button>
                 <button class="secondary" onclick="openRegionDataModal()" id="btn-regiondata" title="Data penduduk & pengguna transportasi per wilayah dan nasional">📊 Data Wilayah</button>

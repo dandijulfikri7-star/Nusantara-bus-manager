@@ -32,9 +32,15 @@ async function staleWhileRevalidate(req, name, max) {
   return hit || net;
 }
 async function networkFirst(req) {
+  // Online & sinyal bagus: ambil terbaru. Sinyal lemah (>4 detik) atau offline: pakai cache supaya game tetap cepat terbuka.
   const c = await caches.open(VERSION + '-shell');
-  try { const res = await fetch(req, { cache: 'no-cache' }); if (res && res.ok) c.put(req, res.clone()); return res; }
-  catch (e) { return (await c.match(req)) || (await c.match('./index.html')); }
+  const net = fetch(req, { cache: 'no-cache' }).then(res => { if (res && res.ok) c.put(req, res.clone()); return res; });
+  net.catch(() => {});
+  const hit = await c.match(req);
+  try {
+    if (!hit) return await net; // belum pernah disimpan: tunggu jaringan
+    return await Promise.race([net, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 4000))]);
+  } catch (e) { return hit || (await c.match('./index.html')) || Response.error(); }
 }
 self.addEventListener('fetch', e => {
   const req = e.request;
