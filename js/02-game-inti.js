@@ -8690,10 +8690,27 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
             });
         }
 
+        // Pool terdekat dari posisi bus (jalan raya saling terhubung) yang masih muat; bus sendiri tidak dihitung memakai slot
+        function pickNearestPoolForBus(bus, pos, fallback) {
+            let best = null, bd = Infinity;
+            (gameState.depots || []).forEach(dep => {
+                const cap = getDepotTypeMeta(dep.typeId).capacity;
+                let load = gameState.buses.filter(b => b.homeDepotId === dep.id).length + (gameState.storedFleet || []).filter(s => s.kind === 'BUS' && s.depotId === dep.id).length;
+                if (bus.homeDepotId === dep.id) load -= 1;
+                if (load >= cap) return;
+                const d = map.distance(pos, dep.coords) - (bus.homeDepotId === dep.id ? 1 : 0);
+                if (d < bd) { bd = d; best = dep; }
+            });
+            return best || fallback || null;
+        }
         function sendBusToDepotForRestOrMaint(bus, homeDepot, reason = 'HEADWAY_SURPLUS') {
             bus.onboardPax = [];
             bus.restReason = reason;
             if (homeDepot) {
+                // pulang ke pool TERDEKAT dari posisi sekarang, bukan selalu pool asal
+                const curNow = bus.marker.getLatLng();
+                const near = pickNearestPoolForBus(bus, [curNow.lat, curNow.lng], homeDepot);
+                if (near && near.id !== homeDepot.id) { bus.homeDepotId = near.id; homeDepot = near; }
                 bus.opState = 'RETURNING_TO_DEPOT';
                 setBusVisibilityInDepot(bus, false);
                 const curLl = bus.marker.getLatLng();
@@ -14314,33 +14331,315 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
             });
             return best;
         }
-        function trainDepotServesLine(dep, line) {
-            if (!dep || !line || !line.pathCoords || line.pathCoords.length < 2) return false;
-            return pathNearest(line.pathCoords, dep.coords, 2).dist <= 250;
+        // >>> TD-GRAPH-BEGIN
+        // ==========================================================
+        // v4.5 — DEPO TERSAMBUNG LEWAT GRAF REL
+        // Sebuah depo melayani sebuah lini bila REL depo tersambung ke rel yang dipakai lini itu:
+        //   - ujung ke ujung, atau ujung ke badan rel (simbol "Y"), satu jenis rel & satu elevasi;
+        //   - tidak peduli jumlah jalur: single <-> DT <-> DDT sama saja (jumlah jalur hanya atribut rel).
+        // Kereta pulang ke depo TERDEKAT (jarak menyusuri rel) yang tersambung & masih muat.
+        // ==========================================================
+        const TD_JOIN_M = 2.0;     // simpul rel berimpit <= 2 m = satu titik (hasil las sambungan Y)
+        const TD_JUNC_M = 12.0;    // ujung rel menempel badan/ujung rel lain <= 12 m = bersambung (sama dengan pencari jalur lini yang toleran ±13 m; las otomatis memberi simbol Y bila <= 6 m)
+        const TD_STEP_M = 30;      // jarak simpul sisipan di sepanjang rel
+        const TD_CELL = 0.0001;    // sel grid ~11 m
+        const _tdGraphs = {};
+
+        function tdDist(a, b) {
+            const dy = (a[0] - b[0]) * 110540;
+            const dx = (a[1] - b[1]) * 111320 * Math.cos(((a[0] + b[0]) / 2) * Math.PI / 180);
+            return Math.hypot(dx, dy);
         }
-        function findTrainDepotForLine(line, ignoreTrain) {
-            let best = null, bd = Infinity;
-            (gameState.trainDepots || []).forEach(dep => {
-                let load = trainDepotLoad(dep);
-                if (ignoreTrain && ignoreTrain.homeDepotId === dep.id) load -= 1;
-                if (load >= dep.capacity) return;
-                if (!line || !line.pathCoords || line.pathCoords.length < 2) return;
-                const r = pathNearest(line.pathCoords, dep.coords, 2);
-                if (r.dist > 250) return;
-                if (r.dist < bd) { bd = r.dist; best = dep; }
+        // titik terdekat pada polyline c dari p: { d (m), i (indeks ruas), t }
+        function tdProject(c, p, maxM) {
+            let best = null;
+            const kx = 111320 * Math.cos(p[0] * Math.PI / 180), ky = 110540;
+            for (let i = 0; i < c.length - 1; i++) {
+                const ax = (c[i][1] - p[1]) * kx, ay = (c[i][0] - p[0]) * ky;
+                const bx = (c[i + 1][1] - p[1]) * kx, by = (c[i + 1][0] - p[0]) * ky;
+                if (Math.min(ax, bx) > maxM || Math.max(ax, bx) < -maxM || Math.min(ay, by) > maxM || Math.max(ay, by) < -maxM) continue;
+                const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
+                const t = l2 ? Math.max(0, Math.min(1, (-ax * dx - ay * dy) / l2)) : 0;
+                const d = Math.hypot(ax + t * dx, ay + t * dy);
+                if (d <= maxM && (!best || d < best.d)) best = { d, i, t };
+            }
+            return best;
+        }
+        function tdNearestTrack(pt, maxM) {
+            let best = null;
+            (gameState.railTracks || []).forEach(tk => {
+                const h = tdProject(tk.coords || [], pt, maxM);
+                if (h && (!best || h.d < best.d)) best = { d: h.d, tk };
             });
             return best;
         }
+        function tdTrackSig(railType) {
+            let n = 0, pts = 0, s = 0;
+            (gameState.railTracks || []).forEach(tk => {
+                if ((tk.railType || 'KA') !== railType) return;
+                const c = tk.coords || [];
+                n++; pts += c.length;
+                for (let i = 0; i < c.length; i++) s += c[i][0] * 1.7 + c[i][1] * 0.9;
+                s += Number(tk.elevation || 0) * 13;
+            });
+            return railType + ':' + n + ':' + pts + ':' + s.toFixed(5);
+        }
+        function tdHeapPush(h, it) { h.push(it); let i = h.length - 1; while (i > 0) { const p = (i - 1) >> 1; if (h[p][0] <= h[i][0]) break; const x = h[p]; h[p] = h[i]; h[i] = x; i = p; } }
+        function tdHeapPop(h) {
+            const top = h[0], last = h.pop();
+            if (h.length) {
+                h[0] = last; let i = 0;
+                for (;;) { const l = 2 * i + 1, r = l + 1; let m = i; if (l < h.length && h[l][0] < h[m][0]) m = l; if (r < h.length && h[r][0] < h[m][0]) m = r; if (m === i) break; const x = h[m]; h[m] = h[i]; h[i] = x; i = m; }
+            }
+            return top;
+        }
+
+        // Graf rel TERBANGUN (tanpa rencana/blueprint) untuk satu jenis rel. Di-cache per tanda tangan rel.
+        function tdGetGraph(railType) {
+            const sig = tdTrackSig(railType);
+            const cur = _tdGraphs[railType];
+            if (cur && cur.sig === sig) return cur;
+            const nodes = [], grid = new Map();
+            const tracks = [];
+            const G = { railType, sig, nodes, grid, CELL: TD_CELL, tracks, reach: new Map(), lineCache: new Map() };
+            const cellKey = (la, ln) => Math.floor(la / TD_CELL) + '_' + Math.floor(ln / TD_CELL);
+            const addNode = (pt, elev, trkId, isEnd, isVtx) => {
+                const cx = Math.floor(pt[0] / TD_CELL), cy = Math.floor(pt[1] / TD_CELL);
+                for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
+                    const arr = grid.get((cx + dx) + '_' + (cy + dy));
+                    if (!arr) continue;
+                    for (let k = 0; k < arr.length; k++) {
+                        const nd = nodes[arr[k]];
+                        const bothEnds = isEnd && nd.end;
+                        if (nd.elev !== elev && !bothEnds) continue;
+                        // titik tengah dua rel hanya menyatu bila keduanya simpul asli (hasil las); sampel sisipan yang kebetulan berdekatan di perpotongan TIDAK
+                        if (!isEnd && !nd.end && !(isVtx && nd.vtx)) continue;
+                        if (tdDist(nd.c, pt) <= (bothEnds ? TD_JUNC_M : TD_JOIN_M)) { nd.trk.add(trkId); if (isEnd) nd.end = true; if (isVtx) nd.vtx = true; return arr[k]; }
+                    }
+                }
+                const id = nodes.length;
+                nodes.push({ id, c: [pt[0], pt[1]], adj: [], elev, end: !!isEnd, vtx: !!isVtx, trk: new Set([trkId]) });
+                const kk = cellKey(pt[0], pt[1]);
+                if (!grid.has(kk)) grid.set(kk, []);
+                grid.get(kk).push(id);
+                return id;
+            };
+            (gameState.railTracks || []).forEach((tk, ti) => {
+                if ((tk.railType || 'KA') !== railType) return;
+                const pts = tk.coords || [];
+                if (pts.length < 2) return;
+                const tid = tk.id || ('t' + ti), elev = Number(tk.elevation || 0);
+                const T = { id: tid, coords: pts, elev, nodeIds: [], endIds: [] };
+                let prevId = -1, prevPt = null;
+                for (let i = 0; i < pts.length; i++) {
+                    const seq = [];
+                    if (i > 0) {
+                        const parts = Math.min(400, Math.floor(tdDist(pts[i - 1], pts[i]) / TD_STEP_M));
+                        for (let k = 1; k <= parts; k++) { const f = k / (parts + 1); seq.push([pts[i - 1][0] + (pts[i][0] - pts[i - 1][0]) * f, pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * f]); }
+                    }
+                    seq.push(pts[i]);
+                    for (let q = 0; q < seq.length; q++) {
+                        const isEnd = (i === 0 && q === 0) || (i === pts.length - 1 && q === seq.length - 1);
+                        const id = addNode(seq[q], elev, tid, isEnd, q === seq.length - 1);
+                        if (isEnd) T.endIds.push(id);
+                        if (prevId >= 0 && id !== prevId) {
+                            const d = Math.max(1, tdDist(prevPt, seq[q]));
+                            nodes[prevId].adj.push({ to: id, dist: d });
+                            nodes[id].adj.push({ to: prevId, dist: d });
+                        }
+                        if (T.nodeIds[T.nodeIds.length - 1] !== id) T.nodeIds.push(id);
+                        prevId = id; prevPt = seq[q];
+                    }
+                }
+                tracks.push(T);
+            });
+            // Sambungan "Y"/T: ujung satu rel menempel badan rel lain (se-elevasi), jumlah jalur kedua rel bebas (single/DT/DDT)
+            tracks.forEach(T => {
+                T.endIds.forEach(eid => {
+                    const E = nodes[eid];
+                    tracks.forEach(O => {
+                        if (O === T || O.elev !== T.elev || E.trk.has(O.id)) return;
+                        const h = tdProject(O.coords, E.c, TD_JUNC_M);
+                        if (!h) return;
+                        let bn = -1, bd = Infinity;
+                        O.nodeIds.forEach(nid => { const d = tdDist(E.c, nodes[nid].c); if (d < bd) { bd = d; bn = nid; } });
+                        if (bn < 0 || bn === eid) return;
+                        const w = Math.max(1, bd);
+                        E.adj.push({ to: bn, dist: w });
+                        nodes[bn].adj.push({ to: eid, dist: w });
+                    });
+                });
+            });
+            _tdGraphs[railType] = G;
+            return G;
+        }
+        function tdNearestNode(G, pt, maxM, prefTrk) {
+            const rings = Math.ceil(maxM / 11) + 1;
+            const cx = Math.floor(pt[0] / G.CELL), cy = Math.floor(pt[1] / G.CELL);
+            let best = -1, bs = Infinity, bd = Infinity;
+            for (let dx = -rings; dx <= rings; dx++) for (let dy = -rings; dy <= rings; dy++) {
+                const arr = G.grid.get((cx + dx) + '_' + (cy + dy));
+                if (!arr) continue;
+                for (let k = 0; k < arr.length; k++) {
+                    const nd = G.nodes[arr[k]];
+                    const d = tdDist(pt, nd.c);
+                    const sc = d + ((prefTrk && !nd.trk.has(prefTrk)) ? 40 : 0);
+                    if (sc < bs) { bs = sc; bd = d; best = arr[k]; }
+                }
+            }
+            return best >= 0 && bd <= maxM ? { id: best, d: bd } : null;
+        }
+        function tdDijkstra(G, src) {
+            const n = G.nodes.length, dist = new Float64Array(n).fill(Infinity);
+            dist[src] = 0;
+            const heap = [[0, src]];
+            while (heap.length) {
+                const [du, u] = tdHeapPop(heap);
+                if (du > dist[u]) continue;
+                const adj = G.nodes[u].adj;
+                for (let k = 0; k < adj.length; k++) {
+                    const e = adj[k], nd = du + e.dist;
+                    if (nd < dist[e.to]) { dist[e.to] = nd; tdHeapPush(heap, [nd, e.to]); }
+                }
+            }
+            return dist;
+        }
+        // Jarak menyusuri rel dari depo ke semua simpul rel (null = depo lama tanpa jangkar rel)
+        function tdDepotReach(dep) {
+            if (!dep || !dep.anchor) return null;
+            const nt = tdNearestTrack(dep.anchor, 80);
+            if (!nt) return { none: true };
+            const G = tdGetGraph(nt.tk.railType || 'KA');
+            const key = dep.anchor[0] + ',' + dep.anchor[1] + '|' + (nt.tk.id || '');
+            const old = G.reach.get(dep.id);
+            if (old && old.key === key) return old;
+            const sn = tdNearestNode(G, dep.anchor, 80, nt.tk.id);
+            const r = sn ? { G, key, dist: tdDijkstra(G, sn.id), off: sn.d } : { none: true, key };
+            G.reach.set(dep.id, r);
+            return r;
+        }
+        // simpul rel di sepanjang lintasan lini (tiap ~20 m)
+        function tdLineSamples(G, line) {
+            const pc = line.pathCoords || [];
+            const c0 = G.lineCache.get(line.id);
+            if (c0 && c0.len === pc.length && c0.a === pc[0][0] && c0.z === pc[pc.length - 1][0]) return c0;
+            const idxs = [], ids = [];
+            let acc = 0;
+            for (let i = 0; i < pc.length; i++) {
+                if (i > 0) acc += tdDist(pc[i - 1], pc[i]);
+                if (i === 0 || i === pc.length - 1 || acc >= 20) {
+                    acc = 0;
+                    const nn = tdNearestNode(G, pc[i], 30);
+                    if (nn) { idxs.push(i); ids.push(nn.id); }
+                }
+            }
+            const res = { len: pc.length, a: pc[0][0], z: pc[pc.length - 1][0], idxs, ids };
+            G.lineCache.set(line.id, res);
+            return res;
+        }
+        // Tautan depo -> lini: { dist (m menyusuri rel), idx (titik lintasan lini terdekat via rel) } atau null bila tidak tersambung
+        function trainDepotLink(dep, line) {
+            if (!dep || !line || !line.pathCoords || line.pathCoords.length < 2) return null;
+            const r = tdDepotReach(dep);
+            if (r === null) {   // depo lama tanpa jangkar rel: aturan lama (dilewati lini <= 250 m)
+                const p = pathNearest(line.pathCoords, dep.coords, 2);
+                return p.dist <= 250 ? { dist: p.dist, idx: p.idx, legacy: true } : null;
+            }
+            if (r.none || r.G.railType !== railTypeForService(line.serviceType)) return null;
+            const s = tdLineSamples(r.G, line);
+            let bd = Infinity, bi = -1;
+            for (let k = 0; k < s.ids.length; k++) {
+                const d = r.dist[s.ids[k]];
+                if (d < bd) { bd = d; bi = s.idxs[k]; }
+            }
+            return (bi >= 0 && isFinite(bd)) ? { dist: bd + r.off, idx: bi } : null;
+        }
+        function trainDepotServesLine(dep, line) { return !!trainDepotLink(dep, line); }
+
+        // Depo terdekat (menyusuri rel dari posisi kereta; tanpa kereta: dari lintasan lini) yang tersambung & masih muat
+        function tdPickDepotForLine(line, tr) {
+            if (!line || !line.pathCoords || line.pathCoords.length < 2) return null;
+            const here = tr ? line.pathCoords[Math.max(0, Math.min(line.pathCoords.length - 1, tr.pathIdx || 0))] : null;
+            let best = null;
+            (gameState.trainDepots || []).forEach(dep => {
+                let load = trainDepotLoad(dep);
+                if (tr && tr.homeDepotId === dep.id) load -= 1;
+                if (load >= dep.capacity) return;
+                const lk = trainDepotLink(dep, line);
+                if (!lk) return;
+                let d = lk.dist;
+                const r = tdDepotReach(dep);
+                if (here && r && !r.none) {
+                    const nn = tdNearestNode(r.G, here, 40);
+                    if (nn && isFinite(r.dist[nn.id])) d = r.dist[nn.id] + r.off;
+                }
+                const home = tr && tr.homeDepotId === dep.id;
+                if (!best || d < best.dist - 1 || (Math.abs(d - best.dist) <= 1 && home)) best = { dep, dist: d, link: lk };
+            });
+            return best;
+        }
+        function findTrainDepotForLine(line, ignoreTrain) {
+            const p = tdPickDepotForLine(line, ignoreTrain || null);
+            return p ? p.dep : null;
+        }
+        // Teks "melayani lini" untuk panel & inspektur depo
+        function trainDepotServedLines(dep) {
+            const out = [];
+            (gameState.trainLines || []).forEach(l => { const lk = trainDepotLink(dep, l); if (lk) out.push({ line: l, dist: lk.dist, legacy: !!lk.legacy }); });
+            return out;
+        }
+        function fmtRailKm(m) { return m < 950 ? Math.round(m / 10) * 10 + ' m' : (m / 1000).toFixed(1).replace('.', ',') + ' km'; }
+        // Petunjuk bila rel depo belum tersambung: ujung rel yang terjangkau dari depo vs rel terdekat yang belum tersambung
+        function trainDepotGapHint(dep) {
+            const r = tdDepotReach(dep);
+            if (!r || r.none) return null;
+            const G = r.G;
+            let best = null;
+            for (let i = 0; i < G.nodes.length; i++) {
+                const a = G.nodes[i];
+                if (!a.end || !isFinite(r.dist[i])) continue;
+                for (let j = 0; j < G.nodes.length; j++) {
+                    const b = G.nodes[j];
+                    if (isFinite(r.dist[j]) || b.elev !== a.elev) continue;
+                    const dd = tdDist(a.c, b.c);
+                    if (dd <= 80 && (!best || dd < best.d)) best = { d: dd, pt: a.c };
+                }
+            }
+            return best;
+        }
+        // Kereta tanpa depo (atau depo lamanya sudah tidak tersambung) -> depo terdekat yang tersambung
+        function reassignOrphanTrainsToDepots() {
+            let n = 0;
+            (gameState.trains || []).forEach(tr => {
+                const line = (gameState.trainLines || []).find(l => l.id === tr.lineId);
+                if (!line) return;
+                const cur = (gameState.trainDepots || []).find(d => d.id === tr.homeDepotId);
+                if (cur && trainDepotLink(cur, line)) return;
+                const pick = tdPickDepotForLine(line, tr);
+                const nid = pick ? pick.dep.id : null;
+                if ((tr.homeDepotId || null) !== nid) { tr.homeDepotId = nid; n++; }
+            });
+            if (n && typeof refreshAllDepotVisuals === 'function') { try { refreshAllDepotVisuals(); } catch (e) {} }
+            return n;
+        }
+        let _tdNetSig = '';
+        function tdAutoAssignIfNetworkChanged() {
+            const sig = tdTrackSig('KA') + '|' + tdTrackSig('MRT') + '|' + tdTrackSig('HSR') + '|' + tdTrackSig('TREM') + '|' + (gameState.trainDepots || []).map(d => d.id).join(',') + '|' + (gameState.trainLines || []).map(l => l.id + ':' + (l.pathCoords ? l.pathCoords.length : 0)).join(',');
+            if (sig === _tdNetSig) return 0;
+            _tdNetSig = sig;
+            return reassignOrphanTrainsToDepots();
+        }
+        // <<< TD-GRAPH-END
 
         // ---------- siklus parkir / keluar depo ----------
         function trainEnterDepot(tr, line) {
             tr._parked = true;
-            let dep = (gameState.trainDepots || []).find(d => d.id === tr.homeDepotId);
-            if (!dep || !trainDepotServesLine(dep, line) || trainDepotLoad(dep) > dep.capacity) dep = findTrainDepotForLine(line, tr);
+            const pick = tdPickDepotForLine(line, tr);
+            const dep = pick ? pick.dep : null;
             tr.homeDepotId = dep ? dep.id : null;
-            tr._parkIdx = dep ? pathNearest(line.pathCoords, dep.coords, 1).idx : 0;
-            // antrean keluar: tiap rangkaian menunggu sebesar headway x urutan, supaya tidak berangkat bersamaan
-            const rank = (gameState.trains || []).filter(t => t.id !== tr.id && t.lineId === line.id && t._parked).length;
+            tr._parkIdx = pick ? (pick.link.legacy ? pathNearest(line.pathCoords, dep.coords, 1).idx : pick.link.idx) : 0;
+            // antrean keluar: tiap rangkaian di depo yang sama menunggu sebesar headway x urutan, supaya tidak berangkat bersamaan
+            const rank = (gameState.trains || []).filter(t => t.id !== tr.id && t.lineId === line.id && t._parked && (t.homeDepotId || null) === (tr.homeDepotId || null)).length;
             tr._releaseWait = Math.min(900, Math.round(rank * Math.max(2, line.headway || 10) / TICK_GAME_MIN));
             if (typeof refreshAllDepotVisuals === 'function') refreshAllDepotVisuals();
         }
@@ -14358,7 +14657,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
         }
         function trainParkedStatusText(tr) {
             const dep = (gameState.trainDepots || []).find(d => d.id === tr.homeDepotId);
-            if (!dep) return '💤 Parkir di jalur ujung (belum ada depo) — bangun Depo / Jalur Parkir KA';
+            if (!dep) return '💤 Parkir di jalur ujung (belum ada depo yang tersambung rel ke lini ini) — bangun / sambungkan Depo atau Jalur Parkir KA';
             const w = tr._releaseWait > 0 ? ` • antre keluar ±${Math.ceil(tr._releaseWait * TICK_GAME_MIN)} mnt` : '';
             return `🅿️ Parkir di ${dep.name}${w}`;
         }
@@ -14421,11 +14720,14 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
             const areaName = getNearestLocalAreaMeta(anchor.pt[0], anchor.pt[1]);
             const n = (gameState.trainDepots || []).filter(d => (d.tier || 'CABANG') === tier.id).length + 1;
             const dep = registerTrainDepot({ name: `${tier.name} ${areaName} #${n}`, coords: anchor.pt, capacity: tier.capacity, tier: tier.id, anchor: anchor.pt, bearingDeg: anchor.bearing });
+            let _tdMoved = 0, _tdServed = [];
+            try { _tdServed = trainDepotServedLines(dep); _tdMoved = reassignOrphanTrainsToDepots(); } catch (e) { console.warn('depot assign', e); }
             updateHUD();
             try { renderRailBuilderTabContent(); } catch (e) {}
             renderDepotsList();
             saveGameToLocalStorage(false);
-            showToast(`${tier.icon} ${dep.name} selesai dibangun (${formatJtOrM(cost)}) • kapasitas ${tier.capacity} rangkaian.`);
+            showToast(`${tier.icon} ${dep.name} selesai dibangun (${formatJtOrM(cost)}) • kapasitas ${tier.capacity} rangkaian.` +
+                (_tdServed.length ? ` Tersambung ke lini ${_tdServed.map(x => x.line.signageText).join(', ')}${_tdMoved ? ` • ${_tdMoved} rangkaian dipindah ke depo ini` : ''}.` : ' ⚠️ Relnya belum tersambung ke lini manapun (cek simbol Y / ujung rel).'));
         }
 
         // ---------- panel di tab Kantor/Pool ----------
@@ -14462,10 +14764,10 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                     <div style="display:flex; flex-direction:column; gap:6px;">
                         ${depots.length ? depots.map(d => {
                             const t = getTrainDepotTier(d.tier);
-                            const lines = (gameState.trainLines || []).filter(l => trainDepotServesLine(d, l));
+                            const lines = trainDepotServedLines(d);
                             return `<div class="card" style="border-left:4px solid ${t.color}; cursor:pointer; padding:7px;" onclick="openTrainDepotInspector('${d.id}')">
                                 <div style="display:flex; justify-content:space-between; font-size:11.5px;"><b>${t.icon} ${d.name}</b><span style="color:${t.color};">${trainDepotLoad(d)}/${d.capacity}</span></div>
-                                <div style="font-size:10px; color:#94a3b8;">${t.name} • ${lines.length ? 'Melayani: ' + lines.map(l => l.signageText).join(', ') : '⚠️ Belum dilewati lini manapun'}</div>
+                                <div style="font-size:10px; color:#94a3b8;">${t.name} • ${lines.length ? 'Melayani: ' + lines.map(x => x.line.signageText).join(', ') : '⚠️ Rel depo belum tersambung ke lini manapun'}</div>
                             </div>`;
                         }).join('') : '<p style="font-size:11px; color:#64748b; text-align:center; padding:10px;">Belum ada depo kereta. Bangun jalur rel dulu, lalu pilih lokasi di atas rel.</p>'}
                     </div>
@@ -14500,7 +14802,8 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
             const next = TRAIN_DEPOT_TIERS[ti + 1];
             const assigned = trainDepotAssigned(dep), stored = trainDepotStoredList(dep);
             const parked = assigned.filter(t => t.opState === 'AT_DEPOT');
-            const lines = (gameState.trainLines || []).filter(l => trainDepotServesLine(dep, l));
+            const lines = trainDepotServedLines(dep);
+            const gap = lines.length ? null : trainDepotGapHint(dep);
             const upCost = next ? trainDepotUpgradeCost(dep) : 0;
             const lineOpts = (gameState.trainLines || []).map(l => `<option value="${l.id}">${l.signageText} ${l.name}</option>`).join('');
             document.getElementById('tdepot-title').innerText = `${tier.icon} ${dep.name}`;
@@ -14512,7 +14815,8 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                 <div class="lini-stat-row"><span>Parkir / dirawat sekarang</span><strong>${parked.length}</strong></div>
                 <div class="lini-stat-row"><span>Disimpan (nonaktif)</span><strong>${stored.length}</strong></div>
                 <div class="lini-stat-row"><span>Pemulihan kondisi</span><strong>${tier.repairRate.toFixed(2)}%/tick</strong></div>
-                <div class="lini-stat-row"><span>Melayani lini</span><strong style="color:${lines.length ? '#4ade80' : '#f87171'};">${lines.length ? lines.map(l => l.signageText).join(', ') : '⚠️ tidak ada lini lewat'}</strong></div>
+                <div class="lini-stat-row"><span>Melayani lini</span><strong style="color:${lines.length ? '#4ade80' : '#f87171'};">${lines.length ? lines.map(x => x.line.signageText + (x.legacy ? '' : ' (' + fmtRailKm(x.dist) + ' via rel)')).join(', ') : '⚠️ rel depo belum tersambung ke lini manapun'}</strong></div>
+                ${lines.length ? '' : `<div style="font-size:10px; color:#facc15; margin:2px 0 6px; line-height:1.4;">Depo hanya melayani lini yang relnya <b>tersambung</b> (ujung ke ujung, atau cabang dengan simbol <b>Y</b>) dan sejenis rel. ${gap ? `Ujung rel depo ini hanya <b>${Math.round(gap.d)} m</b> dari rel lain yang belum menyambung — sambungkan ujungnya sampai muncul simbol Y.` : 'Sambungkan rel depo ke rel lini dengan alat rel.'}</div>`}
                 <div style="margin:8px 0;">${assigned.length ? assigned.map(t => `<span class="active-fleet-chip" style="cursor:pointer;" onclick="closeModal('train-depot-modal'); openTrainInspector('${t.id}')">🚆 <b>${t.code}</b> • ${t.opState === 'AT_DEPOT' ? '🅿️' : '🟢'}</span>`).join(' ') : '<span style="font-size:10px; color:#94a3b8;">Belum ada kereta berbasis di depo ini.</span>'}</div>
                 ${stored.length ? `<div style="font-size:11px; font-weight:800; color:#facc15; margin:6px 0 3px;">📦 Armada Disimpan</div>` + stored.map(s => {
                     const m = BUS_MODELS.find(x => x.id === s.modelId);
@@ -15413,6 +15717,8 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
             const bandInfo = getTimeBandByMinutes(gameState.gameMinutes);
             const demandMult = (holidayInfo.mult || 1) * (bandInfo.demandMult || 1) * getModeConfig().demandMult;
             spawnTrainStationPassengers(demandMult);
+            gameState._tdTick = ((gameState._tdTick || 0) + 1) % 40;
+            if (gameState._tdTick === 0) { try { tdAutoAssignIfNetworkChanged(); } catch (e) { console.warn('depot auto', e); } }
             refreshRailNetSignature();
             rebuildPetakOccupancy();
             resolveTrainDeadlocks();
@@ -16403,6 +16709,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                 gameState.trains.push(trainObj);
             });
             try { spreadStackedTrains(); } catch (e) {}
+            try { _tdNetSig = ''; tdAutoAssignIfNetworkChanged(); } catch (e) { console.warn('depot assign load', e); }
             renderRailBuilderTabContent();
             renderTrainTabContent();
         }
