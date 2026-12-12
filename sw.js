@@ -2,7 +2,7 @@
    - File game: saat online ambil terbaru, tetapi sinyal lemah (>1,8 dtk) langsung pakai salinan tersimpan.
    - Potongan peta, font peta, ikon: cache-first (alamatnya berversi, tidak berubah) -> tidak menunggu jaringan.
    - Cache peta TIDAK ikut terhapus saat versi game naik (unduhan peta pengguna aman). */
-const VERSION = 'nt-v13';
+const VERSION = 'nt-v14';
 const SHELL_CACHE = VERSION + '-shell';
 const TILE_CACHE = 'nt-tiles', IMG_CACHE = 'nt-img', LIB_CACHE = 'nt-lib', STYLE_CACHE = 'nt-style';
 const SHELL = [
