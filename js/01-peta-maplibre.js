@@ -143,11 +143,14 @@
     addTo(t) { t.addLayer(this); return this; }
     remove() { if (this._group) this._group.removeLayer(this); else this._remove(); return this; }
     setIcon(ic) {
+      // hemat: ikon yang isinya persis sama tidak perlu menggambar ulang DOM (dipanggil tiap tick oleh bus/kereta/armada)
+      const o = this._icon && this._icon.options, n = ic && ic.options;
+      const same = !!(o && n && o.html === n.html && o.className === n.className && String(o.iconSize) === String(n.iconSize) && String(o.iconAnchor) === String(n.iconAnchor));
       this._icon = ic;
       if (this._gm) {
         // gambar baru harus menempel di posisi terbaru (kalau tidak, kereta "meliuk di tempat")
         if (this._stale) { this._stale = false; this._gm.setLngLat([this._ll.lng, this._ll.lat]); }
-        this._paint();
+        if (!same) this._paint();
       }
       return this;
     }
@@ -175,7 +178,7 @@
       }
       return this;
     }
-    setTooltipContent(c) { this._tip = c; if (this._ptip) this._ptip.setContent(c); return this; }
+    setTooltipContent(c) { if (c === this._tip) return this; this._tip = c; if (this._ptip) this._ptip.setContent(c); return this; }
     unbindTooltip() { this._tip = null; if (this._ptip) { this._ptip._remove(); this._ptip = null; } return this; }
   }
 

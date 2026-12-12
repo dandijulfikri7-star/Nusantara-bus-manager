@@ -94,7 +94,7 @@
       if (m.kind === 'AIR' && veh.marker) {
         if (veh.state === 'DWELL') {
           const within = isWithinOperatingHours(gameState.gameMinutes, route.startTime, route.endTime);
-          if (!within && !veh.inHangar) tryPark(veh);
+          if (!within && !veh.inHangar) { if (!veh.hangarFull || (veh._hgRetry = ((veh._hgRetry || 0) + 1) % 60) === 0) tryPark(veh); }
           else if (within && veh.inHangar) unpark(veh);
           if (veh.inHangar) { hideMarker(veh, true); return; }
         } else if (veh.inHangar) unpark(veh);

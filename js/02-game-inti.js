@@ -8479,7 +8479,8 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                         </div>`;
                 }).join('');
             }
-            rankEl.innerHTML = `<div class="filter-row" style="flex-wrap:wrap;">${pills}</div>${integHtml}${sumHtml}${listHtml}`;
+            const _html = `<div class="filter-row" style="flex-wrap:wrap;">${pills}</div>${integHtml}${sumHtml}${listHtml}`;
+            if (rankEl._lastHtml !== _html) { rankEl._lastHtml = _html; rankEl.innerHTML = _html; }
         }
 
         // ==========================================
@@ -10387,8 +10388,11 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                 veh._iconKey = key;
                 veh.marker.setIcon(L.divIcon({ className: 'av-marker', html: vehIconHtml(veh, m, veh.heading || 0, veh.alt || 0), iconSize: [1, 1], iconAnchor: [0, 0] }));
             }
-            const dest = hubById(veh.destHubId);
-            veh.marker.setTooltipContent(`<b>${m.kind === 'AIR' ? '✈️' : '🚢'} ${veh.code}</b> • ${m.op} ${m.name}<br>${note || airSeaVehStatus(veh, m, leg)}${dest ? ' → ' + dest.name.replace('Bandara ', '').replace('Pelabuhan ', '') : ''}<br>👥 ${veh.onboard}/${m.cap} penumpang`);
+            veh._ttn = (veh._ttn || 0) + 1;
+            if (veh._ttn % 12 === 1) {
+                const dest = hubById(veh.destHubId);
+                veh.marker.setTooltipContent(`<b>${m.kind === 'AIR' ? '✈️' : '🚢'} ${veh.code}</b> • ${m.op} ${m.name}<br>${note || airSeaVehStatus(veh, m, leg)}${dest ? ' → ' + dest.name.replace('Bandara ', '').replace('Pelabuhan ', '') : ''}<br>👥 ${veh.onboard}/${m.cap} penumpang`);
+            }
         }
 
         function simulateAirSeaTick(opexMult, fuelMult) {
