@@ -3526,6 +3526,7 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
                 paxHistory: gameState.paxHistory || [],
                 regionStats: gameState.regionStats || {},
                 customTrainGroups: gameState.customTrainGroups || [],
+                integrasi: gameState.integrasi || null,
                 subsidyStats: gameState.subsidyStats,
                 interRegion: gameState.interRegion || null,
                 photoPicks: gameState.photoPicks || {},
@@ -3756,6 +3757,7 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
             gameState.paxHistory = Array.isArray(data.paxHistory) ? data.paxHistory : [];
             gameState.regionStats = (data.regionStats && typeof data.regionStats === 'object') ? data.regionStats : {};
             gameState.customTrainGroups = Array.isArray(data.customTrainGroups) ? data.customTrainGroups : [];
+            gameState.integrasi = (data.integrasi && typeof data.integrasi === 'object') ? data.integrasi : null;
             gameState.subsidyStats = data.subsidyStats && data.subsidyStats.tierId !== undefined
                 ? data.subsidyStats
                 : { modalSharePct: 0, ticketSubsidyPct: 0, fuelDiscountPct: 0, dailyGrantRp: 0, tierId: null, tierName: 'Belum Ada Subsidi' };
@@ -3805,7 +3807,7 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
 
             // Pulihkan Trayek
             (data.routes || []).forEach(r => {
-                const permanentLine = L.polyline(r.pathCoords, { color: r.signageColor || '#0284c7', weight: 5, opacity: 0.9 }).addTo(map);
+                const permanentLine = L.polyline(r.pathCoords, { color: r.signageColor || '#0284c7', weight: 5, opacity: 0.9, collapse: true }).addTo(map);
                 if (routeLinesHidden) map.removeLayer(permanentLine);
                 const routeObj = {
                     ...r,
@@ -4690,11 +4692,12 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
         // Laju kedatangan = demand halte / 900 orang per menit-game (demand halte sudah dihitung dari penduduk sekitar)
         const PAX_ARRIVAL_DIV = 900;
 
-        function addWaitingPassengers(stop, route, destNode, count) {
-            const entry = stop.waitingList.find(w => w.routeId === route.id && w.destStopId === destNode.stopId);
-            if (entry) entry.count += count;
+        function addWaitingPassengers(stop, route, destNode, count, xf) {
+            const entry = stop.waitingList.find(w => w.routeId === route.id && w.destStopId === destNode.stopId && !!w.xf === !!xf);
+            if (entry) { entry.count += count; if (xf) entry.xf = xf; }
             else {
                 stop.waitingList.push({
+                    xf: xf || undefined,
                     routeId: route.id,
                     routeName: route.name,
                     destStopId: destNode.stopId,
@@ -6669,7 +6672,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
             });
 
             const { pathCoords, distanceKm } = await fetchOSRMRoadPath(finalizedNodes);
-            const permanentLine = L.polyline(pathCoords, { color: signageColor, weight: 5, opacity: 0.9 }).addTo(map);
+            const permanentLine = L.polyline(pathCoords, { color: signageColor, weight: 5, opacity: 0.9, collapse: true }).addTo(map);
             if (routeLinesHidden) map.removeLayer(permanentLine);
 
             const stopsOnly = finalizedNodes.filter(n => n.type === 'STOP');
@@ -6743,6 +6746,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
         function syncGroupDatalistAndPills() {
             const datalist = document.getElementById('route-groups-datalist');
             if (datalist) datalist.innerHTML = gameState.customRouteGroups.map(g => `<option value="${g}">`).join('');
+            if (typeof renderGroupChips === 'function') renderGroupChips('bus');
             const pillsContainer = document.getElementById('custom-groups-pills');
             if (!pillsContainer) return;
 
@@ -8337,6 +8341,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                         <thead><tr><th>Pos Keuangan PO</th><th>Kategori</th><th style="text-align:right;">Nominal (Rp)</th></tr></thead>
                         <tbody>
                             <tr><td>🎫 Pendapatan Tiket Penumpang</td><td style="color:#4ade80;">Pemasukan</td><td style="text-align:right; color:#4ade80; font-weight:700;">+Rp ${Math.round(ft.ticketRev || 0).toLocaleString('id-ID')}</td></tr>
+                            ${(ft.integDisc || 0) > 0 ? `<tr><td>🔗 Potongan Tarif Integrasi (sudah terhitung di tiket)</td><td style="color:#a78bfa;">Info</td><td style="text-align:right; color:#a78bfa;">-Rp ${Math.round(ft.integDisc).toLocaleString('id-ID')}</td></tr>` : ''}
                             <tr><td>🏛️ Tambahan Subsidi Tiket Pemda</td><td style="color:#4ade80;">Subsidi</td><td style="text-align:right; color:#4ade80; font-weight:700;">+Rp ${Math.round(ft.subsidyTicketRev || 0).toLocaleString('id-ID')}</td></tr>
                             <tr><td>🏆 Hibah Operasional Harian Pemda</td><td style="color:#facc15;">Subsidi</td><td style="text-align:right; color:#facc15; font-weight:700;">+Rp ${Math.round(tot.estGrant).toLocaleString('id-ID')}</td></tr>
                             <tr><td>⛽ Biaya Bahan Bakar (BBM Armada)</td><td style="color:#f87171;">Pengeluaran</td><td style="text-align:right; color:#f87171;">-Rp ${Math.round(ft.fuelExpense || 0).toLocaleString('id-ID')}</td></tr>
@@ -8759,6 +8764,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
 
                 gameState.financeYesterday = { ...gameState.financeToday, day: gameState.day };
                 gameState.financeToday = {
+                    integDisc: 0,
                     ticketRev: 0,
                     subsidyTicketRev: 0,
                     dailyGrantRev: 0,
@@ -9200,6 +9206,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
             if (!stopObj || !map) return;
             const c = stopObj.coords;
             if (alighted > 0) transitToHubs(c, alighted);
+            if (alighted > 0 && typeof integOnAlight === 'function') integOnAlight('STOP', stopObj.id, bus._alG && bus._alG.length ? bus._alG : [{ n: alighted, h: 0 }], bus.route, 'bus');
             if (alighted > 0) applyConnectorTransfer(stopObj, alighted);
             if (!paxFxVisible(c)) return;
             spawnPaxBubbles(c, boarded, alighted);
@@ -10100,7 +10107,15 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
             stopCnt(from).bT += board;
             veh.onboard = board;
             if (board > 0) {
-                const rev = board * route.fare;
+                let rev = board * route.fare;
+                try {
+                    const xr = from.xfer && from.xfer[route.id];
+                    if (xr && xr.n > 0 && typeof integFare === 'function') {
+                        const nx = Math.min(board, Math.floor(xr.n)), ig = integFare(route.fare, xr.xf, route.kind === 'SEA' ? 'SEA' : 'OTH');
+                        xr.n -= nx;
+                        if (ig && ig.disc > 0 && nx > 0) { rev -= nx * ig.disc; integNote(nx, ig.disc, route.kind === 'AIR' ? 'AIR' : 'SEA'); }
+                    }
+                } catch (e) {}
                 gameState.money += rev;
                 gameState.passengers += board;
                 gameState.paxToday = (gameState.paxToday || 0) + board;
@@ -10161,7 +10176,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
             veh.alt = 0;
             if (alighted > 0) spawnPaxBubbles(veh.pos, 0, alighted);
             if (to) stopCnt(to).aT += alighted;
-            if (alighted > 0 && to) connTransferFrom(to.rwy ? 'AIRPORT' : 'PORT', to.id, alighted);
+            if (alighted > 0 && to) { window._integSrc = { cls: 'OTH', h: 0 }; connTransferFrom(to.rwy ? 'AIRPORT' : 'PORT', to.id, alighted); }
             veh.state = 'DWELL';
             veh.holdTicks = m.kind === 'AIR' ? 180 : 240;
             veh.legs = null;
@@ -10554,9 +10569,11 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
             const isTerminus = forceTerminus !== undefined ? forceTerminus : (stopId === routeStops[routeStops.length - 1].stopId);
             let alightedCount = 0, boardedCount = 0;
             if (isTerminus) {
+                bus._alG = bus.onboardPax.map(p => ({ n: p.count, h: p.h || 0 }));
                 alightedCount = bus.onboardPax.reduce((sm, p) => sm + p.count, 0);
                 bus.onboardPax = [];
             } else {
+                bus._alG = bus.onboardPax.filter(p => p.destStopId === stopId).map(p => ({ n: p.count, h: p.h || 0 }));
                 alightedCount = bus.onboardPax.filter(p => p.destStopId === stopId).reduce((sm, p) => sm + p.count, 0);
                 bus.onboardPax = bus.onboardPax.filter(p => p.destStopId !== stopId);
             }
@@ -10581,11 +10598,14 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                         availableSeats -= boardingCount;
                         boardedCount += boardingCount;
 
-                        const existingGroup = bus.onboardPax.find(p => p.destStopId === entry.destStopId);
+                        const _hh = entry.xf ? (entry.xf.h || 1) : 0;
+                        const existingGroup = bus.onboardPax.find(p => p.destStopId === entry.destStopId && (p.h || 0) === _hh);
                         if (existingGroup) existingGroup.count += boardingCount;
-                        else bus.onboardPax.push({ destStopId: entry.destStopId, destStopName: entry.destStopName, count: boardingCount });
+                        else bus.onboardPax.push({ destStopId: entry.destStopId, destStopName: entry.destStopName, count: boardingCount, h: _hh });
 
-                        const baseTicketRev = Math.round(boardingCount * bus.route.fare);
+                        const _ig = (entry.xf && typeof integFare === 'function') ? integFare(bus.route.fare, entry.xf, integRouteCls(bus.route)) : null;
+                        const baseTicketRev = Math.round(boardingCount * (_ig ? _ig.fare : bus.route.fare));
+                        if (_ig && _ig.disc > 0) integNote(boardingCount, _ig.disc, 'BUS');
                         const subsidyAddRev = Math.round(baseTicketRev * ((gameState.subsidyStats.ticketSubsidyPct || 0) / 100));
                         const ticketRev = baseTicketRev + subsidyAddRev;
                         gameState.money += ticketRev;
@@ -10882,6 +10902,25 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
         }
 
         // Kelompok lini kereta (mirip kelompok trayek bus)
+        // Pemilih kelompok: ketik / ketuk chip kelompok yang sudah ada
+        function renderGroupChips(kind) {
+            const isTrain = kind === 'train';
+            const names = isTrain ? trainGroupNames() : [...new Set([...(gameState.customRouteGroups || []), ...(gameState.routes || []).map(r => r.customGroup).filter(Boolean)])];
+            const input = document.getElementById(isTrain ? 'train-group-input' : 'route-group-input');
+            const dl = document.getElementById(isTrain ? 'train-groups-datalist' : 'route-groups-datalist');
+            const box = document.getElementById(isTrain ? 'train-group-chips' : 'route-group-chips');
+            if (dl) dl.innerHTML = names.map(g => `<option value="${String(g).replace(/"/g, '&quot;')}">`).join('');
+            if (!box) return;
+            const cur = input ? input.value.trim() : '';
+            box.innerHTML = names.map(g => `<span class="grp-chip ${cur === g ? 'active' : ''}" data-g="${String(g).replace(/"/g, '&quot;')}" onclick="pickGroupChip('${kind}', this.dataset.g)">📁 ${g}</span>`).join('');
+        }
+        function pickGroupChip(kind, g) {
+            const input = document.getElementById(kind === 'train' ? 'train-group-input' : 'route-group-input');
+            if (!input) return;
+            input.value = (input.value.trim() === g) ? '' : g;
+            renderGroupChips(kind);
+        }
+
         function trainGroupNames() {
             const set = new Set();
             (gameState.trainLines || []).forEach(l => { if (l.customGroup && l.customGroup.trim()) set.add(l.customGroup.trim()); });
@@ -14886,6 +14925,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                 headway: Math.max(2, parseInt(document.getElementById('train-headway')?.value) || 12),
                 signageText: document.getElementById('train-signage-code')?.value.trim() || `L${(gameState.trainLines || []).length + 1}`,
                 signageColor: document.getElementById('train-signage-color')?.value || '#0ea5e9',
+                customGroup: (document.getElementById('train-group-input')?.value || '').trim(),
                 distanceKm: Math.max(1.2, totalKm).toFixed(1),
                 nodes: finalizedNodes,
                 pathCoords,
@@ -14893,6 +14933,11 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                 paxToday: 0
             };
 
+            if (trainLine.customGroup) {
+                if (!gameState.customTrainGroups) gameState.customTrainGroups = [];
+                if (!gameState.customTrainGroups.includes(trainLine.customGroup)) gameState.customTrainGroups.push(trainLine.customGroup);
+            }
+            const _tgi = document.getElementById('train-group-input'); if (_tgi) _tgi.value = '';
             if (trainLine.fareMode === 'KM') trainLine.fare = trainRepresentativeFare(trainLine);
             drawTrainLineSegmentsOnMap(trainLine);
             gameState.trainLines.push(trainLine);
@@ -15680,11 +15725,23 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                         const stationNodesAll = line.nodes.filter(n => n.type === 'STATION');
                         const isLineEnd = line.pattern !== 'LOOP' && (stNode.stationId === stationNodesAll[0].stationId || stNode.stationId === stationNodesAll[stationNodesAll.length - 1].stationId);
                         let alighting = 0;
+                        const _alG = [];
+                        if (!tr.xfDest) tr.xfDest = {};
                         Object.keys(tr.paxByDest).forEach(d => {
-                            if (d === stNode.stationId || isLineEnd) { alighting += tr.paxByDest[d]; delete tr.paxByDest[d]; }
+                            if (d === stNode.stationId || isLineEnd) {
+                                let left = tr.paxByDest[d];
+                                const tot = left, x = tr.xfDest[d] || {};
+                                Object.keys(x).forEach(hk => {
+                                    const nn = Math.min(left, x[hk]);
+                                    if (nn > 0) { _alG.push({ n: nn, h: +hk }); left -= nn; }
+                                });
+                                if (left > 0) _alG.push({ n: left, h: 0 });
+                                alighting += tot; delete tr.paxByDest[d]; delete tr.xfDest[d];
+                            }
                         });
                         if (stObj) stObj.alightToday = (stObj.alightToday || 0) + alighting;
                         if (stObj && alighting > 0) transitToHubs(stObj.coords, alighting);
+                        if (stObj && alighting > 0 && typeof integOnAlight === 'function') integOnAlight('STATION', stObj.id, _alG.length ? _alG : [{ n: alighting, h: 0 }], line, 'train');
                         if (stObj && alighting > 0) connTransferFrom('STATION', stObj.id, alighting);
 
                         const platformCoaches = stObj ? (stObj.coachLength || 8) : 8;
@@ -15702,7 +15759,11 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                                 if (boardLimit <= 0 || w.lineId !== line.id || w.count <= 0 || !upcoming.has(w.destId)) return;
                                 const take = Math.min(boardLimit, w.count);
                                 w.count -= take; boardLimit -= take; boarding += take;
-                                boardRev += take * trainFareFor(line, trainKmBetweenStations(line, stObj.id, w.destId));
+                                const _tf = trainFareFor(line, trainKmBetweenStations(line, stObj.id, w.destId));
+                                const _tig = (w.xf && typeof integFare === 'function') ? integFare(_tf, w.xf, integLineCls(line)) : null;
+                                if (w.xf) { const _m = tr.xfDest[w.destId] || (tr.xfDest[w.destId] = {}), _hk = w.xf.h || 1; _m[_hk] = (_m[_hk] || 0) + take; }
+                                if (_tig && _tig.disc > 0) integNote(take, _tig.disc, 'KA');
+                                boardRev += take * (_tig ? _tig.fare : _tf);
                                 tr.paxByDest[w.destId] = (tr.paxByDest[w.destId] || 0) + take;
                                 stObj.destToday = stObj.destToday || {};
                                 stObj.destToday[w.destId] = (stObj.destToday[w.destId] || 0) + take;
@@ -16196,6 +16257,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
 
         function renderTrainTabContent() {
             const listEl = document.getElementById('active-train-lines-list');
+            renderGroupChips('train');
             if (!listEl) return;
             const lines = gameState.trainLines || [];
             if (lines.length === 0) {
@@ -16885,7 +16947,7 @@ function restoreConnectors(list) {
 function serializeConnectors() { return (gameState.connectors || []).map(c => ({ id: c.id, type: c.type, aKind: c.aKind || 'STOP', aId: c.aId || c.aStopId, aStopId: c.aStopId || null, aSide: c.aSide, bKind: c.bKind || 'STOP', bId: c.bId || c.bStopId, bStopId: c.bStopId || null, bSide: c.bSide, cost: c.cost, paxTotal: c.paxTotal || 0 })); }
 
 // kirim n penumpang ke simpul tujuan (halte -> antri trayek; stasiun -> antri lini KA; bandara/pelabuhan -> antri rute)
-function connDeliver(end, n) {
+function connDeliver(end, n, xf) {
   if (n <= 0) return 0;
   if (end.kind === 'STOP') {
     const dest = end.stop;
@@ -16900,7 +16962,7 @@ function connDeliver(end, n) {
     });
     if (!opts.length) return 0;
     const o = opts[Math.floor(Math.random() * opts.length)];
-    addWaitingPassengers(dest, o.r, o.ds[Math.floor(Math.random() * o.ds.length)], n);
+    addWaitingPassengers(dest, o.r, o.ds[Math.floor(Math.random() * o.ds.length)], n, xf);
     refreshStopMarkerVisual(dest);
     return n;
   }
@@ -16916,15 +16978,18 @@ function connDeliver(end, n) {
     });
     if (!opts.length) return 0;
     const o = opts[Math.floor(Math.random() * opts.length)], d = o.dests[Math.floor(Math.random() * o.dests.length)];
-    const ex = st.waitList.find(w => w.lineId === o.line.id && w.destId === d);
-    if (ex) ex.count += n; else st.waitList.push({ lineId: o.line.id, destId: d, count: n });
+    const ex = st.waitList.find(w => w.lineId === o.line.id && w.destId === d && !!w.xf === !!xf);
+    if (ex) { ex.count += n; if (xf) ex.xf = xf; } else st.waitList.push({ lineId: o.line.id, destId: d, count: n, xf: xf || undefined });
     return n;
   }
   const h = hubById(end.id); if (!h) return 0;
   const routes = airSeaState().routes.filter(r => r.fromId === h.id || r.toId === h.id);
   if (!routes.length) return 0;
   h.waiting = h.waiting || {};
-  routes.forEach(r => { h.waiting[r.id] = Math.min(900, (h.waiting[r.id] || 0) + n / routes.length); });
+  routes.forEach(r => {
+    h.waiting[r.id] = Math.min(900, (h.waiting[r.id] || 0) + n / routes.length);
+    if (xf) { h.xfer = h.xfer || {}; const c = h.xfer[r.id] || { n: 0 }; c.n = Math.min(h.waiting[r.id], c.n + n / routes.length); c.xf = xf; h.xfer[r.id] = c; }
+  });
   return n;
 }
 // penumpang turun di sebuah simpul (halte / stasiun / bandara / pelabuhan) yang punya penghubung -> sebagian pindah ke ujung lainnya
@@ -16936,8 +17001,10 @@ function connTransferFrom(kind, id, alighted) {
       const aMe = A.kind === kind && A.id === id, bMe = B.kind === kind && B.id === id;
       if (!aMe && !bMe) return;
       const from = aMe ? A : B, to = aMe ? B : A, t = CONNECTOR_TYPES[c.type];
-      let n = Math.floor(alighted * t.share + Math.random());
-      n = connDeliver(to, n); if (n <= 0) return;
+      const _same = from.kind === to.kind;
+      const _boost = (typeof integBoost === 'function') ? integBoost(_same) : 1;
+      let n = Math.floor(alighted * Math.min(0.95, t.share * _boost) + Math.random());
+      n = connDeliver(to, n, (typeof integTag === 'function') ? integTag(_same) : null); if (n <= 0) return;
       c.paxTotal = (c.paxTotal || 0) + n; c.lastTransferAt = Date.now();
       gameState.financeToday.walkingTransitPaxToday = (gameState.financeToday.walkingTransitPaxToday || 0) + n;
       if (paxFxVisible(from.coords) || paxFxVisible(to.coords)) runPaxWalker(from.coords, to.coords, c.type === 'ZEBRA' ? '#fde68a' : '#c4b5fd', Math.min(4, n), 150);

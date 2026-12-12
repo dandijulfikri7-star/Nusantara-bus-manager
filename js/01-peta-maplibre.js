@@ -242,6 +242,75 @@
     }
     return out.filter((_, i) => keep[i]);
   }
+
+  // ---------- perapih lanjutan untuk lini bus (hanya tampilan) ----------
+  // 1) buang "kait"/jarum/lingkaran kecil (<= ~150 m) yang kembali ke titik awalnya,
+  // 2) lintasan PULANG yang menumpuk di jalan yang sama dengan lintasan BERANGKAT tidak digambar dua kali
+  //    (sebelumnya tampak sebagai garis dobel/bergumpal), hanya bagian pulang yang lewat jalan lain yang digambar.
+  function collapseLine(pts) {
+    if (pts.length < 6) return [tidyLine(pts)];
+    const lng0 = pts[0][0], lat0 = pts[0][1];
+    const kx = 111320 * Math.cos(lat0 * RAD), ky = 110540;
+    let P = pts.map(q => [(q[0] - lng0) * kx, (q[1] - lat0) * ky]);
+    // a) padatkan tiap ~5 m
+    const STEP = 5, D = [P[0]];
+    for (let i = 1; i < P.length; i++) {
+      const a = P[i - 1], b = P[i], L = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      for (let k = 1; k * STEP < L; k++) D.push([a[0] + (b[0] - a[0]) * k * STEP / L, a[1] + (b[1] - a[1]) * k * STEP / L]);
+      if (L > 0.05) D.push(b);
+    }
+    // b) buang kait / jarum / lingkaran kecil
+    const n = D.length, K = 30, S = [];
+    for (let i = 0; i < n;) {
+      S.push(D[i]);
+      let f = -1;
+      for (let j = Math.min(n - 1, i + K); j >= i + 4; j--) if (Math.hypot(D[j][0] - D[i][0], D[j][1] - D[i][1]) <= 5) { f = j; break; }
+      i = f > 0 ? f + 1 : i + 1;
+    }
+    // c) tandai titik yang menumpuk di lintasan lebih awal (>= 70 m sebelumnya)
+    const CELL = 25, grid = new Map(), cov = new Uint8Array(S.length), GAP = 14;
+    for (let i = 0; i < S.length; i++) {
+      const cx = Math.floor(S[i][0] / CELL), cy = Math.floor(S[i][1] / CELL);
+      outer: for (let gx = cx - 1; gx <= cx + 1; gx++) for (let gy = cy - 1; gy <= cy + 1; gy++) {
+        const arr = grid.get(gx + ',' + gy); if (!arr) continue;
+        for (const j of arr) if (j <= i - GAP && Math.hypot(S[j][0] - S[i][0], S[j][1] - S[i][1]) < 22) { cov[i] = 1; break outer; }
+      }
+      const key = cx + ',' + cy; const a = grid.get(key); if (a) a.push(i); else grid.set(key, [i]);
+    }
+    // tumpukan pendek (<~45 m, mis. persimpangan) tetap digambar supaya garis tidak putus
+    for (let i = 0; i < S.length;) {
+      if (!cov[i]) { i++; continue; }
+      let j = i; while (j < S.length && cov[j]) j++;
+      if (j - i < 9) for (let k = i; k < j; k++) cov[k] = 0;
+      i = j;
+    }
+    // d) kumpulkan bagian yang tidak menumpuk, sederhanakan (Douglas-Peucker 1 m)
+    const runs = []; let cur = [];
+    const flush = () => { if (cur.length >= 2) runs.push(cur); cur = []; };
+    for (let i = 0; i < S.length; i++) {
+      if (cov[i]) { if (cur.length) cur.push(S[i]); flush(); } else cur.push(S[i]);
+    }
+    flush();
+    const dp = (a) => {
+      if (a.length < 4) return a;
+      const keep = new Uint8Array(a.length); keep[0] = keep[a.length - 1] = 1;
+      const st = [[0, a.length - 1]];
+      while (st.length) {
+        const [i0, i1] = st.pop(); let md = 0, mi = -1;
+        const ax = a[i0][0], ay = a[i0][1], dx = a[i1][0] - ax, dy = a[i1][1] - ay, L2 = dx * dx + dy * dy;
+        for (let i = i0 + 1; i < i1; i++) {
+          const px = a[i][0] - ax, py = a[i][1] - ay;
+          let t = L2 ? (px * dx + py * dy) / L2 : 0; t = t < 0 ? 0 : t > 1 ? 1 : t;
+          const e = Math.hypot(px - t * dx, py - t * dy);
+          if (e > md) { md = e; mi = i; }
+        }
+        if (md > 1 && mi > 0) { keep[mi] = 1; st.push([i0, mi], [mi, i1]); }
+      }
+      return a.filter((_, i) => keep[i]);
+    };
+    const res = runs.map(r => dp(r).map(q => [lng0 + q[0] / kx, lat0 + q[1] / ky])).filter(r => r.length >= 2);
+    return res.length ? res : [tidyLine(pts)];
+  }
   // opacity 0,85-0,99 pada garis tebal membuat bulatan gelap di tiap sambungan/titik belok. Jadikan solid.
   function solidOp(o, w) { return (o != null && o >= 0.85 && o < 1 && (+w || 0) >= 3) ? 1 : o; }
   global.KCN_solidOp = solidOp;
@@ -300,6 +369,11 @@
       const conv = a => { const r = a.map(p => { const q = toLL(p); return [q.lng, q.lat]; }); return tidy ? tidyLine(r) : r; };
       const l = this._lls;
       const multi = l.length && Array.isArray(l[0]) && Array.isArray(l[0][0]);
+      if (this.options.collapse && !multi && tidy && l.length > 5) {
+        const raw = l.map(p => { const q = toLL(p); return [q.lng, q.lat]; });
+        const runs = collapseLine(raw);
+        return { type: 'Feature', properties: {}, geometry: runs.length > 1 ? { type: 'MultiLineString', coordinates: runs } : { type: 'LineString', coordinates: runs[0] } };
+      }
       return { type: 'Feature', properties: {}, geometry: multi ? { type: 'MultiLineString', coordinates: l.map(conv) } : { type: 'LineString', coordinates: conv(l) } };
     }
     _paintProps() {
