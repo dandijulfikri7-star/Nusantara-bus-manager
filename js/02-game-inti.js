@@ -6014,7 +6014,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                 return;
             }
             // 2. Cek Stasiun Kereta terdekat (<= 135m)
-            const stHit = (gameState.trainStations || []).find(s => map.distance(rawCoords, s.coords) <= 135);
+            const stHit = (gameState.trainStations || []).find(s => map.distance(rawCoords, s.coords) <= (window.relfixIconR ? relfixIconR(rawCoords, 135) : 135));
             if (stHit) {
                 bulldozeTrainStationById(stHit.id, false);
                 return;
@@ -6026,23 +6026,16 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                 return;
             }
             // 4. Cek Dipo Kereta terdekat (<= 145m)
-            const tdepHit = (gameState.trainDepots || []).find(d => map.distance(rawCoords, d.coords) <= 145);
+            const tdepHit = (gameState.trainDepots || []).find(d => map.distance(rawCoords, d.coords) <= (window.relfixIconR ? relfixIconR(rawCoords, 145) : 145));
             if (tdepHit) {
                 bulldozeTrainDepotById(tdepHit.id);
                 return;
             }
-            // 5. Cek Segmen Rel Kereta terdekat (<= 130m)
-            const tkIdx = (gameState.railTracks || []).findIndex(tk =>
-                (tk.coords || []).some(pt => map.distance(rawCoords, pt) <= 130)
-            );
-            if (tkIdx >= 0) {
-                const tk = gameState.railTracks[tkIdx];
-                if (tk.layers) tk.layers.forEach(l => { if (map.hasLayer(l)) map.removeLayer(l); });
-                gameState.railTracks.splice(tkIdx, 1);
-                renderRailBuilderTabContent();
-                updateHUD();
-                saveGameToLocalStorage(false);
-                showToast('🚜 Segmen rel kereta berhasil dihapus!');
+            // 5. Rel: HANYA bagian yang diketuk dipotong, dengan konfirmasi ukuran kerusakan + peringatan lini (js/14-rel-perbaikan.js)
+            if (window.relfixBulldoze) {
+                if (await window.relfixBulldoze(rawCoords)) return;
+            } else if ((gameState.railTracks || []).some(tk => (tk.coords || []).some(pt => map.distance(rawCoords, pt) <= 130))) {
+                showToast('⚠️ Modul perbaikan rel (js/14-rel-perbaikan.js) belum terpasang — penghapusan rel dinonaktifkan demi keamanan.');
                 return;
             }
             showToast('🚜 Ketuk tepat pada Halte, Stasiun KA, Rel, Pool Bus, atau Dipo KA untuk menghapus.');
@@ -11707,7 +11700,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
             let midJoint = null;
             if (mode !== 'PARALLEL_RAIL') {
                 const isTouchJ = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
-                const JOINT_M = (isTouchJ ? 20 : 13) * (40075016 * Math.cos(rawCoords[0] * Math.PI / 180) / (256 * Math.pow(2, map.getZoom())));
+                const JOINT_M = (isTouchJ ? 30 : 16) * (40075016 * Math.cos(rawCoords[0] * Math.PI / 180) / (256 * Math.pow(2, map.getZoom())));
                 const jr = findNearestRailEndpoint(rawCoords, JOINT_M, buildType);
                 if (jr) {
                     return { coords: jr.pt, snapped: true, joint: true, bearingDeg: jr.bearing, lineRef: null, segIdx: -1 };
@@ -12517,28 +12510,21 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
         }
 
         function handleBulldozeRailAtCoords(rawCoords) {
-            const stIdx = (gameState.trainStations || []).findIndex(st => railElevVisible(st.elevation) && map.distance(rawCoords, st.coords) < 120);
+            const stIdx = (gameState.trainStations || []).findIndex(st => railElevVisible(st.elevation) && map.distance(rawCoords, st.coords) < (window.relfixIconR ? relfixIconR(rawCoords, 120) : 120));
             if (stIdx >= 0) {
                 const st = gameState.trainStations[stIdx];
                 bulldozeTrainStationById(st.id, false);
                 return;
             }
-            const depIdx = (gameState.trainDepots || []).findIndex(d => map.distance(rawCoords, d.coords) < 130);
+            const depIdx = (gameState.trainDepots || []).findIndex(d => map.distance(rawCoords, d.coords) < (window.relfixIconR ? relfixIconR(rawCoords, 130) : 130));
             if (depIdx >= 0) {
                 bulldozeTrainDepotById(gameState.trainDepots[depIdx].id);
                 return;
             }
-            const tkIdx = (gameState.railTracks || []).findIndex(tk =>
-                railElevVisible(tk.elevation) && (tk.coords || []).some(pt => map.distance(rawCoords, pt) < 120)
-            );
-            if (tkIdx >= 0) {
-                const tk = gameState.railTracks[tkIdx];
-                if (tk.layers) tk.layers.forEach(l => { if (map.hasLayer(l)) map.removeLayer(l); });
-                gameState.railTracks.splice(tkIdx, 1);
-                renderRailBuilderTabContent();
-                updateHUD();
-                saveGameToLocalStorage(false);
-                showToast('🚜 Segmen rel dihapus.');
+            // rel: potong hanya bagian yang diketuk + konfirmasi (js/14-rel-perbaikan.js)
+            if (window.relfixBulldoze) { window.relfixBulldoze(rawCoords); }
+            else if ((gameState.railTracks || []).some(tk => (tk.coords || []).some(pt => map.distance(rawCoords, pt) < 120))) {
+                showToast('⚠️ Modul perbaikan rel (js/14-rel-perbaikan.js) belum terpasang — penghapusan rel dinonaktifkan demi keamanan.');
             }
         }
 
