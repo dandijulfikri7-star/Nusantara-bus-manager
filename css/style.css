@@ -1716,3 +1716,9 @@
 
 .ntmd-sel { width: 100%; margin-bottom: 6px; padding: 6px; border-radius: 8px; background: #131b2e; color: #e2e8f0; border: 1px solid #334155; font-size: 12px; }
 .ntj-lbl { background: rgba(15,23,42,.92); color: #e2e8f0; border: 1px solid #475569; border-radius: 8px; padding: 2px 6px; font: 600 10px/1.35 system-ui, sans-serif; text-align: center; white-space: nowrap; pointer-events: none; width: max-content; margin: 0 auto; transform: translateX(0); }
+
+/* Pilih kelompok cepat (chip) */
+.grp-chips{display:flex;flex-wrap:wrap;gap:5px;margin-top:5px}
+.grp-chips:empty{display:none}
+.grp-chip{font-size:10.5px;padding:3px 9px;border-radius:999px;background:#1e293b;border:1px solid #334155;color:#cbd5e1;cursor:pointer;user-select:none}
+.grp-chip.active{background:#0284c7;border-color:#38bdf8;color:#fff}
