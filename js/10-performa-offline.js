@@ -32,14 +32,14 @@
     return out;
   }
   // Armada bus/kapal/pesawat: makin jauh zoom makin buram & samar; sangat jauh -> hilang (tinggal garis rute)
-  const VEH_HIDE_Z = 10.5, VEH_FULL_Z = 14;
+  let VEH_HIDE_Z = 10.5, VEH_FULL_Z = 14;
   function fadeVeh(l, z) {
     const el = l._el; if (!el) return;
     const HZ = l.options.dc === 'depot' ? 11.5 : VEH_HIDE_Z, FZ = l.options.dc === 'depot' ? 14.5 : VEH_FULL_Z;
     if (z >= FZ) { if (el._fd) { el.style.opacity = ''; el.style.filter = ''; el._fd = 0; } return; }
     const f = Math.max(0, Math.min(1, (z - HZ) / (FZ - HZ)));
     el.style.opacity = (0.12 + 0.88 * f * f).toFixed(2);
-    el.style.filter = 'blur(' + ((1 - f) * 1.6).toFixed(1) + 'px)';
+    el.style.filter = prefs.hemat ? '' : 'blur(' + ((1 - f) * 1.6).toFixed(1) + 'px)';
     el._fd = 1;
   }
   function fadeAllVeh() {
@@ -63,7 +63,7 @@
       if (show && TM && t === 'station' && z < ZOOM_ALL_STATION && TM.servedStation.has(l) && !TM.station.has(l)) show = false;
       if (show && t === 'poi' && z < ((l.options.dcPri || 1) >= 3 ? 11 : 14)) show = false;
       if (show && t !== 'veh' && t !== 'depot' && map._inVB && !map._inVB(l._ll)) show = false;
-      if (t === 'veh' || t === 'depot') { show = show && z >= (t === 'depot' ? 11.5 : VEH_HIDE_Z); fadeVeh(l, z); }
+      if (t === 'veh' || t === 'depot') { show = show && z >= (t === 'depot' ? 11.5 : VEH_HIDE_Z); if (show && prefs.hemat && t === 'veh' && map._inVB && !map._inVB(l._ll)) show = false; fadeVeh(l, z); }
       if (show && t !== 'veh' && t !== 'depot') items.push(l); else l._el.style.visibility = show ? '' : 'hidden';
     });
     // yang lebih penting digambar dulu: halte (tier tinggi) > POI (rank tinggi)
@@ -95,17 +95,51 @@
     MP.setLatLng = function (ll) {
       if (prefs.hemat && this.options && this.options.dc === 'veh' && this._gm) {
         const now = performance.now();
-        if (this._hT && now - this._hT < 400) { this._ll = L.latLng(ll); this._hPend = true; return this; }
+        if (this._hT && now - this._hT < 500) { this._ll = L.latLng(ll); this._hPend = true; return this; }
         this._hT = now; this._hPend = false;
       }
       return orig.call(this, ll);
     };
   } catch (e) {}
-  const applyHemat = () => document.body.classList.toggle('mode-hemat', !!prefs.hemat);
+  // Mode Hemat = satu tombol: gerak halus mati, garis lebih tipis & solid, ikon armada detail hanya saat sangat dekat,
+  // tanpa blur, armada di luar layar disembunyikan, resolusi peta diturunkan (beban GPU turun banyak di HP kelas entry).
+  function applyHematLines(on) {
+    try {
+      const c = window.KCN_LINECFG; if (!c || !window.kcnApplyLineCfg) return;
+      if (on) {
+        if (!prefs.prevLine) prefs.prevLine = { smooth: c.smooth, busW: c.busW, railW: c.railW, trackMul: c.trackMul, opacity: c.opacity };
+        Object.assign(c, { smooth: false, busW: Math.min(c.busW, 3.5), railW: Math.min(c.railW, 4.5), trackMul: Math.min(c.trackMul, 0.8), opacity: 1 });
+      } else if (prefs.prevLine) { Object.assign(c, prefs.prevLine); prefs.prevLine = null; }
+      savePrefs(); window.kcnApplyLineCfg(true);
+    } catch (e) {}
+  }
+  function applyHematMap(on) {
+    try { VEH_HIDE_Z = on ? 11.5 : 10.5; VEH_FULL_Z = on ? 15 : 14; } catch (e) {}
+    try { VEH_DETAIL_MIN_ZOOM = on ? 16 : 14; } catch (e) {}
+    try { if (window.map && map._gl && map._gl.setPixelRatio) map._gl.setPixelRatio(on ? 1 : (window.devicePixelRatio || 1)); } catch (e) {}
+    try { fadeAllVeh(); declutter(); } catch (e) {}
+  }
+  const applyHemat = () => {
+    document.body.classList.toggle('mode-hemat', !!prefs.hemat);
+    applyHematLines(!!prefs.hemat); applyHematMap(!!prefs.hemat);
+    const b = document.getElementById('btn-hemat'); if (b) { b.classList.toggle('success', !!prefs.hemat); b.classList.toggle('secondary', !prefs.hemat); b.innerText = prefs.hemat ? '🔋 Hemat: ON' : '🔋 Hemat'; }
+  };
+  window.toggleHematMode = function () {
+    prefs.hemat = !prefs.hemat; savePrefs(); applyHemat();
+    try { showToast(prefs.hemat ? '🔋 Mode Hemat aktif: gerak halus, detail armada & resolusi peta dikurangi.' : 'Mode Hemat dimatikan.'); } catch (e) {}
+  };
+  // HP kelas entry (RAM <= 4 GB / inti <= 6): sarankan otomatis sekali saja, bisa dimatikan lewat tombol 🔋
+  try {
+    if (!localStorage.getItem('nt_hemat_auto')) {
+      localStorage.setItem('nt_hemat_auto', '1');
+      if ((navigator.deviceMemory && navigator.deviceMemory <= 4) || (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 6)) { prefs.hemat = true; savePrefs(); setTimeout(() => { try { showToast('🔋 HP terdeteksi kelas entry — Mode Hemat diaktifkan otomatis. Matikan lewat tombol 🔋 Hemat bila mau.'); } catch (e) {} }, 4000); }
+    }
+  } catch (e) {}
   const st = document.createElement('style');
   st.textContent = 'body.mode-hemat .kcn-mv{transition:none!important} body.mode-hemat *{animation-duration:0s!important}';
   document.head.appendChild(st);
-  applyHemat();
+  setTimeout(applyHemat, 2500);
+  document.body.classList.toggle('mode-hemat', !!prefs.hemat);
 
   // ---------- 3. Indikator performa ----------
   let fpsEl = null, frames = 0, last = performance.now();
@@ -126,7 +160,7 @@
   if (prefs.fps) requestAnimationFrame(fpsLoop);
 
   // ---------- 4. Panel Pengaturan (⚙️) ----------
-  const ROWS = [['hemat', '🔋 Mode Hemat', 'Armada di peta diperbarui lebih jarang & tanpa animasi halus. Cocok saat HP panas atau baterai tipis.'],
+  const ROWS = [['hemat', '🔋 Mode Hemat', 'Satu tombol untuk HP kelas entry: gerak halus mati, garis lebih tipis, detail armada hanya saat zoom sangat dekat, armada di luar layar disembunyikan, resolusi peta diturunkan. Cocok saat HP panas atau lag.'],
     ['fps', '📊 Indikator Performa', 'Tampilkan FPS, pemakaian RAM & jumlah ikon di pojok kiri bawah.'],
     ['stop', '🚏 Tampilkan Halte Bus', 'Halte disembunyikan otomatis saat zoom jauh atau menumpuk.'],
     ['ujung', '🏁 Zoom Jauh: Hanya Halte/Stasiun Ujung Rute', 'Saat peta di-zoom keluar, hanya halte & stasiun awal/akhir lini yang tampil. Zoom dekat menampilkan semuanya. Otomatis tampil semua saat mode bangun aktif.'],

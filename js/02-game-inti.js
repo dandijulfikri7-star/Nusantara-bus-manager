@@ -8,7 +8,7 @@
 // ==========================================================
 const STOP3D_MIN_ZOOM = 16;      // mulai tampil model 3D halte (di bawahnya = titik kecil)
 const STOP3D_MAX_PX = [40, 46, 56, 64, 70, 80, 86, 92, 98];   // batas ukuran (px CSS) agar tidak menutupi layar
-const VEH_DETAIL_MIN_ZOOM = 14;  // mulai tampil sprite armada berlivery
+let VEH_DETAIL_MIN_ZOOM = 14;  // mulai tampil sprite armada berlivery
 
 // ---------- SKALA ASLI ARMADA (meter -> piksel peta), dengan ukuran minimum agar tetap terlihat ----------
 function vehMpp(zoom) {
