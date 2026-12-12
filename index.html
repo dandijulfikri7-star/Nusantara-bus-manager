@@ -154,6 +154,7 @@
                 <button class="secondary" onclick="togglePotentialHeat()" id="btn-potensi" title="Peta potensi penumpang berdasarkan jumlah penduduk tiap wilayah">🔥 Potensi</button>
                 <button class="secondary" onclick="openRegionDataModal()" id="btn-regiondata" title="Data penduduk & pengguna transportasi per wilayah dan nasional">📊 Data Wilayah</button>
                 <button class="secondary" onclick="toggleRouteLines()" id="btn-routelines" title="Sembunyikan / tampilkan garis rute di peta agar bus terlihat jelas">〰️ Garis Rute</button>
+                <button class="secondary" onclick="openIntegrationFareModal()" id="btn-integfare" title="Atur diskon tarif saat penumpang pindah rute / moda">🔗 Tarif Integrasi</button>
                 <button class="secondary" onclick="openLineStyleModal()" id="btn-linestyle" title="Atur tebal, jarak & posisi garis lini dan rel">🎨 Atur Garis</button>
                 <button class="secondary" onclick="toggleMapTheme()" id="btn-theme">🌗</button>
                 <button style="background:#0284c7;" onclick="openTutorialModal()" id="btn-tutorial" title="Panduan Gameplay & Cara Menggunakan Tools">📖 Tutorial</button>
@@ -505,10 +506,11 @@
                         </div>
                         <div>
                             <label>Kelompok Rute</label>
-                            <input type="text" id="route-group-input" list="route-groups-datalist" placeholder="Otomatis / Ketik...">
+                            <input type="text" id="route-group-input" list="route-groups-datalist" placeholder="Otomatis / Ketik..." autocomplete="off" oninput="renderGroupChips('bus')">
                             <datalist id="route-groups-datalist"></datalist>
                         </div>
                     </div>
+                    <div id="route-group-chips" class="grp-chips"></div>
 
                     <div class="calc-box" id="new-route-fleet-calc">
                         <div style="color:#38bdf8; font-weight:700; margin-bottom:3px;">🧮 Kalkulator Kebutuhan Armada:</div>
@@ -683,6 +685,13 @@
                                 <label>Headway (Mnt)</label>
                                 <input type="number" id="train-headway" value="12" min="2" max="720">
                             </div>
+                        </div>
+
+                        <div style="margin-top:6px;">
+                            <label>Kelompok Lini</label>
+                            <input type="text" id="train-group-input" list="train-groups-datalist" placeholder="Otomatis / ketik nama baru..." autocomplete="off" oninput="renderGroupChips('train')">
+                            <datalist id="train-groups-datalist"></datalist>
+                            <div id="train-group-chips" class="grp-chips"></div>
                         </div>
 
                         <div style="margin-top:8px; display:flex; gap:6px;">
@@ -1359,5 +1368,6 @@ function ntLoad(file, fn) {
 <script src="js/10-performa-offline.js"></script>
 <script src="js/11-diagram-rute.js"></script>
 <script src="js/12-jangkauan-halte.js"></script>
+<script src="js/13-tarif-integrasi.js"></script>
 </body>
 </html>
