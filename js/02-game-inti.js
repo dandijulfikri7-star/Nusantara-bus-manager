@@ -3582,6 +3582,7 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
                     avgDemand: r.avgDemand,
                     revToday: r.revToday || 0,
                     fuelToday: r.fuelToday || 0,
+                    integToday: r.integToday || 0,
                     paxToday: r.paxToday || 0,
                     nodes: r.nodes,
                     pathCoords: r.pathCoords
@@ -3661,6 +3662,8 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
                     nodes: tl.nodes,
                     pathCoords: tl.pathCoords,
                     revToday: tl.revToday || 0,
+                    fuelToday: tl.fuelToday || 0,
+                    integToday: tl.integToday || 0,
                     paxToday: tl.paxToday || 0
                 })),
                 trains: (gameState.trains || []).map(tr => ({
@@ -8285,7 +8288,10 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
         function getTodayFinancialTotals() {
             const ft = gameState.financeToday;
             const totalIn = (ft.ticketRev || 0) + (ft.subsidyTicketRev || 0) + (ft.dailyGrantRev || 0);
-            const estMaint = gameState.buses.reduce((acc, b) => acc + Math.round(b.model.dailyMaint * getModeConfig().opexMult), 0);
+            const estMaint = gameState.buses.reduce((acc, b) => acc + Math.round(b.model.dailyMaint * getModeConfig().opexMult), 0)
+                + (gameState.trains || []).reduce((acc, t) => acc + Math.round((t.dailyMaint || (t.model && t.model.baseMaint) || 0) * getModeConfig().opexMult), 0)
+                + ((gameState.airSea && gameState.airSea.vehicles) || []).reduce((acc, v) => acc + Math.round(airSeaDailyMaint(getAirSeaModel(v.modelId)) * getModeConfig().opexMult), 0)
+                + ((gameState.airSea && gameState.airSea.airports) || []).reduce((acc, ap) => acc + (ap.terminal ? airportHangarUpkeep(ap, getModeConfig().opexMult) : 0), 0);
             const estGrant = gameState.subsidyStats.dailyGrantRp || 0;
             const totalOut = (ft.fuelExpense || 0) + (ft.serviceExpense || 0) + (ft.infraExpense || 0) + estMaint;
             const projectedIn = totalIn + estGrant;
@@ -8345,36 +8351,135 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                 `;
             }
 
-            const rankEl = document.getElementById('finance-routes-ranking');
-            if (rankEl) {
-                if (gameState.routes.length === 0) {
-                    rankEl.innerHTML = `<p style="font-size:10.5px; color:#94a3b8;">Belum ada trayek aktif.</p>`;
-                } else {
-                    const ranked = [...gameState.routes]
-                        .map(r => ({ r, m: getRouteFinancialMetrics(r) }))
-                        .sort((a, b) => b.m.netProfit - a.m.netProfit);
+            renderFinanceRouteRanking();
+        }
 
-                    rankEl.innerHTML = ranked.map(({ r, m }) => {
-                        const col = m.netProfit >= 0 ? '#4ade80' : '#f87171';
-                        const statusBadge = m.netProfit >= 50000
-                            ? '<span class="badge badge-akdp">UNTUNG</span>'
-                            : (m.netProfit >= 0 ? '<span class="badge badge-transum">IMPAS</span>' : '<span class="badge badge-full">RUGI</span>');
-                        return `
-                            <div style="background:#0f172a; border:1px solid #334155; border-left:4px solid ${r.signageColor || '#0284c7'}; border-radius:8px; padding:7px 9px;">
-                                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:3px;">
-                                    <strong style="font-size:11px; color:#f8fafc;">[${r.signageText || r.name}] ${r.name}</strong>
-                                    ${statusBadge}
-                                </div>
-                                <div style="font-size:10px; color:#94a3b8; display:flex; justify-content:space-between; flex-wrap:wrap; gap:4px;">
-                                    <span>👥 ${m.pax} Pnp • Tiket: <b style="color:#4ade80;">+Rp ${Math.round(m.rev).toLocaleString('id-ID')}</b></span>
-                                    <span>BBM+Rawat: <b style="color:#f87171;">-Rp ${Math.round(m.fuel + m.estDailyMaint).toLocaleString('id-ID')}</b></span>
-                                    <span>Bersih: <b style="color:${col};">${m.netProfit >= 0 ? '+' : '-'}Rp ${Math.abs(Math.round(m.netProfit)).toLocaleString('id-ID')}</b></span>
-                                </div>
+        // ---------- Kinerja Untung/Rugi per Trayek: semua moda + filter + info tarif integrasi ----------
+        let financeRouteFilter = 'ALL';
+        function setFinanceRouteFilter(f) { financeRouteFilter = f; renderFinanceRouteRanking(); }
+
+        const FIN_MODE_META = {
+            BUS:     { label: 'Bus',     icon: '🚌' },
+            KERETA:  { label: 'Kereta',  icon: '🚆' },
+            KAPAL:   { label: 'Kapal',   icon: '🚢' },
+            PESAWAT: { label: 'Pesawat', icon: '✈️' }
+        };
+
+        function getAllRouteFinancialRows() {
+            const opex = getModeConfig().opexMult;
+            const rows = [];
+            gameState.routes.forEach(r => {
+                const m = getRouteFinancialMetrics(r);
+                rows.push({
+                    mode: 'BUS', id: r.id, name: r.name, sign: r.signageText || r.name, color: r.signageColor || '#0284c7',
+                    typeLabel: r.type, pax: m.pax, rev: m.rev, fuel: m.fuel, maint: m.estDailyMaint,
+                    integ: r.integToday || 0, integEligible: integRouteCls(r) === 'COM',
+                    units: r.assignedBuses.length, unitLabel: 'bus', load: m.loadFactorPct
+                });
+            });
+            (gameState.trainLines || []).forEach(l => {
+                const trs = (gameState.trains || []).filter(t => t.lineId === l.id);
+                const maint = trs.reduce((a, t) => a + Math.round((t.dailyMaint || (t.model && t.model.baseMaint) || 0) * opex), 0);
+                const cap = trs.reduce((a, t) => a + (t.capacity || (t.model && t.model.capacity) || 0), 0);
+                const on = trs.reduce((a, t) => a + (typeof trainPaxTotal === 'function' ? trainPaxTotal(t) : (t.onboardPax || 0)), 0);
+                rows.push({
+                    mode: 'KERETA', id: l.id, name: l.name, sign: l.signageText || l.name, color: l.signageColor || '#a855f7',
+                    typeLabel: (l.serviceType || 'KERETA').replace(/_/g, ' '), pax: l.paxToday || 0, rev: l.revToday || 0,
+                    fuel: l.fuelToday || 0, maint, integ: l.integToday || 0, integEligible: integLineCls(l) === 'COM',
+                    units: trs.length, unitLabel: 'KA', load: cap > 0 ? Math.round(on / cap * 100) : 0
+                });
+            });
+            const as = gameState.airSea || { routes: [], vehicles: [] };
+            (as.routes || []).forEach(r => {
+                const vs = (as.vehicles || []).filter(v => v.routeId === r.id);
+                const isAir = r.kind === 'AIR';
+                let cap = 0, on = 0;
+                vs.forEach(v => { try { cap += getAirSeaModel(v.modelId).cap; } catch (e) {} on += (v.onboard || 0); });
+                rows.push({
+                    mode: isAir ? 'PESAWAT' : 'KAPAL', id: r.id, name: r.name, sign: isAir ? '✈️' : '🚢', color: isAir ? '#e2e8f0' : '#6366f1',
+                    typeLabel: isAir ? 'PESAWAT' : 'KAPAL', pax: r.paxToday || 0, rev: r.revToday || 0, fuel: r.fuelToday || 0,
+                    maint: vs.reduce((a, v) => a + Math.round(airSeaDailyMaint(getAirSeaModel(v.modelId)) * opex), 0), integ: r.integToday || 0, integEligible: !isAir,
+                    units: vs.length, unitLabel: isAir ? 'pesawat' : 'kapal', load: cap > 0 ? Math.round(on / cap * 100) : 0
+                });
+            });
+            rows.forEach(x => { x.net = x.rev - x.fuel - (x.maint || 0); });
+            return rows;
+        }
+
+        function renderFinanceRouteRanking() {
+            const rankEl = document.getElementById('finance-routes-ranking');
+            if (!rankEl) return;
+            const rp = n => 'Rp ' + Math.abs(Math.round(n)).toLocaleString('id-ID');
+            const all = getAllRouteFinancialRows();
+            const count = k => k === 'ALL' ? all.length : all.filter(x => x.mode === k).length;
+            const pills = [['ALL', '🌐 Semua Armada']].concat(Object.keys(FIN_MODE_META).map(k => [k, FIN_MODE_META[k].icon + ' ' + FIN_MODE_META[k].label]))
+                .map(([k, lbl]) => `<span class="pill ${financeRouteFilter === k ? 'active' : ''}" onclick="setFinanceRouteFilter('${k}')">${lbl} (${count(k)})</span>`).join('');
+
+            const rows = all.filter(x => financeRouteFilter === 'ALL' || x.mode === financeRouteFilter).sort((a, b) => b.net - a.net);
+            const sum = rows.reduce((a, x) => {
+                a.pax += x.pax; a.rev += x.rev; a.fuel += x.fuel; a.maint += (x.maint || 0); a.integ += x.integ; a.net += x.net; return a;
+            }, { pax: 0, rev: 0, fuel: 0, maint: 0, integ: 0, net: 0 });
+            const sCol = sum.net >= 0 ? '#4ade80' : '#f87171';
+
+            // info tarif integrasi
+            const ic = gameState.integrasi || {};
+            const pct = ic.mode === 'PERSEN';
+            const fmtIg = (v) => v === undefined ? '-' : (pct ? v + '%' : 'Rp ' + Number(v).toLocaleString('id-ID'));
+            const integHtml = `
+                <div style="background:#1e1b4b; border:1px solid #6d28d9; border-radius:8px; padding:7px 9px;">
+                    <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
+                        <strong style="font-size:11px; color:#c4b5fd;">🔗 Tarif Integrasi: ${ic.on === false ? '<span style="color:#f87171;">NONAKTIF</span>' : '<span style="color:#4ade80;">AKTIF</span>'}</strong>
+                        <button class="secondary" style="padding:3px 8px; font-size:10px;" onclick="openIntegrationFareModal()">⚙️ Atur</button>
+                    </div>
+                    <div style="font-size:10px; color:#cbd5e1; line-height:1.5; margin-top:3px;">
+                        Potongan sesama moda: <b>${fmtIg(pct ? ic.pctSame : ic.rpSame)}</b> • antar-moda: <b>${fmtIg(pct ? ic.pctCross : ic.rpCross)}</b> • kapal: <b>${ic.pctSea === undefined ? '-' : ic.pctSea + '%'}</b><br>
+                        Batas transfer <b>${ic.window || 90} mnt</b> • tarif minimum <b>${rp(ic.minFare || 0)}</b><br>
+                        Potongan hari ini (${financeRouteFilter === 'ALL' ? 'semua armada' : FIN_MODE_META[financeRouteFilter].label.toLowerCase()}): <b style="color:#a78bfa;">-${rp(sum.integ)}</b> • total kumulatif: <b>-${rp(ic.discTotal || 0)}</b>
+                    </div>
+                </div>`;
+
+            const sumHtml = `
+                <div style="background:#0b1220; border:1px solid ${sCol}; border-radius:8px; padding:7px 9px; font-size:10px; color:#94a3b8; display:grid; grid-template-columns:1fr 1fr; gap:3px 8px;">
+                    <span>👥 Penumpang: <b style="color:#e2e8f0;">${sum.pax.toLocaleString('id-ID')}</b></span>
+                    <span>🎫 Tiket: <b style="color:#4ade80;">+${rp(sum.rev)}</b></span>
+                    <span>⛽ BBM/Energi: <b style="color:#f87171;">-${rp(sum.fuel)}</b></span>
+                    <span>🛠️ Rawat (est.): <b style="color:#f87171;">-${rp(sum.maint)}</b></span>
+                    <span style="grid-column:span 2;">🔗 Potongan integrasi (sudah terhitung di tiket): <b style="color:#a78bfa;">-${rp(sum.integ)}</b></span>
+                    <span style="grid-column:span 2; font-size:11px;">Bersih: <b style="color:${sCol};">${sum.net >= 0 ? '+' : '-'}${rp(sum.net)}</b></span>
+                </div>`;
+
+            let listHtml;
+            if (rows.length === 0) {
+                listHtml = `<p style="font-size:10.5px; color:#94a3b8;">Belum ada ${financeRouteFilter === 'ALL' ? 'trayek/lini/rute' : FIN_MODE_META[financeRouteFilter].label.toLowerCase()} aktif.</p>`;
+            } else {
+                listHtml = rows.map(x => {
+                    const col = x.net >= 0 ? '#4ade80' : '#f87171';
+                    const badge = x.net >= 50000 ? '<span class="badge badge-akdp">UNTUNG</span>'
+                        : (x.net >= 0 ? '<span class="badge badge-transum">IMPAS</span>' : '<span class="badge badge-full">RUGI</span>');
+                    const mm = FIN_MODE_META[x.mode];
+                    const integTxt = x.integEligible
+                        ? `🔗 Potongan integrasi: <b style="color:#a78bfa;">-${rp(x.integ)}</b>`
+                        : `🔗 Integrasi: <span style="color:#64748b;">tidak berlaku (bayar penuh)</span>`;
+                    const maintTxt = x.maint === null
+                        ? `BBM: <b style="color:#f87171;">-${rp(x.fuel)}</b>`
+                        : `BBM+Rawat: <b style="color:#f87171;">-${rp(x.fuel + x.maint)}</b>`;
+                    return `
+                        <div style="background:#0f172a; border:1px solid #334155; border-left:4px solid ${x.color}; border-radius:8px; padding:7px 9px;">
+                            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:3px; gap:6px;">
+                                <strong style="font-size:11px; color:#f8fafc;">${mm.icon} [${x.sign}] ${x.name}</strong>
+                                ${badge}
                             </div>
-                        `;
-                    }).join('');
-                }
+                            <div style="font-size:9.5px; color:#64748b; margin-bottom:2px;">${x.typeLabel} • ${x.units} ${x.unitLabel} • isi ${x.load}%</div>
+                            <div style="font-size:10px; color:#94a3b8; display:flex; justify-content:space-between; flex-wrap:wrap; gap:4px;">
+                                <span>👥 ${x.pax.toLocaleString('id-ID')} Pnp • Tiket: <b style="color:#4ade80;">+${rp(x.rev)}</b></span>
+                                <span>${maintTxt}</span>
+                                <span>${integTxt}</span>
+                                <span>Bersih: <b style="color:${col};">${x.net >= 0 ? '+' : '-'}${rp(x.net)}</b></span>
+                            </div>
+                        </div>`;
+                }).join('');
             }
+            rankEl.innerHTML = `<div class="filter-row" style="flex-wrap:wrap;">${pills}</div>${integHtml}${sumHtml}${listHtml}`;
         }
 
         // ==========================================
@@ -8758,6 +8863,14 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                         }
                     }
                 });
+                (gameState.trains || []).forEach(t => {
+                    totalDailyMaint += Math.round((t.dailyMaint || (t.model && t.model.baseMaint) || 0) * opexMult * maintDiscMult);
+                });
+                ((gameState.airSea && gameState.airSea.vehicles) || []).forEach(v => {
+                    const am = getAirSeaModel(v.modelId);
+                    totalDailyMaint += Math.round(airSeaDailyMaint(am) * opexMult * maintDiscMult * (am.kind === 'AIR' && v.hangarFull ? 1.25 : 1));
+                });
+                ((gameState.airSea && gameState.airSea.airports) || []).forEach(ap => { if (ap.terminal) totalDailyMaint += airportHangarUpkeep(ap, opexMult); });
                 (gameState.depots || []).forEach(dep => {
                     const meta = getDepotTypeMeta(dep.typeId);
                     totalDailyMaint += Math.round(meta.dailyUpkeep * opexMult);
@@ -8788,9 +8901,10 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                     r.revToday = 0;
                     r.fuelToday = 0;
                     r.paxToday = 0;
+                    r.integToday = 0;
                 });
-                (gameState.trainLines || []).forEach(l => { l.paxToday = 0; l.revToday = 0; });
-                ((gameState.airSea && gameState.airSea.routes) || []).forEach(r => { r.paxToday = 0; r.revToday = 0; });
+                (gameState.trainLines || []).forEach(l => { l.paxToday = 0; l.revToday = 0; l.fuelToday = 0; l.integToday = 0; });
+                ((gameState.airSea && gameState.airSea.routes) || []).forEach(r => { r.paxToday = 0; r.revToday = 0; r.fuelToday = 0; r.integToday = 0; });
                 (gameState.trainStations || []).forEach(st => {
                     st.boardYesterday = st.boardToday || 0; st.alightYesterday = st.alightToday || 0;
                     st.boardToday = 0; st.alightToday = 0; st.destToday = {};
@@ -9382,6 +9496,10 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
         function getAirSeaModel(id) { return AIR_MODELS.find(m => m.id === id) || AIR_MODELS[0]; }
 
         const AIRSEA_COST = { dockBase: 100000000, dockEach: 60000000, rwyPerKm: 120000000, termBase: 150000000, gateEach: 80000000, taxiPerKm: 60000000 };
+        // Perawatan harian kapal & pesawat (0,08% harga unit) + hangar di tiap port pesawat (kapasitas = 2 x gate)
+        function airSeaDailyMaint(m) { return Math.round((m && m.price || 0) * 0.0008); }
+        function airportHangarCap(ap) { return Math.max(2, ((ap && ap.terminal && ap.terminal.gates) || 0) * 2); }
+        function airportHangarUpkeep(ap, opexMult) { return Math.round((300000 + 80000 * airportHangarCap(ap)) * (opexMult || 1)); }
 
         function airSeaState() {
             if (!gameState.airSea) gameState.airSea = { ports: [], airports: [], routes: [], vehicles: [] };
@@ -10123,7 +10241,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                     if (xr && xr.n > 0 && typeof integFare === 'function') {
                         const nx = Math.min(board, Math.floor(xr.n)), ig = integFare(route.fare, xr.xf, route.kind === 'SEA' ? 'SEA' : 'OTH');
                         xr.n -= nx;
-                        if (ig && ig.disc > 0 && nx > 0) { rev -= nx * ig.disc; integNote(nx, ig.disc, route.kind === 'AIR' ? 'AIR' : 'SEA'); }
+                        if (ig && ig.disc > 0 && nx > 0) { rev -= nx * ig.disc; integNote(nx, ig.disc, route.kind === 'AIR' ? 'AIR' : 'SEA', route); }
                     }
                 } catch (e) {}
                 gameState.money += rev;
@@ -10231,6 +10349,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
             const fuel = step * m.fuelPerKm * (opexMult || 1) * (fuelMult || 1) * (m.kind === 'AIR' && leg.tag === 'taxi' ? 0.3 : 1);
             gameState.money -= fuel;
             gameState.financeToday.fuelExpense += fuel;
+            route.fuelToday = (route.fuelToday || 0) + fuel;
             if (veh.legKm >= leg.len) {
                 veh.legKm = 0;
                 if (leg.releaseRwy) { const h = hubById(leg.releaseRwy); if (h && h.rwyOwner === veh.id) h.rwyOwner = null; }
@@ -10615,7 +10734,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
 
                         const _ig = (entry.xf && typeof integFare === 'function') ? integFare(bus.route.fare, entry.xf, integRouteCls(bus.route)) : null;
                         const baseTicketRev = Math.round(boardingCount * (_ig ? _ig.fare : bus.route.fare));
-                        if (_ig && _ig.disc > 0) integNote(boardingCount, _ig.disc, 'BUS');
+                        if (_ig && _ig.disc > 0) integNote(boardingCount, _ig.disc, 'BUS', bus.route);
                         const subsidyAddRev = Math.round(baseTicketRev * ((gameState.subsidyStats.ticketSubsidyPct || 0) / 100));
                         const ticketRev = baseTicketRev + subsidyAddRev;
                         gameState.money += ticketRev;
@@ -15969,6 +16088,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                 const energyCost = segKm * trFuelRate * opexMult * fuelDiscountMult;
                 gameState.money -= energyCost;
                 gameState.financeToday.fuelExpense += energyCost;
+                line.fuelToday = (line.fuelToday || 0) + energyCost;
 
                 {
                     // arah dari titik ±40 m + peredaman, supaya ikon tidak "goyang"/miring melintang di rel paralel
@@ -16054,7 +16174,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                                 const _tf = trainFareFor(line, trainKmBetweenStations(line, stObj.id, w.destId));
                                 const _tig = (w.xf && typeof integFare === 'function') ? integFare(_tf, w.xf, integLineCls(line)) : null;
                                 if (w.xf) { const _m = tr.xfDest[w.destId] || (tr.xfDest[w.destId] = {}), _hk = w.xf.h || 1; _m[_hk] = (_m[_hk] || 0) + take; }
-                                if (_tig && _tig.disc > 0) integNote(take, _tig.disc, 'KA');
+                                if (_tig && _tig.disc > 0) integNote(take, _tig.disc, 'KA', line);
                                 boardRev += take * (_tig ? _tig.fare : _tf);
                                 tr.paxByDest[w.destId] = (tr.paxByDest[w.destId] || 0) + take;
                                 stObj.destToday = stObj.destToday || {};

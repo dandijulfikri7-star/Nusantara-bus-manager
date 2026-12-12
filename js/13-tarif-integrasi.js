@@ -99,8 +99,9 @@
     } catch (e) { console.warn('integOnAlight', e); }
   };
 
-  window.integNote = function (n, disc, mode) {
+  window.integNote = function (n, disc, mode, obj) {
     const c = cfg(), v = n * disc;
+    if (obj) obj.integToday = (obj.integToday || 0) + v;
     c.paxTotal += n; c.discTotal += v;
     c.byMode = c.byMode || {}; c.byMode[mode] = (c.byMode[mode] || 0) + n;
     gameState.financeToday.integDisc = (gameState.financeToday.integDisc || 0) + v;
