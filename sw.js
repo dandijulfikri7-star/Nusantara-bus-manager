@@ -2,14 +2,14 @@
    - File game: saat online ambil terbaru, tetapi sinyal lemah (>1,8 dtk) langsung pakai salinan tersimpan.
    - Potongan peta, font peta, ikon: cache-first (alamatnya berversi, tidak berubah) -> tidak menunggu jaringan.
    - Cache peta TIDAK ikut terhapus saat versi game naik (unduhan peta pengguna aman). */
-const VERSION = 'nt-v11';
+const VERSION = 'nt-v13';
 const SHELL_CACHE = VERSION + '-shell';
 const TILE_CACHE = 'nt-tiles', IMG_CACHE = 'nt-img', LIB_CACHE = 'nt-lib', STYLE_CACHE = 'nt-style';
 const SHELL = [
   './', './index.html', './css/style.css', './manifest.json', './assets/icon.png', './assets/icon-192.png', './assets/icon-512.png',
   './js/00-sinyal-lemah.js', './js/00-penyimpanan.js', './js/01-peta-maplibre.js', './js/02-game-inti.js', './js/03-intro-maskot.js',
   './js/04-label-stasiun.js', './js/05-pengaturan-garis.js', './js/06-tutorial-achievement.js', './js/07-pilih-jenis-trayek.js',
-  './js/08-jaringan-inbox.js', './js/10-performa-offline.js', './js/11-diagram-rute.js', './js/12-jangkauan-halte.js', './js/13-tarif-integrasi.js', './js/14-rel-perbaikan.js',
+  './js/08-jaringan-inbox.js', './js/10-performa-offline.js', './js/11-diagram-rute.js', './js/12-jangkauan-halte.js', './js/13-tarif-integrasi.js', './js/14-rel-perbaikan.js', './js/15-hangar-perawatan.js',
   './js/maplibre-gl.js', './css/maplibre-gl.css'
 ];
 const LIBS = ['https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js', 'https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css'];
