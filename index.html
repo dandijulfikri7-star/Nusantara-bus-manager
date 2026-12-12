@@ -272,6 +272,7 @@
                         <button type="button" class="rail-eye-chip" data-eye="-1" onclick="toggleRailElevVisible(-1)" title="Tampil / sembunyikan elevasi -1">👁 -1</button>
                         <button type="button" class="rail-eye-chip" data-eye="-2" onclick="toggleRailElevVisible(-2)" title="Tampil / sembunyikan elevasi -2">👁 -2</button>
                         <button type="button" id="rail-focus-btn" class="rail-eye-chip mode" onclick="toggleRailFocusElev()" title="Fokus: hanya elevasi yang dipilih yang tampil & bisa ditempeli">🎯 Fokus</button>
+                        <button type="button" id="rail-overpass-btn" class="rail-eye-chip mode" onclick="toggleRailOverpass()" title="Rel Atas/Bawah: rel baru TIDAK menyatu dengan rel beda elevasi (jalur di atas/bawah rel lain). Mati: otomatis menyatu jadi tanjakan/turunan.">🌉 Atas/Bawah: OFF</button>
                         <button type="button" id="rail-manual-btn" class="rail-eye-chip mode" onclick="toggleRailManual()" title="Mode Bebas: ketukan tidak menempel ke rel/titik/stasiun yang sudah ada">✋ Bebas</button>
                     </div>
                     <div id="rail-type-bar" class="rail-type-bar">
@@ -701,6 +702,15 @@
                         </div>
 
                         <div id="rail-builder-controls" style="display:none; margin-top:8px; border-top:1px solid #334155; padding-top:8px;">
+                            <div style="font-size:9.5px; color:#94a3b8; margin-bottom:3px;">👁 Elevasi yang tampil (sisanya diredupkan & tidak bisa disentuh):</div>
+                            <div id="line-elev-bar" class="rail-eye-bar" style="margin-bottom:6px;">
+                                <button type="button" class="rail-eye-chip mode on" data-lel="all" onclick="clearLineElev()">Semua</button>
+                                <button type="button" class="rail-eye-chip" data-lel="2" onclick="toggleLineElev(2)">+2</button>
+                                <button type="button" class="rail-eye-chip" data-lel="1" onclick="toggleLineElev(1)">+1</button>
+                                <button type="button" class="rail-eye-chip" data-lel="0" onclick="toggleLineElev(0)">0</button>
+                                <button type="button" class="rail-eye-chip" data-lel="-1" onclick="toggleLineElev(-1)">-1</button>
+                                <button type="button" class="rail-eye-chip" data-lel="-2" onclick="toggleLineElev(-2)">-2</button>
+                            </div>
                             <div style="display:flex; gap:5px; margin-bottom:6px; flex-wrap:wrap;">
                                 <button type="button" id="tl-auto-btn" class="success" style="flex:1; font-size:10px; padding:5px 6px;" onclick="toggleTrainDraftAuto()">⚡ Otomatis: ON</button>
                                 <button type="button" id="tl-front-btn" class="secondary" style="flex:1; font-size:10px; padding:5px 6px;" onclick="toggleTrainDraftFront()">➡️ Tambah di akhir</button>
@@ -1372,5 +1382,7 @@ function ntLoad(file, fn) {
 <script src="js/13-tarif-integrasi.js"></script>
 <script src="js/14-rel-perbaikan.js"></script>
 <script src="js/15-hangar-perawatan.js"></script>
+<script src="js/16-rel-tanjakan.js"></script>
+<script src="js/17-pilihan-peta.js"></script>
 </body>
 </html>
