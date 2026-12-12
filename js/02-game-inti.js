@@ -2976,6 +2976,7 @@ function buildTrainDetailIcon(trainObj, line, zoom) {
                 refreshAllPoisVisual();
                 refreshAllTrainsVisual();
                 refreshAllDepotVisuals();
+                try { refreshConnectorIcons(); } catch (e) {}
             });
             setTimeout(() => refreshAllPoisVisual(), 250);
             setTimeout(() => scheduleOsmPoiLoad(), 1500);
@@ -3609,7 +3610,9 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
                     elevation: tk.elevation || 0,
                     distanceKm: tk.distanceKm || 0,
                     railType: tk.railType || 'KA',
-                    lanes: tk.lanes || 1
+                    lanes: tk.lanes || 1,
+                    ramps: tk.ramps || undefined,
+                    over: tk.over || undefined
                 })),
                 trainStations: (gameState.trainStations || []).map(st => ({
                     id: st.id,
@@ -3656,6 +3659,7 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
                     headway: tl.headway,
                     signageText: tl.signageText,
                     signageColor: tl.signageColor,
+                    signageTextColor: tl.signageTextColor || undefined,
                     customGroup: tl.customGroup || '',
                     snapMode: tl.snapMode,
                     distanceKm: tl.distanceKm,
@@ -12193,6 +12197,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                     if (al2) { stBearing = al2.bearingDeg; aligned = true; }
                     showToast(`🔗 Titik bersama: ${sharedName} (kompleks stasiun)`);
                 }
+                if (window.isOnRampZone && isOnRampZone(stCoords)) { showToast('⛔ Stasiun tidak bisa dibangun di atas ruas tanjakan/turunan. Geser ke bagian rel yang datar.'); return; }
                 const nearbyPois = findNearbyWalkablePOIs(stCoords);
                 const areaName = nearbyPois.length > 0
                     ? nearbyPois[0].poi.name.replace(/^Stasiun\s+/i, '')
@@ -12495,6 +12500,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                     L.polyline(cc, { color: '#ffffff', weight: 8 * thinK, opacity: 0.75, dashArray: '8, 6' }).addTo(blueprintRenderLayer);
                     L.polyline(cc, { color: getRailType(seg.railType).color, weight: 5 * thinK, opacity: 0.95, dashArray: '8, 6' }).addTo(blueprintRenderLayer);
                 });
+                if (window.drawRampOverlay) { try { drawRampOverlay(seg, blueprintRenderLayer); } catch (e) {} }
             });
 
             railBlueprint.stations.forEach(st => {
@@ -12582,7 +12588,9 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                     elevation: seg.elevation,
                     distanceKm: seg.distanceKm,
                     railType: seg.railType || 'KA',
-                    lanes: seg.lanes || 1
+                    lanes: seg.lanes || 1,
+                    ramps: seg.ramps || undefined,
+                    over: seg.over || undefined
                 };
                 drawBuiltRailTrackOnMap(trackObj);
                 gameState.railTracks.push(trackObj);
@@ -12647,6 +12655,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                 }
                 trackObj.layers.push(sleeper, rail);
             });
+            if (window.drawRampOverlay) { try { drawRampOverlay(trackObj, trackObj.layers); } catch (e) {} }
         }
 
         function handleBulldozeRailAtCoords(rawCoords) {
@@ -13232,13 +13241,30 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                 + (trainDraftOpts.auto ? `<br>Ketuk stasiun ujung berikutnya: stasiun di antaranya ikut masuk (${trainDraftOpts.front ? 'di awal' : 'di akhir'}). Ketuk stasiun yang sudah masuk untuk membuangnya.` : '');
         }
 
-        async function handleRailMapClick(rawCoords) {
+        async function handleRailMapClick(rawCoords, forcedStation) {
             const stations = gameState.trainStations || [];
             const tolM = Math.max(180, map.distance(rawCoords, map.containerPointToLatLng(map.latLngToContainerPoint(rawCoords).add([22, 0]))));
-            let st = null, best = Infinity;
-            stations.forEach(s => { const d = map.distance(s.coords, rawCoords); if (d <= tolM && d < best) { best = d; st = s; } });
+            let st = forcedStation || null, best = Infinity, dimmedNear = false;
             if (!st) {
-                showToast('Ketuk lingkaran Stasiun KA yang sudah dibangun untuk menambahkannya ke Lini!');
+                const cands = [];
+                stations.forEach(s => {
+                    const d = map.distance(s.coords, rawCoords);
+                    if (d > tolM) return;
+                    if (window.lineElevOK && !lineElevOK(s.elevation)) { dimmedNear = true; return; }
+                    cands.push({ s, d });
+                });
+                cands.sort((a, b) => a.d - b.d);
+                if (cands.length) {
+                    st = cands[0].s;
+                    const alt = cands.filter(c => c.d - cands[0].d <= 40 && Number(c.s.elevation || 0) !== Number(st.elevation || 0));
+                    if (alt.length && window.lineStationChooser) {
+                        lineStationChooser([cands[0], ...alt].map(c => c.s), (picked) => handleRailMapClick(rawCoords, picked));
+                        return;
+                    }
+                }
+            }
+            if (!st) {
+                showToast(dimmedNear ? 'Stasiun di dekat sini ada di elevasi lain (redup). Aktifkan elevasinya di bar elevasi dulu.' : 'Ketuk lingkaran Stasiun KA yang sudah dibangun untuk menambahkannya ke Lini!');
                 return;
             }
             if (stationRailType(st) !== currentDraftRailType()) {
@@ -13329,18 +13355,18 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
             const grid = new Map();
             const CELL = 0.00008; // ~9 m
             const key = (la, ln) => Math.floor(la / CELL) + '_' + Math.floor(ln / CELL);
-            const getNode = (pt, elev, isEnd) => {
+            const getNode = (pt, elev, isEnd, over) => {
                 const cx = Math.floor(pt[0] / CELL), cy = Math.floor(pt[1] / CELL);
                 for (let dx = -2; dx <= 2; dx++) for (let dy = -2; dy <= 2; dy++) {
                     const arr = grid.get((cx + dx) + '_' + (cy + dy));
                     if (!arr) continue;
                     for (let k = 0; k < arr.length; k++) {
                         const nd = nodes[arr[k]];
-                        if (Math.abs(nd.coords[0] - pt[0]) < 0.00012 && Math.abs(nd.coords[1] - pt[1]) < 0.00012 && (nd.elev === elev || (isEnd && nd.end))) { if (isEnd) nd.end = true; return arr[k]; }
+                        if (Math.abs(nd.coords[0] - pt[0]) < 0.00012 && Math.abs(nd.coords[1] - pt[1]) < 0.00012 && (nd.elev === elev || (isEnd && nd.end && !over && !nd.over))) { if (isEnd) nd.end = true; return arr[k]; }
                     }
                 }
                 const id = nodes.length;
-                nodes.push({ id, coords: [pt[0], pt[1]], adj: [], elev, end: !!isEnd });
+                nodes.push({ id, coords: [pt[0], pt[1]], adj: [], elev, end: !!isEnd, over: !!over });
                 const kk = key(pt[0], pt[1]);
                 if (!grid.has(kk)) grid.set(kk, []);
                 grid.get(kk).push(id);
@@ -13365,7 +13391,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                     }
                     let prevPt = i > 0 ? pts[i - 1] : null;
                     for (let q = 0; q < seq.length; q++) {
-                        const id = getNode(seq[q], Number(tk.elevation || 0), (i === 0 && q === 0) || (i === pts.length - 1 && q === seq.length - 1));
+                        const id = getNode(seq[q], Number(tk.elevation || 0), (i === 0 && q === 0) || (i === pts.length - 1 && q === seq.length - 1), !!tk.over);
                         if (prevId >= 0 && id !== prevId) {
                             const d = Math.max(3, map.distance(prevPt || seq[q], seq[q]));
                             nodes[prevId].adj.push({ to: id, dist: d });
@@ -14010,6 +14036,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                 if (c.length < 2) return;
                 if (railType && (tk.railType || 'KA') !== railType) return;
                 if (!railElevVisible(tk.elevation)) return;
+                if (gameState.railOverpass && Number(tk.elevation || 0) !== Number(gameState.railElevation || 0)) return;   // mode Rel Atas/Bawah: tidak menempel ke elevasi lain
                 out.push({ pt: c[0], bearing: computeSegmentBearingDeg(c[1], c[0]), railType: tk.railType || 'KA', pending });
                 out.push({ pt: c[c.length - 1], bearing: computeSegmentBearingDeg(c[c.length - 2], c[c.length - 1]), railType: tk.railType || 'KA', pending });
             };
@@ -16054,7 +16081,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                     return;
                 }
 
-                const stepKmT = (tr.model.speedKmh / 60) * TICK_GAME_MIN * speedFactor * GROUND_SPEED_SCALE;
+                const stepKmT = (tr.model.speedKmh / 60) * TICK_GAME_MIN * speedFactor * GROUND_SPEED_SCALE * (window.rampSpeedMultAt ? rampSpeedMultAt(line.pathCoords[tr.pathIdx]) : 1);
 
                 // Petak blok: kereta hanya boleh masuk petak (antar stasiun) bila kosong / jalurnya bebas
                 {
@@ -16353,6 +16380,13 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
             showToast(`🗑️ 1 rangkaian ditarik (Refund ${formatJtOrM(refund)}).`);
         }
 
+        function tinfoPreview() {
+            const b = document.getElementById('tinfo-edit-preview'); if (!b) return;
+            const c = document.getElementById('tinfo-edit-code'), bg = document.getElementById('tinfo-edit-color'), fg = document.getElementById('tinfo-edit-textcolor');
+            if (c && c.value.trim()) b.innerText = c.value.trim();
+            if (bg) b.style.background = bg.value;
+            if (fg) b.style.color = fg.value;
+        }
         function saveTrainLineEditsFromInfoRute(lineId) {
             const line = (gameState.trainLines || []).find(l => l.id === lineId);
             if (!line) return;
@@ -16371,6 +16405,17 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
             if (fareEl) line.fare = Math.max(1000, parseInt(fareEl.value) || line.fare);
             Object.assign(line, readTrainFareScheme('tinfo-fare', line));
             if (hwEl) line.headway = Math.max(2, parseInt(hwEl.value) || line.headway);
+            {
+                const tcEl = document.getElementById('tinfo-edit-textcolor');
+                const stEl = document.getElementById('tinfo-edit-start'), enEl = document.getElementById('tinfo-edit-end');
+                const grEl = document.getElementById('tinfo-edit-group');
+                if (tcEl) line.signageTextColor = tcEl.value;
+                if (stEl && enEl && /^\d{2}:\d{2}$/.test(stEl.value) && /^\d{2}:\d{2}$/.test(enEl.value)) {
+                    if (stEl.value === enEl.value) { showToast('Jam awal dan jam akhir tidak boleh sama.'); return; }
+                    line.startTime = stEl.value; line.endTime = enEl.value;
+                }
+                if (grEl) line.customGroup = grEl.value;
+            }
 
             line.pathCoords = buildFullRailRouteCoordinates(line.nodes, line.pattern || 'PP', railTypeForService(line.serviceType));
             const totalKm = getLinePathKm(line);
@@ -16478,6 +16523,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
 
             const sigBg = line.signageColor || '#0ea5e9';
             const sigText = line.signageText || 'KA';
+            const sigFg = line.signageTextColor || '#ffffff';
             const trainsOnLine = (gameState.trains || []).filter(t => t.lineId === line.id);
             const primaryTrain = trainsOnLine[0] || null;
             const showcaseLivery = primaryTrain
@@ -16563,7 +16609,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                             </div>
                             <div>
                                 <label style="margin-top:0;">Warna</label>
-                                <input type="color" id="tinfo-edit-color" value="${sigBg}" style="height:31px; padding:2px;">
+                                <input type="color" id="tinfo-edit-color" value="${sigBg}" style="height:31px; padding:2px;" oninput="tinfoPreview()">
                             </div>
                             <div>
                                 <label style="margin-top:0;">Tarif (Rp)</label>
@@ -16573,12 +16619,39 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                         ${trainFareFieldsHtml('tinfo-fare', line)}
                         <div class="form-row-2" style="margin-bottom:6px;">
                             <div>
-                                <label style="margin-top:0;">Kode Lini</label>
-                                <input type="text" id="tinfo-edit-code" value="${sigText}" maxlength="8">
+                                <label style="margin-top:0;">Lambang / Kode Lini</label>
+                                <input type="text" id="tinfo-edit-code" value="${sigText}" maxlength="10" oninput="tinfoPreview()">
                             </div>
                             <div>
                                 <label style="margin-top:0;">Headway (Menit)</label>
                                 <input type="number" id="tinfo-edit-hw" value="${line.headway}" min="2" max="720">
+                            </div>
+                        </div>
+                        <div class="form-row-3" style="margin-bottom:6px; align-items:end;">
+                            <div>
+                                <label style="margin-top:0;">Warna Teks Lambang</label>
+                                <input type="color" id="tinfo-edit-textcolor" value="${sigFg}" style="height:31px; padding:2px;" oninput="tinfoPreview()">
+                            </div>
+                            <div>
+                                <label style="margin-top:0;">Jam Awal</label>
+                                <input type="time" id="tinfo-edit-start" value="${line.startTime || '05:00'}">
+                            </div>
+                            <div>
+                                <label style="margin-top:0;">Jam Akhir</label>
+                                <input type="time" id="tinfo-edit-end" value="${line.endTime || '22:00'}">
+                            </div>
+                        </div>
+                        <div class="form-row-2" style="margin-bottom:6px; align-items:end;">
+                            <div>
+                                <label style="margin-top:0;">Kelompok Lini</label>
+                                <select id="tinfo-edit-group" style="margin-top:0;">
+                                    <option value="">— Tanpa kelompok —</option>
+                                    ${trainGroupNames().map(g => `<option value="${String(g).replace(/"/g, '&quot;')}" ${line.customGroup === g ? 'selected' : ''}>${String(g).replace(/</g, '&lt;')}</option>`).join('')}
+                                </select>
+                            </div>
+                            <div style="text-align:center;">
+                                <label style="margin-top:0;">Pratinjau Lambang</label>
+                                <span id="tinfo-edit-preview" class="lini-circle-badge" style="background:${sigBg}; color:${sigFg}; display:inline-flex;">${sigText}</span>
                             </div>
                         </div>
                         <div style="max-height:165px; overflow-y:auto; margin-bottom:6px;">${editRows}</div>
@@ -16621,7 +16694,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                 <div class="lini-detail-card" style="margin-top:0;">
                     <div class="lini-header-bar">
                         <div style="display:flex; align-items:center; gap:8px; min-width:0;">
-                            <span class="lini-circle-badge" style="background:${sigBg}; color:#fff;">${sigText}</span>
+                            <span class="lini-circle-badge" style="background:${sigBg}; color:${sigFg};">${sigText}</span>
                             <div style="min-width:0;">
                                 <strong style="font-size:13.5px; color:#f8fafc; display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${line.name}</strong>
                                 <span style="font-size:10px; color:#94a3b8;">${line.serviceType} • ${line.startTime} - ${line.endTime} WIB • Tarif ${trainFareLabel(line)}</span>
@@ -17328,6 +17401,18 @@ function demolishConnector(id) {
   redrawConnectors(); updateHUD(); saveGameToLocalStorage(false);
   if (gameState.inspectingStopId) refreshStopInspectorContent();
 }
+// Ikon penghubung (zebra/JPO/terowongan/skybridge): ukuran mengikuti zoom agar tidak menutupi peta
+function connMarkerIcon(t, zoom) {
+  if (zoom < 12.5) { const d = zoom < 11 ? 5 : 7; return L.divIcon({ className: '', html: `<div style="width:${d}px;height:${d}px;border-radius:50%;background:${t.color};border:1px solid #0f172a;"></div>`, iconSize: [d, d], iconAnchor: [d / 2, d / 2] }); }
+  const k = zoom < 14 ? 0.62 : (zoom < 15.5 ? 0.82 : (zoom < 17 ? 1 : 1.25));
+  const w = Math.round(26 * k), h = Math.round(20 * k), fs = Math.max(8, Math.round(11 * k)), pad = Math.max(1, Math.round(4 * k));
+  return L.divIcon({ className: '', html: `<div style="background:rgba(15,23,42,.9);border:${k < 0.8 ? 1 : 1.5}px solid ${t.color};border-radius:${Math.round(9 * k)}px;padding:1px ${pad}px;font-size:${fs}px;line-height:1.1;white-space:nowrap;">${t.icon}</div>`, iconSize: [w, h], iconAnchor: [w / 2, h / 2] });
+}
+function refreshConnectorIcons() {
+  if (!map) return;
+  const z = map.getZoom();
+  connLayers.forEach(l => { try { if (l._connT) l.setIcon(connMarkerIcon(l._connT, z)); } catch (e) {} });
+}
 function redrawConnectors() {
   if (!map) return;
   connLayers.forEach(l => { try { if (map.hasLayer(l)) map.removeLayer(l); } catch (e) {} });
@@ -17351,7 +17436,8 @@ function redrawConnectors() {
       connLayers.push(L.polyline(pts, { color: t.color, weight: t.width, opacity: 0.85, dashArray: '8, 5', interactive: false }).addTo(map));
     }
     const mid = [(A.coords[0] + B.coords[0]) / 2, (A.coords[1] + B.coords[1]) / 2];
-    const mk = L.marker(mid, { zIndexOffset: 420, icon: L.divIcon({ className: '', html: `<div style="background:rgba(15,23,42,.92);border:1.5px solid ${t.color};border-radius:9px;padding:1px 4px;font-size:11px;white-space:nowrap;">${t.icon}</div>`, iconSize: [26, 20], iconAnchor: [13, 10] }) }).addTo(map);
+    const mk = L.marker(mid, { zIndexOffset: 420, icon: connMarkerIcon(t, map.getZoom()) }).addTo(map);
+    mk._connT = t;
     mk.bindTooltip(`<b>${t.label}</b><br>${CONN_KIND_ICON[A.kind]} ${A.name} ↔ ${CONN_KIND_ICON[B.kind]} ${B.name}<br>${Math.round(map.distance(A.coords, B.coords))} m • ${c.paxTotal || 0} penumpang berpindah<br><i>Ketuk untuk membongkar</i>`);
     mk.on('click', (e) => { L.DomEvent.stopPropagation(e); demolishConnector(c.id); });
     connLayers.push(mk);

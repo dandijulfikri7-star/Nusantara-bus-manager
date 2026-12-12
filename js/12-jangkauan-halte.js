@@ -10,6 +10,28 @@
   const fmt = n => Math.round(n).toLocaleString('id-ID');
   const fmtM = m => m >= 1000 ? (m / 1000).toFixed(m >= 10000 ? 0 : 1).replace('.', ',') + ' km' : Math.round(m) + ' m';
   let gDraft = null, gMulti = null;
+  // mode info: FULL (lengkap) -> MINI (satu baris kecil, transparan) -> OFF (hanya lingkaran). Tersimpan.
+  let infoMode = 'FULL';
+  try { const m = localStorage.getItem('nt-ntj-mode'); if (['FULL', 'MINI', 'OFF'].includes(m)) infoMode = m; } catch (e) {}
+  const MODE_TXT = { FULL: 'ℹ️ Info: Lengkap', MINI: 'ℹ️ Info: Ringkas', OFF: 'ℹ️ Info: Sembunyi' };
+  function chip() {
+    let c = document.getElementById('ntj-mode-chip');
+    if (!c) {
+      c = document.createElement('button');
+      c.id = 'ntj-mode-chip'; c.type = 'button';
+      c.style.cssText = 'position:fixed;left:8px;bottom:128px;z-index:900;display:none;padding:5px 9px;border-radius:14px;border:1px solid #38bdf8;background:rgba(15,23,42,.92);color:#e2e8f0;font:700 10.5px system-ui;box-shadow:0 2px 8px rgba(0,0,0,.5);';
+      c.onclick = () => {
+        infoMode = infoMode === 'FULL' ? 'MINI' : (infoMode === 'MINI' ? 'OFF' : 'FULL');
+        try { localStorage.setItem('nt-ntj-mode', infoMode); } catch (e) {}
+        c.innerText = MODE_TXT[infoMode];
+        try { if (gameState.isBuildingRoute) renderDraft(); if (gameState.multiAddEdit) renderMulti(); } catch (e) {}
+      };
+      document.body.appendChild(c);
+    }
+    c.innerText = MODE_TXT[infoMode];
+    return c;
+  }
+  function chipShow(on) { try { chip().style.display = on ? 'block' : 'none'; } catch (e) {} }
 
   function grp(which) {
     if (!window.map || !map._gl) return null;
@@ -38,6 +60,10 @@
   }
 
   function labelHtml(inf, dTxt, full) {
+    if (infoMode === 'MINI') {
+      const plain = String(dTxt || '').replace(/<[^>]*>/g, '').replace('halte sebelumnya', 'sebelumnya').replace('halte terdekat', 'terdekat');
+      return `<div class="ntj-lbl" style="opacity:.82;font-size:9px;padding:1px 5px;"><b style="color:${inf.lab.c};">👥${fmt(inf.pop)}</b>` + (full ? ` · 🚶${fmt(inf.perDay)}/hr` : '') + (plain ? ` · ${plain.replace('📏 ', '📏')}` : '') + `</div>`;
+    }
     return `<div class="ntj-lbl"><b style="color:${inf.lab.c};">👥 ±${fmt(inf.pop)} warga</b>`
       + (full ? `<br>🚶 potensi ±${fmt(inf.perDay)} pnp/hari<br>${dTxt}` : `<br>${dTxt}`) + `</div>`;
   }
@@ -45,9 +71,11 @@
   function drawOne(g, coords, r, inf, dTxt, full, color) {
     L.circle(coords, { radius: r, color: color || '#0284c7', weight: 1.4, dashArray: '5, 5', fillColor: color || '#38bdf8', fillOpacity: 0.10, interactive: false }).addTo(g);
     const top = [coords[0] + r / 111320, coords[1]];
+    if (infoMode === 'OFF') return;
+    const mini = infoMode === 'MINI';
     L.marker(top, {
       interactive: false, zIndexOffset: 900,
-      icon: L.divIcon({ className: '', html: labelHtml(inf, dTxt, full), iconSize: [150, full ? 46 : 32], iconAnchor: [75, full ? 46 : 32] })
+      icon: L.divIcon({ className: '', html: labelHtml(inf, dTxt, full), iconSize: mini ? [200, 16] : [150, full ? 46 : 32], iconAnchor: mini ? [100, 16] : [75, full ? 46 : 32] })
     }).addTo(g);
   }
 
@@ -72,6 +100,7 @@
 
   function renderDraft() {
     clearG('d');
+    chipShow(!!(window.gameState && (gameState.isBuildingRoute || gameState.multiAddEdit)));
     if (!window.gameState || !gameState.isBuildingRoute || !window.map) return;
     const nodes = gameState.draftNodes || [];
     const stops = nodes.filter(n => n.type === 'STOP');
@@ -91,6 +120,7 @@
 
   function renderMulti() {
     clearG('m');
+    chipShow(!!(window.gameState && (gameState.isBuildingRoute || gameState.multiAddEdit)));
     const ma = window.gameState && gameState.multiAddEdit;
     if (!ma || !ma.pending) return;
     const g = grp('m'); if (!g) return;
@@ -132,9 +162,9 @@
     try { renderDraft(); } catch (e) {}
     return r;
   });
-  wrap('clearDraftLayers', o => function () { const r = o.apply(this, arguments); clearG('d'); return r; });
+  wrap('clearDraftLayers', o => function () { const r = o.apply(this, arguments); clearG('d'); try { chipShow(!!(window.gameState && (gameState.isBuildingRoute || gameState.multiAddEdit))); } catch (e) {} return r; });
   wrap('redrawMultiAddMarkers', o => function () { const r = o.apply(this, arguments); try { renderMulti(); } catch (e) {} return r; });
-  wrap('clearMultiAddMarkers', o => function () { const r = o.apply(this, arguments); clearG('m'); return r; });
+  wrap('clearMultiAddMarkers', o => function () { const r = o.apply(this, arguments); clearG('m'); try { chipShow(!!(window.gameState && (gameState.isBuildingRoute || gameState.multiAddEdit))); } catch (e) {} return r; });
 
   // perbarui label saat zoom berubah
   const hook = setInterval(() => {
