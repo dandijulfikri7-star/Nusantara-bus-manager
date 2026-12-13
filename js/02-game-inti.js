@@ -10796,8 +10796,9 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                 h += `<b>Rute & Armada</b>`;
                 st.routes.forEach(r => {
                     const vs = st.vehicles.filter(v => v.routeId === r.id);
-                    h += `<div class="card" style="margin:5px 0;font-size:11px;"><b>${r.kind === 'AIR' ? '✈️' : '🚢'} ${r.name}</b> • ${r.distanceKm.toFixed(0)} km • Rp ${r.fare.toLocaleString('id-ID')} • ${r.startTime}-${r.endTime}<br>Hari ini: ${r.paxToday} pnp • Rp ${Math.round(r.revToday).toLocaleString('id-ID')}
+                    h += `<div class="card" style="margin:5px 0;font-size:11px;"><b>${r.kind === 'AIR' ? '✈️' : '🚢'} ${r.name}</b> • ${r.distanceKm.toFixed(0)} km • Rp ${r.fare.toLocaleString('id-ID')} • ${r.startTime}-${r.endTime}<br>Hari ini: ${r.paxToday} pnp • Rp ${Math.round(r.revToday).toLocaleString('id-ID')}${typeof airSeaFleetCardHtml === 'function' ? airSeaFleetCardHtml(r, vs.length) : ''}
                         ${vs.map(v => { const m = getAirSeaModel(v.modelId); return `<div style="display:flex;justify-content:space-between;margin-top:3px;"><span>${v.code} ${m.op} ${m.name}</span><button class="danger" style="padding:2px 6px;font-size:9px;" onclick="sellAirSeaVehicle('${v.id}')">Jual</button></div>`; }).join('')}
+                        <button class="warning" style="margin-top:4px;padding:3px 7px;font-size:10px;" onclick="openAirSeaRouteEditor('${r.id}')">✏️ Edit rute</button>
                         <button class="danger" style="margin-top:4px;padding:3px 7px;font-size:10px;" onclick="deleteAirSeaRoute('${r.id}')">🗑️ Hapus rute</button></div>`;
                 });
             }
@@ -11142,8 +11143,9 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                     const vs = st.vehicles.filter(v => v.routeId === r.id);
                     h += `<div class="card" style="font-size:11px;"><div class="card-header"><strong>${icon} ${r.name}</strong><span style="font-size:10px;color:#94a3b8;">${vs.length} unit</span></div>
                         <div style="font-size:10px;color:#94a3b8;">${r.distanceKm.toFixed(0)} km • Rp ${r.fare.toLocaleString('id-ID')} • ${r.startTime}-${r.endTime}</div>
+                        ${typeof airSeaFleetCardHtml === 'function' ? airSeaFleetCardHtml(r, vs.length) : ''}
                         <div style="display:flex;justify-content:space-between;font-size:10px;background:#131b2e;padding:5px 7px;border-radius:6px;margin-top:4px;"><span>👥 Hari ini: <b style="color:#38bdf8;">${(r.paxToday || 0).toLocaleString('id-ID')}</b></span><span>Pendapatan: <b style="color:#4ade80;">+Rp ${Math.round(r.revToday || 0).toLocaleString('id-ID')}</b></span></div>
-                        <div style="display:flex;gap:5px;margin-top:6px;"><button class="secondary" style="flex:1;font-size:10px;" onclick="openAirSeaModal('LIST')">📋 Detail & Armada</button><button class="danger" style="padding:4px 8px;font-size:10px;" onclick="deleteAirSeaRoute('${r.id}'); renderAsInfo('trayek','${type}')">🗑️</button></div></div>`;
+                        <div style="display:flex;gap:5px;margin-top:6px;"><button class="secondary" style="flex:1;font-size:10px;" onclick="openAirSeaModal('LIST')">📋 Detail & Armada</button><button class="warning" style="flex:1;font-size:10px;" onclick="openAirSeaRouteEditor('${r.id}')">✏️ Edit</button><button class="danger" style="padding:4px 8px;font-size:10px;" onclick="deleteAirSeaRoute('${r.id}'); renderAsInfo('trayek','${type}')">🗑️</button></div></div>`;
                 });
             } else {
                 const buy = hubState.armada.view === 'buy';
@@ -16795,6 +16797,10 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                         <div style="display:flex; gap:4px; margin-bottom:6px;">
                             <button type="button" class="secondary" style="flex:1; padding:4px 6px; font-size:9.5px;" onclick="appendReturnStationsInInfo('${line.id}')" title="Salin stasiun perjalanan pulang agar bisa diatur manual (lalu aktifkan Looping)">↩️ Buat Jalur Balik Manual</button>
                         </div>
+                        <div style="margin-bottom:6px;">
+                            <label style="margin-top:0;">Jenis Lini</label>
+                            <select id="tinfo-edit-type" style="margin-top:0;" onchange="tinfoFleetCalc()">${TRAIN_GROUPS.filter(g => g[0] !== 'ALL').map(g => `<option value="${g[0]}" ${line.serviceType === g[0] ? 'selected' : ''}>${g[1]}</option>`).join('')}</select>
+                        </div>
                         <div class="form-row-3" style="margin-bottom:6px;">
                             <div>
                                 <label style="margin-top:0;">Nama Lini</label>
@@ -16817,9 +16823,10 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                             </div>
                             <div>
                                 <label style="margin-top:0;">Headway (Menit)</label>
-                                <input type="number" id="tinfo-edit-hw" value="${line.headway}" min="2" max="720">
+                                <input type="number" id="tinfo-edit-hw" value="${line.headway}" min="2" max="720" oninput="tinfoFleetCalc()">
                             </div>
                         </div>
+                        <div class="calc-box" id="tinfo-fleet-calc" style="margin-bottom:6px;"></div>
                         <div class="form-row-3" style="margin-bottom:6px; align-items:end;">
                             <div>
                                 <label style="margin-top:0;">Warna Teks Lambang</label>
@@ -16827,11 +16834,11 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                             </div>
                             <div>
                                 <label style="margin-top:0;">Jam Awal</label>
-                                <input type="time" id="tinfo-edit-start" value="${line.startTime || '05:00'}">
+                                <input type="time" id="tinfo-edit-start" value="${line.startTime || '05:00'}" oninput="tinfoFleetCalc()">
                             </div>
                             <div>
                                 <label style="margin-top:0;">Jam Akhir</label>
-                                <input type="time" id="tinfo-edit-end" value="${line.endTime || '22:00'}">
+                                <input type="time" id="tinfo-edit-end" value="${line.endTime || '22:00'}" oninput="tinfoFleetCalc()">
                             </div>
                         </div>
                         <div class="form-row-2" style="margin-bottom:6px; align-items:end;">
@@ -16850,6 +16857,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                         <div style="max-height:165px; overflow-y:auto; margin-bottom:6px;">${editRows}</div>
                         <div style="display:flex; gap:5px; margin-bottom:8px;">
                             <select id="train-info-add-station-select" style="margin-top:0; flex:1;">${allStationOpts}</select>
+                            <select id="train-info-add-pos" style="margin-top:0; flex:0.8;" title="Posisi sisip stasiun"><option value="end">Di akhir</option><option value="0">Di awal</option>${line.nodes.map((n, i) => `<option value="${i + 1}">Setelah ${i + 1}</option>`).join('')}</select>
                             <button type="button" class="success" style="padding:5px 8px; font-size:10px;" onclick="addStationToTrainLineInInfo('${line.id}')">+ Tambah</button>
                             <button type="button" class="secondary" style="padding:5px 8px; font-size:10px;" onclick="startPickStationOnMapForTrainInfo('${line.id}')">📍 Ketuk Peta</button>
                         </div>
@@ -16920,6 +16928,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                         <strong>${line.distanceKm} km (${formatSecondsToMinSec(line.pattern === 'LOOP' ? cumulativeSec + 240 : cumulativeSec * 2 + 240)} ${line.pattern === 'LOOP' ? 'Loop' : 'PP'})</strong>
                     </div>
 
+                    ${typeof trainFleetStatRowHtml === 'function' ? trainFleetStatRowHtml(line, trainsOnLine.length) : ''}
                     <div style="margin-top:8px;">
                         <div style="font-size:10px; color:#94a3b8; margin-bottom:4px;">Rangkaian Aktif (${trainsOnLine.length} Set):</div>
                         <div style="display:flex; flex-wrap:wrap; gap:4px;">${fleetChipsHtml}</div>
@@ -16968,6 +16977,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                             <span>👥 Pnp Hari Ini: <b style="color:#38bdf8;">${(tl.paxToday || 0).toLocaleString('id-ID')}</b></span>
                             <span>Pendapatan: <b style="color:#4ade80;">+Rp ${Math.round(tl.revToday || 0).toLocaleString('id-ID')}</b></span>
                         </div>
+                        ${typeof trainFleetCardHtml === 'function' ? trainFleetCardHtml(tl, trainsOnLine.length) : ''}
                         <div style="display:flex; align-items:center; gap:6px; margin-top:6px; font-size:10px; color:#94a3b8;" onclick="event.stopPropagation();">
                             <span>Kelompok:</span>
                             <select onchange="setTrainLineGroup('${tl.id}', this.value)" style="margin:0; font-size:10px; padding:3px;">
@@ -16977,7 +16987,8 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                             </select>
                         </div>
                         <div style="display:flex; gap:5px; margin-top:6px;" onclick="event.stopPropagation();">
-                            <button style="flex:1; background:#0284c7; font-size:10px;" onclick="openTrainLineDetailModal('${tl.id}')">🚇 Info Rute & Edit</button>
+                            <button style="flex:1; background:#0284c7; font-size:10px;" onclick="openTrainLineInfo('${tl.id}')">🚇 Info Rute</button>
+                            <button class="warning" style="flex:1; font-size:10px;" onclick="openTrainLineEditor('${tl.id}')">✏️ Edit</button>
                             <button class="secondary" style="font-size:10px;" onclick="openArmada('train','buy');">+ Beli KA</button>
                             <button class="danger" style="padding:4px 8px; font-size:10px;" onclick="deleteTrainLine('${tl.id}')">🗑️</button>
                         </div>
