@@ -17,25 +17,10 @@
 
   function isNative() { try { return !!(window.Capacitor && Capacitor.isNativePlatform && Capacitor.isNativePlatform() && Capacitor.Plugins && Capacitor.Plugins.Filesystem); } catch (e) { return false; } }
   function blobToBase64(blob) {
-    return new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(String(fr.result).split(',')[1] || ''); fr.onerror = () => rej(fr.error); fr.readAsDataURL(blob); });
+    return new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => { const s = String(fr.result); res(s.slice(s.indexOf(',') + 1)); }; fr.onerror = () => rej(fr.error); fr.readAsDataURL(blob); });
   }
-  // simpan satu bagian: APK -> langsung ke folder Download; browser -> unduhan biasa (masuk folder Download)
-  async function saveBlob(blob, name) {
-    if (isNative()) {
-      const FS = Capacitor.Plugins.Filesystem;
-      try { if (FS.requestPermissions) await FS.requestPermissions(); } catch (e) {}
-      const data = await blobToBase64(blob);
-      const targets = [{ directory: 'EXTERNAL_STORAGE', path: 'Download/PO_Nusantara_Peta/' + name }, { directory: 'DOCUMENTS', path: 'PO_Nusantara_Peta/' + name }];
-      for (const t of targets) {
-        try { await FS.writeFile({ path: t.path, data, directory: t.directory, recursive: true }); return t.path; } catch (e) {}
-      }
-      throw new Error('Android menolak akses penyimpanan');
-    }
-    const url = URL.createObjectURL(blob), a = document.createElement('a');
-    a.href = url; a.download = name; document.body.appendChild(a); a.click(); document.body.removeChild(a);
-    setTimeout(() => URL.revokeObjectURL(url), 60000);
-    return 'Download/' + name;
-  }
+  const NATIVE_TARGETS = [{ directory: 'EXTERNAL_STORAGE', base: 'Download/PO_Nusantara_Peta/' }, { directory: 'DOCUMENTS', base: 'PO_Nusantara_Peta/' }];
+  const CHUNK = 3 * 1024 * 1024; // APK: kirim ke Android per ±3 MB (satu kiriman besar membuat aplikasi force close)
 
   async function exportAll(setSt) {
     if (!window.caches) throw new Error('Penyimpanan offline tidak tersedia (buka lewat https://).');
@@ -43,18 +28,41 @@
     const tk = await tc.keys(), sk = await sc.keys();
     const total = tk.length + sk.length;
     if (!total) throw new Error('Belum ada peta tersimpan untuk disimpan ke file.');
+    const native = isNative(), FS = native ? Capacitor.Plugins.Filesystem : null;
+    if (native) { try { if (FS.requestPermissions) await FS.requestPermissions(); } catch (e) {} }
     const d = new Date(), p2 = n => String(n).padStart(2, '0');
     const stamp = d.getFullYear() + p2(d.getMonth() + 1) + p2(d.getDate()) + '-' + p2(d.getHours()) + p2(d.getMinutes());
-    let parts = [enc.encode('NTMAP1\n')], bytes = 7, partNo = 0, done = 0, saved = 0, skipped = 0;
+    let parts = [], bytes = 0, partBytes = 0, partNo = 0, done = 0, saved = 0, skipped = 0, partName = '', started = false, cur = null, nDir = null, nBase = null;
     const lastPaths = [];
-    const flush = async () => {
-      if (bytes <= 7) return;
-      partNo++;
-      const name = 'PetaOffline_' + stamp + '_bagian' + String(partNo).padStart(2, '0') + '.ntmap';
-      const path = await saveBlob(new Blob(parts, { type: 'application/octet-stream' }), name);
-      lastPaths.push(path); parts = [enc.encode('NTMAP1\n')]; bytes = 7;
-      await sleep(700); // beri jeda agar browser menerima unduhan berurutan
+    const startPart = () => { partNo++; partName = 'PetaOffline_' + stamp + '_bagian' + String(partNo).padStart(2, '0') + '.ntmap'; const h = enc.encode('NTMAP1\n'); parts = [h]; bytes = h.length; partBytes = h.length; started = false; cur = null; };
+    // APK: tulis potongan kecil ke file (tulis awal, lalu tambah)
+    const nativeFlush = async () => {
+      if (!bytes) return;
+      const data = await blobToBase64(new Blob(parts));
+      if (!started) {
+        const cands = nDir ? [{ directory: nDir, path: nBase + partName }] : NATIVE_TARGETS.map(t => ({ directory: t.directory, path: t.base + partName }));
+        let ok = false, lastErr = null;
+        for (const c of cands) {
+          try { await FS.writeFile({ path: c.path, data, directory: c.directory, recursive: true }); nDir = c.directory; nBase = c.path.slice(0, c.path.length - partName.length); cur = c; ok = true; break; }
+          catch (e) { lastErr = e; }
+        }
+        if (!ok) throw new Error('Android menolak akses penyimpanan' + (lastErr && lastErr.message ? ' (' + lastErr.message + ')' : '') + '. Aktifkan izin penyimpanan untuk aplikasi ini.');
+        started = true; lastPaths.push(cur.path);
+      } else await FS.appendFile({ path: cur.path, data, directory: cur.directory });
+      parts = []; bytes = 0;
     };
+    const endPart = async () => {
+      if (partBytes <= 7) return;
+      if (native) await nativeFlush();
+      else {
+        const url = URL.createObjectURL(new Blob(parts, { type: 'application/octet-stream' })), a = document.createElement('a');
+        a.href = url; a.download = partName; document.body.appendChild(a); a.click(); document.body.removeChild(a);
+        setTimeout(() => URL.revokeObjectURL(url), 60000); lastPaths.push('Download/' + partName);
+        await sleep(700); // jeda agar browser menerima unduhan berurutan
+      }
+      parts = []; bytes = 0; partBytes = 0;
+    };
+    startPart();
     const handle = async (cache, req, kind) => {
       const r = await cache.match(req);
       if (!r || r.type === 'opaque' || r.status === 0) { skipped++; return; }
@@ -62,18 +70,20 @@
       const key = kind === 't' ? normTile(req.url) : req.url;
       const head = enc.encode(JSON.stringify({ c: kind, k: key, m: r.headers.get('content-type') || '', n: body.size }));
       const len = new Uint8Array(4); new DataView(len.buffer).setUint32(0, head.length, true);
-      parts.push(len, head, body); bytes += 4 + head.length + body.size; saved++;
-      if (bytes >= PART_BYTES) await flush();
+      const add = 4 + head.length + body.size;
+      parts.push(len, head, body); bytes += add; partBytes += add; saved++;
+      if (native && bytes >= CHUNK) await nativeFlush();
+      if (partBytes >= PART_BYTES) { await endPart(); startPart(); }
     };
     for (const [cache, keys, kind] of [[sc, sk, 's'], [tc, tk, 't']]) {
       for (const req of keys) {
         if (cancel) break;
-        try { await handle(cache, req, kind); } catch (e) { skipped++; }
-        if (++done % 100 === 0) setSt('⏳ Menyimpan ke file… ' + nfmt(done) + ' / ' + nfmt(total));
+        try { await handle(cache, req, kind); } catch (e) { if (native && e && /menolak|izin|permission/i.test(e.message || '')) throw e; skipped++; }
+        if (++done % 50 === 0) { setSt('⏳ Menyimpan ke file… ' + nfmt(done) + ' / ' + nfmt(total)); await sleep(0); }
       }
     }
-    await flush();
-    return { saved, skipped, partNo, lastPaths, cancelled: cancel };
+    await endPart();
+    return { saved, skipped, partNo: lastPaths.length, lastPaths, cancelled: cancel };
   }
 
   async function importFiles(files, setSt) {
@@ -128,7 +138,7 @@
     ib.onclick = () => { if (!busy) fi.click(); };
     fi.onchange = async () => {
       const files = fi.files; if (!files || !files.length) return;
-      cancel = false; lock(true); setSt('⏳ Membaca file…');
+      cancel = false; lock(true); setSt('⏳ Membaca ' + files.length + ' file: ' + Array.from(files).slice(0, 3).map(f => f.name + ' (' + (f.size / 1048576).toFixed(1) + ' MB)').join(', ') + (files.length > 3 ? '…' : ''));
       try {
         const r = await importFiles(files, setSt);
         setSt(r.quota ? '⚠️ Penyimpanan HP penuh. ' + nfmt(r.ok) + ' potongan sempat dipulihkan.'
