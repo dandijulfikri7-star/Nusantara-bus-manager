@@ -469,8 +469,8 @@
                                 <input type="number" id="route-headway" value="15" min="1" max="1440" step="1" oninput="syncDefault5BandFromMain('new'); updateNewRouteFleetEstimate()">
                             </div>
                             <div>
-                                <label>Jadwal 5 Waktu Seharian</label>
-                                <button type="button" class="secondary" style="width:100%; margin-top:3px; padding:6px;" onclick="toggle5BandPanel('new')">⏰ Atur Pagi-Dini Hari</button>
+                                <label>Pola Jadwal (bawaan: sama seharian)</label>
+                                <button type="button" class="secondary btn-5band-new" style="width:100%; margin-top:3px; padding:6px;" onclick="toggle5BandPanel('new')">⏰ Atur Per 5 Waktu</button>
                             </div>
                         </div>
                     </div>
@@ -482,8 +482,8 @@
                                 <input type="number" id="route-manual-buses" value="4" min="1" max="100" step="1" oninput="syncDefault5BandFromMain('new'); updateNewRouteFleetEstimate()">
                             </div>
                             <div>
-                                <label>Jadwal 5 Waktu Seharian</label>
-                                <button type="button" class="secondary" style="width:100%; margin-top:3px; padding:6px;" onclick="toggle5BandPanel('new')">⏰ Atur Pagi-Dini Hari</button>
+                                <label>Pola Jadwal (bawaan: sama seharian)</label>
+                                <button type="button" class="secondary btn-5band-new" style="width:100%; margin-top:3px; padding:6px;" onclick="toggle5BandPanel('new')">⏰ Atur Per 5 Waktu</button>
                             </div>
                         </div>
                     </div>
@@ -1062,12 +1062,20 @@
             </div>
 
             <div class="card" style="margin-top:6px; background:#131b2e; border-color:#38bdf8; padding:8px;">
+                <label style="margin-top:0;">Pola Jadwal Headway / Armada</label>
+                <select id="edit-route-band-mode" onchange="onChangeEditBandMode()">
+                    <option value="DAY">📅 Satu nilai, sama seharian</option>
+                    <option value="BAND">⏰ Per 5 waktu (Pagi–Dini Hari)</option>
+                </select>
+                <p id="edit-band-day-hint" style="font-size:9.5px; color:#94a3b8; margin:4px 0 0;">Headway / jumlah bus di atas dipakai sama rata sepanjang jam operasional.</p>
+                <div id="edit-route-5band-box" style="display:none; margin-top:6px;">
                 <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
                     <strong style="font-size:11px; color:#38bdf8;" id="edit-5band-title">⏰ Jadwal Kepadatan 5 Waktu Seharian</strong>
                     <button type="button" class="secondary" style="padding:3px 7px; font-size:9.5px;" onclick="applyRecommended5Band('edit')">✨ Auto Rush Hour</button>
                 </div>
                 <p style="font-size:9.5px; color:#94a3b8; margin-bottom:4px;">Sesuaikan interval (menit) atau target unit bus aktif per bagian hari (isi 0 jika rute libur di periode itu):</p>
                 <div class="timeband-grid" id="edit-route-5band-rows"></div>
+                </div>
             </div>
             <div style="display:flex; gap:6px;">
                 <div style="flex:1;">
