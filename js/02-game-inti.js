@@ -1516,6 +1516,9 @@ function buildTrainDetailIcon(trainObj, line, zoom) {
             if (!panel) return;
             const show = panel.style.display === 'none';
             panel.style.display = show ? 'block' : 'none';
+            document.querySelectorAll('.btn-5band-' + prefix).forEach(b => {
+                b.innerText = show ? '📅 Satu Nilai Seharian' : '⏰ Atur Per 5 Waktu';
+            });
             if (show && prefix === 'new') {
                 const mode = document.getElementById('route-dispatch-mode')?.value || 'HEADWAY';
                 const baseVal = mode === 'MANUAL_FLEET'
@@ -1560,6 +1563,15 @@ function buildTrainDetailIcon(trainObj, line, zoom) {
             updateEditRouteFleetCalc();
         }
 
+        function onChangeEditBandMode() {
+            const v = document.getElementById('edit-route-band-mode')?.value || 'DAY';
+            const box = document.getElementById('edit-route-5band-box');
+            if (box) box.style.display = v === 'BAND' ? 'block' : 'none';
+            const hint = document.getElementById('edit-band-day-hint');
+            if (hint) hint.style.display = v === 'DAY' ? 'block' : 'none';
+            updateEditRouteFleetCalc();
+        }
+
         function syncDefault5BandFromMain(prefix) {
             const modeEl = document.getElementById(prefix === 'new' ? 'route-dispatch-mode' : 'edit-route-dispatch-mode');
             const mode = modeEl ? modeEl.value : 'HEADWAY';
@@ -1579,10 +1591,26 @@ function buildTrainDetailIcon(trainObj, line, zoom) {
             showToast('✨ Pola Rush Hour (Pagi & Sore padat, Siang landai, Malam & Dini hari hemat) diterapkan!');
         }
 
+        // Pola jadwal: 'DAY' = satu nilai headway/armada seharian; 'BAND' = per 5 waktu.
+        // Save lama tanpa bandMode: dianggap DAY bila jadwalnya cuma pola otomatis bawaan.
+        function getRouteBandMode(route) {
+            if (route.bandMode === 'DAY' || route.bandMode === 'BAND') return route.bandMode;
+            if (!route.timeBandSchedule) return 'DAY';
+            const m = route.dispatchMode || 'HEADWAY';
+            const def = getDefault5BandSchedule(m, m === 'MANUAL_FLEET' ? (route.manualBuses || 4) : (route.headway || 15));
+            return TIME_BANDS.every(tb => route.timeBandSchedule[tb.id] === def[tb.id]) ? 'DAY' : 'BAND';
+        }
+        function getFlatDaySchedule(mode, baseVal) {
+            const v = mode === 'MANUAL_FLEET' ? Math.max(1, parseInt(baseVal) || 4) : Math.max(1, parseInt(baseVal) || 15);
+            const o = {}; TIME_BANDS.forEach(tb => { o[tb.id] = v; }); return o;
+        }
+
         function getRouteActiveBandSetting(route, gameMinutes = gameState.gameMinutes) {
             const band = getTimeBandByMinutes(gameMinutes);
             const mode = route.dispatchMode || 'HEADWAY';
-            const sched = route.timeBandSchedule || getDefault5BandSchedule(mode, mode === 'MANUAL_FLEET' ? (route.manualBuses || 4) : (route.headway || 15));
+            const sched = getRouteBandMode(route) === 'DAY'
+                ? getFlatDaySchedule(mode, mode === 'MANUAL_FLEET' ? (route.manualBuses || 4) : (route.headway || 15))
+                : (route.timeBandSchedule || getDefault5BandSchedule(mode, mode === 'MANUAL_FLEET' ? (route.manualBuses || 4) : (route.headway || 15)));
             const rawVal = sched[band.id];
 
             if (mode === 'MANUAL_FLEET') {
@@ -3575,6 +3603,7 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
                     dispatchMode: r.dispatchMode || 'HEADWAY',
                     manualBuses: r.manualBuses || 4,
                     timeBandSchedule: r.timeBandSchedule || null,
+                    bandMode: getRouteBandMode(r),
                     startTime: r.startTime,
                     endTime: r.endTime,
                     headway: r.headway,
@@ -6605,9 +6634,11 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
             const headway = Math.max(1, parseInt(document.getElementById('route-headway').value) || 15);
             const manualBuses = Math.max(1, parseInt(document.getElementById('route-manual-buses')?.value) || 4);
             const rows5Band = document.getElementById('new-route-5band-rows');
-            const timeBandSchedule = (rows5Band && rows5Band.innerHTML.trim())
+            const panel5New = document.getElementById('new-route-5band-panel');
+            const bandMode = (panel5New && panel5New.style.display !== 'none' && rows5Band && rows5Band.innerHTML.trim()) ? 'BAND' : 'DAY';
+            const timeBandSchedule = bandMode === 'BAND'
                 ? read5BandInputs('new')
-                : getDefault5BandSchedule(dispatchMode, dispatchMode === 'MANUAL_FLEET' ? manualBuses : headway);
+                : getFlatDaySchedule(dispatchMode, dispatchMode === 'MANUAL_FLEET' ? manualBuses : headway);
             const defaultColors = { TRANSUM: '#0284c7', AKDP: '#16a34a', AKAP: '#f59e0b' };
             const signageText = document.getElementById('route-signage-code').value.trim() || `R${gameState.routes.length + 1}`;
             const signageColor = document.getElementById('route-signage-color').value || defaultColors[type];
@@ -6690,6 +6721,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                 dispatchMode,
                 manualBuses,
                 timeBandSchedule,
+                bandMode,
                 signageText,
                 signageColor,
                 signageTextColor,
@@ -6727,7 +6759,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
             document.getElementById('route-signage-code').value = '';
             document.getElementById('route-group-input').value = '';
             const r5 = document.getElementById('new-route-5band-rows'); if (r5) r5.innerHTML = '';
-            const p5 = document.getElementById('new-route-5band-panel'); if (p5) p5.style.display = 'none';
+            const p5 = document.getElementById('new-route-5band-panel'); if (p5) p5.style.display = 'none'; document.querySelectorAll('.btn-5band-new').forEach(b => { b.innerText = '⏰ Atur Per 5 Waktu'; });
             document.getElementById('action-banner').style.display = 'none';
             document.getElementById('btn-build-route').style.display = 'block';
             document.getElementById('builder-controls').style.display = 'none';
@@ -6976,6 +7008,8 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
             document.getElementById('edit-route-headway').value = route.headway;
             document.getElementById('edit-route-manual-buses').value = rManual;
             const sched5 = route.timeBandSchedule || getDefault5BandSchedule(rMode, rMode === 'MANUAL_FLEET' ? rManual : route.headway);
+            const bmSel = document.getElementById('edit-route-band-mode');
+            if (bmSel) { bmSel.value = getRouteBandMode(route); onChangeEditBandMode(); }
             document.getElementById('edit-5band-title').innerText = rMode === 'MANUAL_FLEET'
                 ? '⏰ Target Jumlah Bus per 5 Waktu Seharian (Unit)'
                 : '⏰ Interval Headway per 5 Waktu Seharian (Menit)';
@@ -7282,7 +7316,10 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
             route.endTime = document.getElementById('edit-route-end').value || route.endTime;
             route.headway = Math.max(1, parseInt(document.getElementById('edit-route-headway').value) || route.headway);
             route.manualBuses = Math.max(1, parseInt(document.getElementById('edit-route-manual-buses')?.value) || route.manualBuses || 4);
-            route.timeBandSchedule = read5BandInputs('edit');
+            route.bandMode = (document.getElementById('edit-route-band-mode')?.value === 'BAND') ? 'BAND' : 'DAY';
+            route.timeBandSchedule = route.bandMode === 'BAND'
+                ? read5BandInputs('edit')
+                : getFlatDaySchedule(route.dispatchMode, route.dispatchMode === 'MANUAL_FLEET' ? route.manualBuses : route.headway);
 
             const { pathCoords, distanceKm } = await fetchOSRMRoadPath(route.nodes);
             route.pathCoords = pathCoords;

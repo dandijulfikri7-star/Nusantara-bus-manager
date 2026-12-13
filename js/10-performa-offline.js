@@ -95,7 +95,7 @@
     MP.setLatLng = function (ll) {
       if (prefs.hemat && this.options && this.options.dc === 'veh' && this._gm) {
         const now = performance.now();
-        if (this._hT && now - this._hT < 500) { this._ll = L.latLng(ll); this._hPend = true; return this; }
+        if (this._hT && now - this._hT < 400) { this._ll = L.latLng(ll); this._hPend = true; return this; }
         this._hT = now; this._hPend = false;
       }
       return orig.call(this, ll);
@@ -108,7 +108,7 @@
       const c = window.KCN_LINECFG; if (!c || !window.kcnApplyLineCfg) return;
       if (on) {
         if (!prefs.prevLine) prefs.prevLine = { smooth: c.smooth, busW: c.busW, railW: c.railW, trackMul: c.trackMul, opacity: c.opacity };
-        Object.assign(c, { smooth: false, busW: Math.min(c.busW, 3.5), railW: Math.min(c.railW, 4.5), trackMul: Math.min(c.trackMul, 0.8), opacity: 1 });
+        Object.assign(c, { smooth: true, busW: Math.min(c.busW, 3.5), railW: Math.min(c.railW, 4.5), trackMul: Math.min(c.trackMul, 0.8), opacity: 1 });
       } else if (prefs.prevLine) { Object.assign(c, prefs.prevLine); prefs.prevLine = null; }
       savePrefs(); window.kcnApplyLineCfg(true);
     } catch (e) {}
@@ -126,7 +126,7 @@
   };
   window.toggleHematMode = function () {
     prefs.hemat = !prefs.hemat; savePrefs(); applyHemat();
-    try { showToast(prefs.hemat ? '🔋 Mode Hemat aktif: gerak halus, detail armada & resolusi peta dikurangi.' : 'Mode Hemat dimatikan.'); } catch (e) {}
+    try { showToast(prefs.hemat ? '🔋 Mode Hemat aktif: pembaruan armada dijarangkan (tetap mulus), detail armada & resolusi peta dikurangi.' : 'Mode Hemat dimatikan.'); } catch (e) {}
   };
   // HP kelas entry (RAM <= 4 GB / inti <= 6): sarankan otomatis sekali saja, bisa dimatikan lewat tombol 🔋
   try {
@@ -136,7 +136,7 @@
     }
   } catch (e) {}
   const st = document.createElement('style');
-  st.textContent = 'body.mode-hemat .kcn-mv{transition:none!important} body.mode-hemat *{animation-duration:0s!important}';
+  st.textContent = 'body.mode-hemat .kcn-smooth .maplibregl-marker.kcn-mv{transition:transform .4s linear!important;will-change:transform} body.mode-hemat *{animation-duration:0s!important}';
   document.head.appendChild(st);
   setTimeout(applyHemat, 2500);
   document.body.classList.toggle('mode-hemat', !!prefs.hemat);

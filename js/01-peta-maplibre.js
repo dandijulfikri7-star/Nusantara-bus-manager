@@ -213,6 +213,28 @@
   // ---------- perapih garis (hanya tampilan; koordinat asli tidak diubah) ----------
   // Masalah umum garis rute dari OSRM: titik ganda, "jarum" (jalur masuk-keluar ke titik waypoint),
   // dan ratusan titik hampir segaris -> tepi bergerigi/bergelombang & lajur (offset) tampak berantakan.
+  // Membulatkan tikungan tajam (maks. ~10 m dari sudut) -> garis tampak mulus, dan lajur paralel (line-offset)
+  // tidak lagi "menyembul"/bertumpuk/berlubang di sudut runcing. Hanya tampilan; dilewati di Mode Hemat.
+  function roundCorners(pts, maxCut) {
+    const n = pts.length; if (n < 3 || (global.perfPrefs && global.perfPrefs.hemat)) return pts;
+    const kx = 111320 * Math.cos(pts[0][1] * RAD), ky = 110540;
+    const out = [pts[0]];
+    for (let i = 1; i < n - 1; i++) {
+      const a = pts[i - 1], b = pts[i], c = pts[i + 1];
+      const ux = (b[0] - a[0]) * kx, uy = (b[1] - a[1]) * ky, vx = (c[0] - b[0]) * kx, vy = (c[1] - b[1]) * ky;
+      const l1 = Math.hypot(ux, uy), l2 = Math.hypot(vx, vy);
+      if (l1 < 0.5 || l2 < 0.5) { out.push(b); continue; }
+      const cos = (ux * vx + uy * vy) / (l1 * l2);
+      if (cos > 0.97) { out.push(b); continue; } // belokan < ~14 deg: biarkan
+      const cut = Math.min(maxCut || 10, l1 * 0.4, l2 * 0.4);
+      const t1 = cut / l1, t2 = cut / l2;
+      const p1 = [b[0] - (b[0] - a[0]) * t1, b[1] - (b[1] - a[1]) * t1];
+      const p2 = [b[0] + (c[0] - b[0]) * t2, b[1] + (c[1] - b[1]) * t2];
+      out.push(p1, [(p1[0] + 2 * b[0] + p2[0]) / 4, (p1[1] + 2 * b[1] + p2[1]) / 4], p2);
+    }
+    out.push(pts[n - 1]);
+    return out;
+  }
   function tidyLine(pts) {
     const n = pts.length; if (n < 4) return pts;
     const kx = 111320 * Math.cos(pts[0][1] * RAD), ky = 110540;
@@ -243,7 +265,7 @@
       }
       if (md > 0.8 && mi > 0) { keep[mi] = 1; st.push([i0, mi], [mi, i1]); }
     }
-    return out.filter((_, i) => keep[i]);
+    return roundCorners(out.filter((_, i) => keep[i]), 8);
   }
 
   // ---------- perapih lanjutan untuk lini bus (hanya tampilan) ----------
@@ -263,11 +285,11 @@
       if (L > 0.05) D.push(b);
     }
     // b) buang kait / jarum / lingkaran kecil
-    const n = D.length, K = 30, S = [];
+    const n = D.length, K = 50, S = [];
     for (let i = 0; i < n;) {
       S.push(D[i]);
       let f = -1;
-      for (let j = Math.min(n - 1, i + K); j >= i + 4; j--) if (Math.hypot(D[j][0] - D[i][0], D[j][1] - D[i][1]) <= 5) { f = j; break; }
+      for (let j = Math.min(n - 1, i + K); j >= i + 4; j--) if (Math.hypot(D[j][0] - D[i][0], D[j][1] - D[i][1]) <= 9) { f = j; break; }
       i = f > 0 ? f + 1 : i + 1;
     }
     // c) tandai titik yang menumpuk di lintasan lebih awal (>= 70 m sebelumnya)
@@ -311,7 +333,13 @@
       }
       return a.filter((_, i) => keep[i]);
     };
-    const res = runs.map(r => dp(r).map(q => [lng0 + q[0] / kx, lat0 + q[1] / ky])).filter(r => r.length >= 2);
+    // e) buang serpihan pendek (< 70 m) yang terpisah (penyebab garis tampak putus-putus / "menghilang"),
+    //    kecuali yang memegang ujung awal/akhir lini
+    const runLen = r => { let L = 0; for (let i = 1; i < r.length; i++) L += Math.hypot(r[i][0] - r[i - 1][0], r[i][1] - r[i - 1][1]); return L; };
+    const first = S[0], last = S[S.length - 1];
+    let kept = runs.filter(r => runLen(r) >= 70 || r[0] === first || r[r.length - 1] === last);
+    if (!kept.length) kept = runs;
+    const res = kept.map(r => roundCorners(dp(r).map(q => [lng0 + q[0] / kx, lat0 + q[1] / ky]), 10)).filter(r => r.length >= 2);
     return res.length ? res : [tidyLine(pts)];
   }
   // opacity 0,85-0,99 pada garis tebal membuat bulatan gelap di tiap sambungan/titik belok. Jadikan solid.
