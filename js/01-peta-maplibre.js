@@ -569,7 +569,16 @@
     addLayer(l) { l._add(this); return this; }
     removeLayer(l) { l.remove(); return this; }
     hasLayer(l) { return !!l._map; }
-    distance(a, b) { return hav(toLL(a), toLL(b)); }
+    distance(a, b) {
+      // jalur cepat (array [lat,lng] x2): rumus sama persis, tanpa membuat objek LatLng (dipanggil ribuan kali per detik)
+      if (Array.isArray(a) && Array.isArray(b)) {
+        const dLat = (b[0] - a[0]) * RAD, dLng = (b[1] - a[1]) * RAD;
+        const sa = Math.sin(dLat / 2), sb = Math.sin(dLng / 2);
+        const s = sa * sa + Math.cos(a[0] * RAD) * Math.cos(b[0] * RAD) * sb * sb;
+        return 12742000 * Math.asin(Math.min(1, Math.sqrt(s)));
+      }
+      return hav(toLL(a), toLL(b));
+    }
     getZoom() { return this._gl.getZoom() + ZOFF; }
     getCenter() { const c = this._gl.getCenter(); return new LatLng(c.lat, c.lng); }
     setView(c, z) { const ll = toLL(c); this._gl.jumpTo({ center: [ll.lng, ll.lat], zoom: z === undefined ? this._gl.getZoom() : z - ZOFF }); return this; }

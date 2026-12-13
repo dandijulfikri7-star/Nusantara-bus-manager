@@ -4786,12 +4786,23 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
 
             // 1) Penumpang yang berjalan kaki dari tempat keramaian (POI) ke halte terdekat
             if (walkingTransitLinks.length === 0 && map) refreshStationTransitBubbles();
+            // Indeks sekali jalan: stopId -> [{route, rs(halte rute), idx(pertama), dests}] hanya rute yang sedang beroperasi.
+            // (Dulu tiap halte & tiap tautan POI memindai SEMUA rute x SEMUA node.)
+            const _stopInfo = new Map();
+            gameState.routes.forEach(route => {
+                if (!isWithinOperatingHours(gameState.gameMinutes, route.startTime, route.endTime)) return;
+                const rs = route.nodes.filter(nd => nd.type === 'STOP');
+                const firstIdx = new Map();
+                rs.forEach((nd, i) => { if (!firstIdx.has(nd.stopId)) firstIdx.set(nd.stopId, i); });
+                firstIdx.forEach((idx, stopId) => {
+                    const dests = rs.slice(idx + 1).filter(nd => nd.stopId !== stopId);
+                    let arr = _stopInfo.get(stopId); if (!arr) { arr = []; _stopInfo.set(stopId, arr); }
+                    arr.push({ route, dests });
+                });
+            });
             walkingTransitLinks.forEach(lk => {
-                const servingRoutes = gameState.routes.filter(r =>
-                    isWithinOperatingHours(gameState.gameMinutes, r.startTime, r.endTime) &&
-                    r.nodes.some(n => n.type === 'STOP' && n.stopId === lk.stop.id)
-                );
-                if (servingRoutes.length === 0) return;
+                const servingInfo = _stopInfo.get(lk.stop.id);
+                if (!servingInfo || servingInfo.length === 0) return;
                 const tier = STOP_TIERS[lk.stop.tierLevel];
                 let rem = tier.capacity - lk.stop.waitingList.reduce((s, w) => s + w.count, 0);
                 if (rem <= 0) return;
@@ -4799,10 +4810,9 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
                 let n = poissonSample((lk.poi.demandBoost / 1200) * demandMult * dtMin);
                 while (n > 0 && rem > 0) {
                     const g = Math.min(n, rem, 1 + (Math.random() < 0.2 ? 1 : 0));
-                    const chosenRoute = servingRoutes[Math.floor(Math.random() * servingRoutes.length)];
-                    const routeStops = chosenRoute.nodes.filter(nd => nd.type === 'STOP');
-                    const originIdx = routeStops.findIndex(st => st.stopId === lk.stop.id);
-                    const dests = routeStops.slice(originIdx + 1).filter(st => st.stopId !== lk.stop.id);
+                    const chosenInfo = servingInfo[Math.floor(Math.random() * servingInfo.length)];
+                    const chosenRoute = chosenInfo.route;
+                    const dests = chosenInfo.dests;
                     if (dests.length === 0) break;
                     addWaitingPassengers(lk.stop, chosenRoute, dests[Math.floor(Math.random() * dests.length)], g);
                     gameState.financeToday.walkingTransitPaxToday = (gameState.financeToday.walkingTransitPaxToday || 0) + g;
@@ -4817,15 +4827,7 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
                 let rem = tier.capacity - stop.waitingList.reduce((s, w) => s + w.count, 0);
                 if (rem <= 0) { refreshStopMarkerVisual(stop); return; }
 
-                const options = [];
-                gameState.routes.forEach(route => {
-                    if (!isWithinOperatingHours(gameState.gameMinutes, route.startTime, route.endTime)) return;
-                    const rs = route.nodes.filter(nd => nd.type === 'STOP');
-                    const idx = rs.findIndex(nd => nd.stopId === stop.id);
-                    if (idx < 0) return;
-                    const dests = rs.slice(idx + 1).filter(nd => nd.stopId !== stop.id);
-                    if (dests.length > 0) options.push({ route, dests });
-                });
+                const options = (_stopInfo.get(stop.id) || []).filter(o => o.dests.length > 0);
                 if (options.length === 0) return;
 
                 const routeBoost = Math.min(1.75, 1 + 0.25 * (options.length - 1));
@@ -8906,8 +8908,21 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
             }
         }
 
+        function _trainLineById(id) {
+            const M = _simMemo;
+            if (!M) return (gameState.trainLines || []).find(l => l.id === id);
+            if (!M.lines) { M.lines = new Map(); (gameState.trainLines || []).forEach(l => M.lines.set(l.id, l)); }
+            return M.lines.get(id);
+        }
+        function _stationsOnLine(line) {
+            const M = _simMemo;
+            if (!M) return line.nodes.filter(n => n.type === 'STATION');
+            if (!M.stOn) M.stOn = new Map();
+            let r = M.stOn.get(line); if (!r) { r = line.nodes.filter(n => n.type === 'STATION'); M.stOn.set(line, r); }
+            return r;
+        }
         function simulateTick() {
-            _simMemo = { band: new Map(), req: new Map(), depots: null, xing: null };
+            _simMemo = { band: new Map(), req: new Map(), depots: null, xing: null, lines: null, stOn: null };
             try { _refreshElevCacheSig(); return _simulateTickCore(); }
             finally { _simMemo = null; }
         }
@@ -13930,7 +13945,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
             (gameState.trains || []).forEach(tr => {
                 tr._pkKey = null;
                 if (tr.opState !== 'OPERATING') return;
-                const line = (gameState.trainLines || []).find(l => l.id === tr.lineId);
+                const line = _trainLineById(tr.lineId);
                 if (!line || !line.pathCoords) return;
                 // Kereta yang sedang berhenti di peron stasiun >= 3 peron tidak menghalangi jalur utama/petak
                 if (tr.dwellTicks > 0 && tr.dockedStationId) {
@@ -16029,7 +16044,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
             });
 
             gameState.trains.forEach(tr => {
-                const line = (gameState.trainLines || []).find(l => l.id === tr.lineId);
+                const line = _trainLineById(tr.lineId);
                 if (!line || !line.pathCoords || line.pathCoords.length < 2) return;
 
                 const isOp = isWithinOperatingHours(gameState.gameMinutes, line.startTime, line.endTime);
@@ -16118,12 +16133,13 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                 tr.overtakeOffsetPx = 0;
 
                 const myElev = getTrainCurrentElevation(tr);
-                const stationsOnLine = line.nodes.filter(n => n.type === 'STATION');
+                const stationsOnLine = _stationsOnLine(line);
 
                 // Cek stasiun terdekat di sekitar kereta (zona pendekatan 700 m) tempat kereta lain sedang berhenti
                 const APPROACH_M = 700;
                 let nearSt = null, nearD = APPROACH_M + 1;
                 for (const st of (gameState.trainStations || [])) {
+                    if (Math.abs(st.coords[0] - curPos[0]) > 0.0105 || Math.abs(st.coords[1] - curPos[1]) > 0.0105) continue; // >1 km
                     const dd = map.distance(curPos, st.coords);
                     if (dd <= APPROACH_M && dd < nearD) { nearD = dd; nearSt = st; }
                 }
@@ -16133,6 +16149,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                     const totalP = st.platforms || 2;
                     if (totalP < 3) continue;
                     if ((stationOccupancy.get(st.id) || 0) >= totalP) continue;
+                    if (Math.abs(st.coords[0] - curPos[0]) > 0.0105 || Math.abs(st.coords[1] - curPos[1]) > 0.0105) continue; // >1 km
                     if (map.distance(curPos, st.coords) > 1000) continue;
                     gameState.trains.forEach(o => {
                         if (o !== tr && o.opState === 'OPERATING' && o.dwellTicks > 0 && o.dockedStationId === st.id) bypassDocked.add(o.id);
@@ -16175,9 +16192,10 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                     for (const other of gameState.trains) {
                         if (other.id === tr.id || other.opState !== 'OPERATING') continue;
                         if (bypassDocked.has(other.id)) continue; // sedang di peron stasiun >= 3 peron -> jalur utama bebas
-                        const otherLine = (gameState.trainLines || []).find(l => l.id === other.lineId);
+                        const otherLine = _trainLineById(other.lineId);
                         if (!otherLine || !otherLine.pathCoords) continue;
                         const otherPos = otherLine.pathCoords[other.pathIdx] || otherLine.pathCoords[0];
+                        if (Math.abs(otherPos[0] - curPos[0]) > 0.0125 || Math.abs(otherPos[1] - curPos[1]) > 0.0125) continue; // >1,1 km
                         const distM = map.distance(curPos, otherPos);
                         if (distM > 1100) continue;
 
