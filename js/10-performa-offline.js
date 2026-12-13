@@ -6,6 +6,21 @@
   const savePrefs = () => { try { localStorage.setItem(PREF_KEY, JSON.stringify(prefs)); } catch (e) {} };
   window.perfPrefs = prefs;
 
+  // ---------- 0. Pengukur waktu muat save (tampil di Indikator Performa) ----------
+  const perfT = window.ntPerf = { loadMs: null, idleMs: null };
+  try {
+    if (typeof window.restoreFromSavedObject === 'function') {
+      const _rs = window.restoreFromSavedObject;
+      window.restoreFromSavedObject = function () {
+        const t0 = performance.now(); perfT.loadMs = null; perfT.idleMs = null;
+        const r = _rs.apply(this, arguments);
+        perfT.loadMs = Math.round(performance.now() - t0);
+        try { map._gl.once('idle', () => { perfT.idleMs = Math.round(performance.now() - t0); }); } catch (e) {}
+        return r;
+      };
+    }
+  } catch (e) {}
+
   // ---------- 1. Sembunyikan ikon menumpuk (halte & POI) + lapisan peta ----------
   const CELL = 30; // px: ikon yang jatuh di kotak yang sama dianggap menumpuk
   // Zoom jauh: hanya halte/stasiun UJUNG rute (awal & akhir tiap lini) yang tampil. Zoom dekat: semua.
@@ -152,7 +167,8 @@
       const mem = performance.memory ? ` • RAM ${Math.round(performance.memory.usedJSHeapSize / 1048576)} MB` : '';
       let vis = 0; try { map._reg.forEach(l => { if (l._el && l._el.style.visibility !== 'hidden' && map._inVB(l._ll)) vis++; }); } catch (e) {}
       fpsEl.style.color = fps >= 45 ? '#4ade80' : fps >= 25 ? '#facc15' : '#f87171';
-      fpsEl.textContent = `${fps} FPS${mem} • ${vis} ikon`;
+      const ld = perfT.loadMs != null ? ` • muat ${(perfT.loadMs / 1000).toFixed(1)}s` : '', pd = perfT.idleMs != null ? ` • peta ${(perfT.idleMs / 1000).toFixed(1)}s` : (perfT.loadMs != null ? ' • peta…' : '');
+      fpsEl.textContent = `${fps} FPS${mem} • ${vis} ikon${ld}${pd}`;
       frames = 0; last = t;
     }
     requestAnimationFrame(fpsLoop);

@@ -416,6 +416,7 @@
     const out = [];
     if (!ms.vector) return out;
     out.push(STYLE_URL);
+    out.push('https://tiles.openfreemap.org/styles/liberty');   // jenis peta "Berwarna" juga harus tersimpan agar tidak kosong saat offline
     if (ms.tjUrl) out.push(ms.tjUrl);
     const st = ms.st;
     if (typeof st.sprite === 'string') ['.json', '.png', '@2x.json', '@2x.png'].forEach(x => out.push(st.sprite + x));

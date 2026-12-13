@@ -3241,25 +3241,44 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
             return out;
         }
 
+        // Indeks grid untuk cek POI ganda: sebelumnya tiap POI baru membandingkan dengan SEMUA POI (O(n^2)) -> memuat peta/save lambat
+        let _poiGrid = new Map(), _poiGridRef = null, _poiGridN = 0;
+        const _PG = 0.004;
+        const _pgKey = (la, ln) => Math.floor(la / _PG) + ':' + Math.floor(ln / _PG);
+        function _poiGridSync() {
+            const arr = gameState.pois;
+            if (_poiGridRef !== arr || arr.length < _poiGridN) { _poiGrid = new Map(); _poiGridRef = arr; _poiGridN = 0; }
+            for (; _poiGridN < arr.length; _poiGridN++) {
+                const p = arr[_poiGridN]; if (!p || !p.coords) continue;
+                const k = _pgKey(p.coords[0], p.coords[1]); const a = _poiGrid.get(k); if (a) a.push(p); else _poiGrid.set(k, [p]);
+            }
+        }
         function osmPoiAdd(rows) {
             if (!map) return 0;
             let added = 0;
+            _poiGridSync();
             rows.forEach(r => {
                 const [id, name, cat, rank, boost, lat, lng, kind] = r;
                 if (osmPoiSeen.has(id)) return;
                 osmPoiSeen.add(id);
                 const nn = osmPoiNorm(name);
                 // jangan dobel dengan POI bawaan / yang sudah ada (nama mirip & berdekatan, atau satu kategori < 60 m)
-                const dup = gameState.pois.some(p => {
-                    const dLat = Math.abs(p.coords[0] - lat), dLng = Math.abs(p.coords[1] - lng);
-                    if (dLat > 0.004 || dLng > 0.004) return false;
-                    const pn = osmPoiNorm(p.name);
-                    const d = map.distance(p.coords, [lat, lng]);
-                    if (d < 400 && pn && nn && (pn.includes(nn) || nn.includes(pn))) return true;
-                    return d < 60 && p.cat === cat;
-                });
+                const cx = Math.floor(lat / _PG), cy = Math.floor(lng / _PG);
+                let dup = false;
+                for (let gx = cx - 1; gx <= cx + 1 && !dup; gx++) for (let gy = cy - 1; gy <= cy + 1 && !dup; gy++) {
+                    const cell = _poiGrid.get(gx + ':' + gy); if (!cell) continue;
+                    for (const p of cell) {
+                        const dLat = Math.abs(p.coords[0] - lat), dLng = Math.abs(p.coords[1] - lng);
+                        if (dLat > 0.004 || dLng > 0.004) continue;
+                        if (p._nn === undefined) p._nn = osmPoiNorm(p.name);
+                        const pn = p._nn;
+                        const d = map.distance(p.coords, [lat, lng]);
+                        if ((d < 400 && pn && nn && (pn.includes(nn) || nn.includes(pn))) || (d < 60 && p.cat === cat)) { dup = true; break; }
+                    }
+                }
                 if (dup) return;
                 renderPoiMarkerOnMap({ id, name, cat, coords: [lat, lng], demandBoost: boost, rank, kind: kind || undefined, src: 'osm' }, true);
+                _poiGridSync();
                 added++;
             });
             return added;
@@ -11282,11 +11301,13 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
 
         function toggleAlwaysShowRailGuides(forceState = null) {
             gameState.alwaysShowRailGuides = forceState !== null ? forceState : !gameState.alwaysShowRailGuides;
-            const btn = document.getElementById('btn-toggle-always-rail-guides');
-            if (btn) {
-                btn.className = gameState.alwaysShowRailGuides ? 'success' : 'secondary';
-                btn.innerText = gameState.alwaysShowRailGuides ? '🗺️ Rel Jawa: ON' : '🗺️ Peta Rel Jawa';
-            }
+            ['btn-toggle-always-rail-guides', 'btn-rail-java-top'].forEach(id => {
+                const btn = document.getElementById(id);
+                if (btn) {
+                    btn.className = gameState.alwaysShowRailGuides ? 'success' : 'secondary';
+                    btn.innerText = gameState.alwaysShowRailGuides ? '🗺️ Rel Jawa: ON' : '🗺️ Peta Rel Jawa';
+                }
+            });
             if (gameState.alwaysShowRailGuides || gameState.isRailBuilderActive) {
                 refreshRealRailwayGuides(false);
             } else if (realRailwayGuideLayer && map && map.hasLayer(realRailwayGuideLayer)) {

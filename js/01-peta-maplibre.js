@@ -395,7 +395,13 @@
       super(); this._lls = ll || [];
       this.options = Object.assign({ color: '#3388ff', weight: 3, opacity: 1, interactive: true, lineCap: 'round', lineJoin: 'round' }, o || {});
     }
+    // Hasil perapihan garis disimpan (memo): sebelumnya dihitung ulang tiap gaya/lajur berubah -> memuat save & zoom lambat
     _geo() {
+      const o = this.options, key = (o.tidy !== false ? 1 : 0) + '|' + (o.collapse ? 1 : 0) + '|' + (o.dashArray ? 1 : 0) + '|' + ((+o.weight || 0) >= 3 ? 1 : 0) + '|' + (global.perfPrefs && global.perfPrefs.hemat ? 1 : 0);
+      if (this._gc && this._gck === key) return { type: 'Feature', properties: {}, geometry: this._gc };
+      const f = this._geo0(); this._gc = f.geometry; this._gck = key; return f;
+    }
+    _geo0() {
       const tidy = this.options.tidy !== false && !this.options.dashArray && (+this.options.weight || 0) >= 3;
       const conv = a => { const r = a.map(p => { const q = toLL(p); return [q.lng, q.lat]; }); return tidy ? tidyLine(r) : r; };
       const l = this._lls;
@@ -425,7 +431,7 @@
       this._on = true;
     }
     _uninstall() { const gl = this._gl(); if (this._bg) { bgDel(this, gl); this._on = false; return; } if (gl && this._on) { if (gl.getLayer(this._id)) gl.removeLayer(this._id); if (gl.getSource(this._id)) gl.removeSource(this._id); } this._on = false; }
-    setLatLngs(ll) { this._lls = ll; if (this._bg) { this._bf = null; this._bg.dirty = true; bgSchedule(this._gl()); return this; } const gl = this._gl(); if (gl && this._on) { const s = gl.getSource(this._id); if (s) s.setData(this._geo()); } return this; }
+    setLatLngs(ll) { this._lls = ll; this._gc = null; if (this._bg) { this._bf = null; this._bg.dirty = true; bgSchedule(this._gl()); return this; } const gl = this._gl(); if (gl && this._on) { const s = gl.getSource(this._id); if (s) s.setData(this._geo()); } return this; }
     getLatLngs() { return this._lls.map(toLL); }
     setStyle(st) {
       Object.assign(this.options, st);
