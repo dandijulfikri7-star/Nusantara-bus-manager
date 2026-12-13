@@ -407,6 +407,8 @@
     if (tpl) srcMemo = out;
     return Object.assign({ gl, st }, out);
   }
+  // kunci cache tanpa nomor versi OpenFreeMap (sama dengan sw.js: tileKey)
+  const normTile = u => String(u).replace(/^(https:\/\/tiles\.openfreemap\.org\/planet)\/[^\/]+\/(\d+\/\d+\/\d+\.\w+)$/, '$1/$2');
   const urlOfTile = (tpl, t) => tpl.replace('{z}', t[0]).replace('{x}', t[1]).replace('{y}', t[2]).replace('{ratio}', '').replace('{r}', '');
 
   // berkas pendukung peta vektor: style, TileJSON, ikon (sprite) & huruf (glyph) agar nama jalan/kota tetap tampil offline
@@ -442,7 +444,7 @@
     try {
       const c = await caches.open(TILE_CACHE); let have = 0;
       for (let i = 0; i < plan.list.length; i += 60) {
-        const r = await Promise.all(plan.list.slice(i, i + 60).map(t => c.match(urlOfTile(tpl, t), { ignoreVary: true })));
+        const r = await Promise.all(plan.list.slice(i, i + 60).map(async t => { const u = urlOfTile(tpl, t); return (await c.match(normTile(u), { ignoreVary: true })) || (await c.match(u, { ignoreVary: true })); }));
         r.forEach(x => { if (x) have++; });
       }
       return have;
@@ -547,11 +549,12 @@
       let quotaHit = false;
       // ambil satu alamat -> simpan langsung ke cache (tidak bergantung pada service worker). Ulang 2x bila sinyal lemah.
       const grab = async (cache, url, ms2) => {
-        try { if (await cache.match(url, { ignoreVary: true })) return 'have'; } catch (e) {}
+        const key = normTile(url);
+        try { if (await cache.match(key, { ignoreVary: true }) || (key !== url && await cache.match(url, { ignoreVary: true }))) return 'have'; } catch (e) {}
         for (let k = 0; k < 3 && !dl.cancel; k++) {
           try {
             const r = await fetchT(url, ms2);
-            if (r.ok) { try { await cache.put(url, r); } catch (e) { if (e && e.name === 'QuotaExceededError') { quotaHit = true; return 'quota'; } return 'fail'; } return 'new'; }
+            if (r.ok) { try { await cache.put(key, r); } catch (e) { if (e && e.name === 'QuotaExceededError') { quotaHit = true; return 'quota'; } return 'fail'; } return 'new'; }
             if (r.status === 404 || r.status === 403) return 'miss';   // tidak ada (mis. glyph tak dipakai): bukan kegagalan sinyal
           } catch (e) { /* timeout / putus */ }
           await sleep(700 * (k + 1));
