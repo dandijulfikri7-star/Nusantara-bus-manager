@@ -4263,14 +4263,21 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
 
         // Metrik NYATA: penumpang per hari dibanding jumlah penduduk di sekitar halte yang aktif (bukan skor karangan)
         function computeSubsidyMetrics() {
-            const activeStops = gameState.stops.filter(st =>
-                gameState.routes.some(r => r.nodes.some(n => n.type === 'STOP' && n.stopId === st.id))
-            );
+            const _usedStopIds = new Set();
+            gameState.routes.forEach(r => r.nodes.forEach(n => { if (n.type === 'STOP') _usedStopIds.add(n.stopId); }));
+            const activeStops = gameState.stops.filter(st => _usedStopIds.has(st.id));
             // Semua moda: stasiun KA yang dilayani lini, bandara & pelabuhan yang punya rute
-            const activeStations = (gameState.trainStations || []).filter(st =>
-                (gameState.trainLines || []).some(l => (l.nodes || []).some(n => n.type === 'STATION' && n.stationId === st.id)));
+            const _usedStationIds = new Set();
+            (gameState.trainLines || []).forEach(l => (l.nodes || []).forEach(n => { if (n.type === 'STATION') _usedStationIds.add(n.stationId); }));
+            const activeStations = (gameState.trainStations || []).filter(st => _usedStationIds.has(st.id));
             const asR = (gameState.airSea && gameState.airSea.routes) || [];
-            const activeHubs = getAllNonBusStops().filter(x => x.mode !== 'TRAIN' && x.lines > 0);
+            const activeHubs = [];
+            if (gameState.airSea) {
+                const _hubIds = new Set();
+                asR.forEach(r => { _hubIds.add(r.fromId); _hubIds.add(r.toId); });
+                ((gameState.airSea.airports) || []).forEach(h => { if (_hubIds.has(h.id)) activeHubs.push({ coords: hubCoords(h) }); });
+                ((gameState.airSea.ports) || []).forEach(h => { if (_hubIds.has(h.id)) activeHubs.push({ coords: hubCoords(h) }); });
+            }
             const allNodes = activeStops.map(st => ({ coords: st.coords, catchment: st.catchment }))
                 .concat(activeStations.map(st => ({ coords: st.coords })), activeHubs.map(h => ({ coords: h.coords })));
             let servedPop = 0;
@@ -4278,7 +4285,12 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
             allNodes.forEach(st => {
                 const info = st.catchment || computeStopCatchment(st.coords);
                 let near = 0;
-                counted.forEach(c => { if (haversineMeters(c[0], c[1], st.coords[0], st.coords[1]) <= 800) near++; });
+                const _la = st.coords[0], _lo = st.coords[1];
+                for (let ci = 0; ci < counted.length; ci++) {
+                    const c = counted[ci];
+                    if (c[0] - _la > 0.0075 || _la - c[0] > 0.0075) continue; // >800 m dipastikan (selisih lintang)
+                    if (haversineMeters(c[0], c[1], _la, _lo) <= 800) near++;
+                }
                 servedPop += info.catchPop * Math.max(0.15, 1 - 0.35 * near); // kurangi tumpang tindih area halte
                 counted.push(st.coords);
             });
@@ -4476,9 +4488,17 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
         // ==========================================
         // 7. KALKULATOR KEBUTUHAN BUS & JAM OPERASIONAL
         // ==========================================
+        const _tsMinCache = new Map();
         function timeStrToMinutes(tStr) {
-            const [h, m] = (tStr || '05:00').split(':').map(Number);
-            return h * 60 + m;
+            const k = tStr || '05:00';
+            let v = _tsMinCache.get(k);
+            if (v === undefined) {
+                const [h, m] = k.split(':').map(Number);
+                v = h * 60 + m;
+                if (_tsMinCache.size > 500) _tsMinCache.clear();
+                _tsMinCache.set(k, v);
+            }
+            return v;
         }
         function getOperatingDurationMinutes(startStr, endStr) {
             const startMin = timeStrToMinutes(startStr);
@@ -4848,16 +4868,20 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
         function getAllTransitStops() {
             const out = [];
             const sum = (arr) => (arr || []).reduce((a, w) => a + (w.count || 0), 0);
+            const _busLn = new Map();
+            gameState.routes.forEach(r => { const seen = new Set(); r.nodes.forEach(n => { if (n.type === 'STOP' && !seen.has(n.stopId)) { seen.add(n.stopId); let a = _busLn.get(n.stopId); if (!a) _busLn.set(n.stopId, a = []); a.push(r.signageText || r.name); } }); });
+            const _stnLn = new Map();
+            (gameState.trainLines || []).forEach(l => { const seen = new Set(); (l.nodes || []).forEach(n => { if (n.type === 'STATION' && !seen.has(n.stationId)) { seen.add(n.stationId); let a = _stnLn.get(n.stationId); if (!a) _stnLn.set(n.stationId, a = []); a.push(l.name); } }); });
             gameState.stops.forEach(st => {
                 const c = stopCnt(st);
                 const tier = STOP_TIERS[st.tierLevel] || {};
-                const lines = gameState.routes.filter(r => r.nodes.some(n => n.type === 'STOP' && n.stopId === st.id)).map(r => r.signageText || r.name);
+                const lines = (_busLn.get(st.id) || []).slice();
                 const waiting = sum(st.waitingList);
                 out.push({ mode: 'BUS', icon: tier.icon || '🚏', id: st.id, name: st.name, coords: st.coords, waiting, cap: tier.capacity, full: waiting >= (tier.capacity || Infinity),
                     bT: c.bT, aT: c.aT, bY: c.bY, aY: c.aY, lines, sub: tier.name || 'Halte Bus' });
             });
             (gameState.trainStations || []).forEach(st => {
-                const lines = (gameState.trainLines || []).filter(l => (l.nodes || []).some(n => n.type === 'STATION' && n.stationId === st.id)).map(l => l.name);
+                const lines = (_stnLn.get(st.id) || []).slice();
                 const gb = st.coachLength || 0;
                 out.push({ mode: 'TRAIN', icon: '🚉', id: st.id, name: st.name || 'Stasiun', coords: st.coords, waiting: sum(st.waitList),
                     bT: st.boardToday || 0, aT: st.alightToday || 0, bY: st.boardYesterday || 0, aY: st.alightYesterday || 0, lines,
@@ -8590,11 +8614,11 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                 if (uiRefreshCounter % 12 === 0) {
                     maybeUpdateRouteLanes();
                     evaluateCitySubsidy();
-                    { const _fl = document.getElementById('fleet-list'); if (_fl && _fl.offsetParent !== null) renderFleetList(); }
+                    if (uiRefreshCounter % 36 === 0) { const _fl = document.getElementById('fleet-list'); if (_fl && _fl.offsetParent !== null) renderFleetList(); }
                     if (document.getElementById('tab-depots')?.classList.contains('active')) renderDepotsList();
                     if (document.getElementById('tab-subsidy')?.classList.contains('active')) renderSubsidyPanel();
                     if (document.getElementById('tab-finance')?.classList.contains('active')) renderFinancePanel();
-                    if (document.getElementById('tab-routes')?.classList.contains('active')) renderRoutesList();
+                    if (uiRefreshCounter % 36 === 0 && document.getElementById('tab-routes')?.classList.contains('active')) renderRoutesList();
                     if (gameState.inspectingStopId) refreshStopInspectorContent();
                     refreshTrainStationPaxBox();
                     refreshTrainInspector();
@@ -15764,17 +15788,21 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
             gameState._lastTrainSpawnClock = now;
             if (dt < 0) dt += 1440;
             if (dt <= 0 || dt > 30) return;
+            const _stById = new Map();
+            (gameState.trainStations || []).forEach(x => { if (!_stById.has(x.id)) _stById.set(x.id, x); });
+            const _lineHasTrain = new Set(), _lineEnding = new Set();
+            (gameState.trains || []).forEach(t => { _lineHasTrain.add(t.lineId); if (t.opState === 'OPERATING' && t.endingService) _lineEnding.add(t.lineId); });
             (gameState.trainLines || []).forEach(line => {
                 const stIds = [...new Set((line.nodes || []).filter(n => n.type === 'STATION').map(n => n.stationId))];
                 const op = isWithinOperatingHours(now, line.startTime, line.endTime);
-                const hasTrain = (gameState.trains || []).some(t => t.lineId === line.id);
+                const hasTrain = _lineHasTrain.has(line.id);
                 stIds.forEach(id => {
-                    const st = (gameState.trainStations || []).find(s => s.id === id);
+                    const st = _stById.get(id);
                     if (!st) return;
                     st.waitList = st.waitList || [];
                     if (!op || !hasTrain) {
                         // Penumpang tetap menunggu selama masih ada kereta yang menyelesaikan rute
-                        const stillServing = (gameState.trains || []).some(t => t.lineId === line.id && t.opState === 'OPERATING' && t.endingService);
+                        const stillServing = _lineEnding.has(line.id);
                         if (!op && !stillServing) st.waitList = st.waitList.filter(w => w.lineId !== line.id);
                         return;
                     }

@@ -142,15 +142,42 @@
     }
     addTo(t) { t.addLayer(this); return this; }
     remove() { if (this._group) this._group.removeLayer(this); else this._remove(); return this; }
+    _fastXform(o, n) {
+      try {
+        if (o.className !== n.className || String(o.iconSize) !== String(n.iconSize) || String(o.iconAnchor) !== String(n.iconAnchor)) return false;
+        const a = o.html, b = n.html;
+        if (typeof a !== 'string' || typeof b !== 'string') return false;
+        const inner = this._inner, root = inner && inner.firstElementChild;
+        if (!root || inner.childElementCount !== 1) return false;
+        const ia = a.indexOf('>'), ib = b.indexOf('>');
+        if (ia < 0 || ia !== a.indexOf('>') || ib < 0) return false;
+        // bagian setelah tag pembuka harus persis sama
+        if (a.slice(ia) !== b.slice(ib)) return false;
+        const ta = a.slice(0, ia), tb = b.slice(0, ib);
+        const nrm = t => t.replace(/rotate\(-?[\d.]+deg\)/g, 'rotate(#)').replace(/translateY\(-?[\d.]+px\)/g, 'translateY(#)');
+        if (nrm(ta) !== nrm(tb)) return false;
+        const m = /transform:\s*([^;"]*)/.exec(tb);
+        if (!m) return false;
+        root.style.transform = m[1].trim();
+        return true;
+      } catch (e) { return false; }
+    }
     setIcon(ic) {
       // hemat: ikon yang isinya persis sama tidak perlu menggambar ulang DOM (dipanggil tiap tick oleh bus/kereta/armada)
       const o = this._icon && this._icon.options, n = ic && ic.options;
       const same = !!(o && n && o.html === n.html && o.className === n.className && String(o.iconSize) === String(n.iconSize) && String(o.iconAnchor) === String(n.iconAnchor));
       this._icon = ic;
       if (this._gm) {
+        // marker di luar layar: ikon baru cukup dicatat, digambar saat marker kembali terlihat (hasil di layar sama persis)
+        if (!same && this._off) { this._icDirty = true; return this; }
         // gambar baru harus menempel di posisi terbaru (kalau tidak, kereta "meliuk di tempat")
         if (this._stale) { this._stale = false; this._gm.setLngLat([this._ll.lng, this._ll.lat]); }
-        if (!same) this._paint();
+        if (!same || this._icDirty) {
+          // jalur cepat: bila beda ikon HANYA sudut putar/geser pada elemen pertama (mis. bus/kereta menikung), cukup ubah style-nya
+          // (tidak perlu membongkar & membuat ulang DOM). Hasil di layar identik.
+          if (!this._icDirty && o && n && this._fastXform(o, n)) return this;
+          this._icDirty = false; this._paint();
+        }
       }
       return this;
     }
@@ -163,7 +190,7 @@
         const sz = this._icon.options.iconSize, big = sz && (Array.isArray(sz) ? sz[0] : sz.x) > 60;
         if (!big && m && m._vb && !m._inVB(this._ll)) {
           if (this._off) this._stale = true; else { this._off = true; this._stale = false; this._gm.setLngLat([this._ll.lng, this._ll.lat]); }
-        } else { this._off = false; this._stale = false; this._gm.setLngLat([this._ll.lng, this._ll.lat]); }
+        } else { this._off = false; this._stale = false; this._gm.setLngLat([this._ll.lng, this._ll.lat]); if (this._icDirty) { this._icDirty = false; this._paint(); } }
       }
       if (this._ptip) this._ptip.setLatLng(this._ll);
       return this;
@@ -516,7 +543,7 @@
         try {
           const b = gl.getBounds(), w = b.getWest(), e2 = b.getEast(), s = b.getSouth(), n = b.getNorth();
           const px = (e2 - w) * 0.3, py = (n - s) * 0.3; this._vb = [s - py, w - px, n + py, e2 + px];
-          this._reg.forEach(l => { if (l._stale && l._gm && this._inVB(l._ll)) { l._stale = false; l._off = false; l._gm.setLngLat([l._ll.lng, l._ll.lat]); } });
+          this._reg.forEach(l => { if ((l._stale || l._icDirty) && l._gm && this._inVB(l._ll)) { l._stale = false; l._off = false; l._gm.setLngLat([l._ll.lng, l._ll.lat]); if (l._icDirty) { l._icDirty = false; l._paint(); } } });
         } catch (e) {}
       };
       let vbRaf = 0;
