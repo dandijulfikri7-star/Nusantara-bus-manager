@@ -21,6 +21,35 @@
     }
   } catch (e) {}
 
+  // ---------- 0b. Profiler beban (aktif saat Indikator Performa dinyalakan) ----------
+  // Mengukur total ms/detik yang dipakai tiap fungsi utama -> terlihat bagian mana yang membuat FPS turun.
+  const profAcc = {}; let profOn = false;
+  const PROF_FUNCS = ['simulateTick', 'updateHUD', 'animateWalkingTransitPassengers', 'animateConnectors', 'maybeUpdateRouteLanes', 'evaluateCitySubsidy',
+    'renderFleetList', 'renderRoutesList', 'refreshTrainInspector', 'refreshTrainStationPaxBox', 'refreshAllBusesVisual', 'refreshAllStopsVisual',
+    'refreshAllTrainsVisual', 'refreshAllPoisVisual', 'refreshAllDepotVisuals', 'refreshStationTransitBubbles', 'refreshRealRailwayGuides', 'refreshConnectorIcons'];
+  function profWrap(name, getFn, setFn) {
+    try {
+      const f = getFn(); if (typeof f !== 'function' || f.__prof) return;
+      const w = function () { const t = performance.now(); try { return f.apply(this, arguments); } finally { const a = profAcc[name] || (profAcc[name] = { ms: 0, n: 0 }); a.ms += performance.now() - t; a.n++; } };
+      w.__prof = 1; setFn(w);
+    } catch (e) {}
+  }
+  function profStart() {
+    if (profOn) return; profOn = true;
+    PROF_FUNCS.forEach(n => profWrap(n, () => window[n], w => { window[n] = w; }));
+    try {
+      const MP = Object.getPrototypeOf(L.marker([0, 0]));
+      ['setLatLng', 'setIcon'].forEach(n => profWrap('marker.' + n, () => MP[n], w => { MP[n] = w; }));
+    } catch (e) {}
+    try { if (window.PerformanceObserver) new PerformanceObserver(l => { l.getEntries().forEach(e => { const a = profAcc['longtask'] || (profAcc['longtask'] = { ms: 0, n: 0 }); a.ms += e.duration; a.n++; }); }).observe({ entryTypes: ['longtask'] }); } catch (e) {}
+  }
+  function profReport(secs) {
+    const rows = Object.keys(profAcc).filter(k => k !== 'longtask').map(k => [k, profAcc[k].ms / secs, profAcc[k].n / secs]).sort((a, b) => b[1] - a[1]).slice(0, 4);
+    const lt = profAcc['longtask'] ? Math.round(profAcc['longtask'].ms / secs) : 0;
+    Object.keys(profAcc).forEach(k => { profAcc[k].ms = 0; profAcc[k].n = 0; });
+    return rows.filter(r => r[1] >= 1).map(r => r[0].replace('marker.', 'm.') + ' ' + Math.round(r[1]) + 'ms/d').join(' • ') + (lt ? '\nmacet total ' + lt + 'ms/d' : '');
+  }
+
   // ---------- 1. Sembunyikan ikon menumpuk (halte & POI) + lapisan peta ----------
   const CELL = 30; // px: ikon yang jatuh di kotak yang sama dianggap menumpuk
   // Zoom jauh: hanya halte/stasiun UJUNG rute (awal & akhir tiap lini) yang tampil. Zoom dekat: semua.
@@ -163,12 +192,14 @@
     frames++;
     if (t - last >= 1000) {
       if (!fpsEl) { fpsEl = document.createElement('div'); fpsEl.style.cssText = 'position:fixed; left:6px; bottom:6px; z-index:99990; background:rgba(2,6,23,.85); color:#4ade80; font:600 10px monospace; padding:3px 6px; border-radius:6px; pointer-events:none;'; document.body.appendChild(fpsEl); }
-      const fps = Math.round(frames * 1000 / (t - last));
+      const fps = Math.round(frames * 1000 / (t - last)); profStart();
       const mem = performance.memory ? ` • RAM ${Math.round(performance.memory.usedJSHeapSize / 1048576)} MB` : '';
       let vis = 0; try { map._reg.forEach(l => { if (l._el && l._el.style.visibility !== 'hidden' && map._inVB(l._ll)) vis++; }); } catch (e) {}
       fpsEl.style.color = fps >= 45 ? '#4ade80' : fps >= 25 ? '#facc15' : '#f87171';
       const ld = perfT.loadMs != null ? ` • muat ${(perfT.loadMs / 1000).toFixed(1)}s` : '', pd = perfT.idleMs != null ? ` • peta ${(perfT.idleMs / 1000).toFixed(1)}s` : (perfT.loadMs != null ? ' • peta…' : '');
-      fpsEl.textContent = `${fps} FPS${mem} • ${vis} ikon${ld}${pd}`;
+      const pr = profReport(Math.max(0.5, (t - last) / 1000));
+      fpsEl.textContent = `${fps} FPS${mem} • ${vis} ikon${ld}${pd}` + (pr ? '\n' + pr : '');
+      fpsEl.style.whiteSpace = 'pre-line'; fpsEl.style.maxWidth = '92vw';
       frames = 0; last = t;
     }
     requestAnimationFrame(fpsLoop);
