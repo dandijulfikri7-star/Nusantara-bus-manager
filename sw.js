@@ -2,14 +2,14 @@
    - File game: saat online ambil terbaru, tetapi sinyal lemah (>1,8 dtk) langsung pakai salinan tersimpan.
    - Potongan peta, font peta, ikon: cache-first (alamatnya berversi, tidak berubah) -> tidak menunggu jaringan.
    - Cache peta TIDAK ikut terhapus saat versi game naik (unduhan peta pengguna aman). */
-const VERSION = 'nt-v17';
+const VERSION = 'nt-v19';
 const SHELL_CACHE = VERSION + '-shell';
 const TILE_CACHE = 'nt-tiles', IMG_CACHE = 'nt-img', LIB_CACHE = 'nt-lib', STYLE_CACHE = 'nt-style';
 const SHELL = [
   './', './index.html', './css/style.css', './manifest.json', './assets/icon.png', './assets/icon-192.png', './assets/icon-512.png',
   './js/00-sinyal-lemah.js', './js/00-penyimpanan.js', './js/01-peta-maplibre.js', './js/02-game-inti.js', './js/03-intro-maskot.js',
   './js/04-label-stasiun.js', './js/05-pengaturan-garis.js', './js/06-tutorial-achievement.js', './js/07-pilih-jenis-trayek.js',
-  './js/08-jaringan-inbox.js', './js/10-performa-offline.js', './js/11-diagram-rute.js', './js/12-jangkauan-halte.js', './js/13-tarif-integrasi.js', './js/14-rel-perbaikan.js', './js/15-hangar-perawatan.js', './js/16-rel-tanjakan.js', './js/17-pilihan-peta.js',
+  './js/08-jaringan-inbox.js', './js/10-performa-offline.js', './js/11-diagram-rute.js', './js/12-jangkauan-halte.js', './js/13-tarif-integrasi.js', './js/14-rel-perbaikan.js', './js/15-hangar-perawatan.js', './js/16-rel-tanjakan.js', './js/17-pilihan-peta.js', './js/18-peta-file.js',
   './js/maplibre-gl.js', './css/maplibre-gl.css'
 ];
 const LIBS = ['https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js', 'https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css'];
@@ -38,8 +38,27 @@ self.addEventListener('activate', e => {
     // hapus cache versi lama (nt-v3-*, nt-apk-N-*); cache tetap nt-tiles/nt-style/nt-lib/nt-img TIDAK disentuh
     await Promise.all(keys.filter(k => /^nt-(v|apk-)\d+-/.test(k) && k !== SHELL_CACHE).map(k => caches.delete(k)));
     await self.clients.claim();
+    await migrateTiles();   // ubah kunci potongan lama (berversi) menjadi kunci tanpa versi
   })());
 });
+
+// OpenFreeMap menaruh nomor versi (tanggal) di alamat potongan: /planet/20260101_001001_pt/{z}/{x}/{y}.pbf.
+// Versi itu berganti berkala -> potongan yang sudah diunduh "tidak dikenali" lagi dan peta jadi kosong.
+// Solusi: simpan & cari potongan dengan kunci TANPA versi: /planet/{z}/{x}/{y}.pbf
+const VER_TILE = /^(https:\/\/tiles\.openfreemap\.org\/planet)\/[^\/]+\/(\d+\/\d+\/\d+\.\w+)$/;
+function tileKey(url) { const m = VER_TILE.exec(String(url).split('?')[0]); return m ? m[1] + '/' + m[2] : url; }
+async function migrateTiles() {
+  try {
+    const c = await caches.open(TILE_CACHE);
+    for (const rq of await c.keys()) {
+      const k = tileKey(rq.url);
+      if (k === rq.url) continue;
+      const r = await c.match(rq);
+      if (r) { if (!(await c.match(k))) await c.put(k, r); }
+      await c.delete(rq);
+    }
+  } catch (err) {}
+}
 
 const putCount = {};
 async function trim(name, max) {
@@ -66,6 +85,16 @@ async function cacheFirst(req, name, max) {
   if (hit) return hit;
   const res = await fetchTimeout(req, NET_TIMEOUT);
   store(c, req, res, name, max);
+  return res;
+}
+async function tileFirst(req) {
+  const c = await caches.open(TILE_CACHE);
+  const key = tileKey(req.url);
+  let hit = await c.match(key, { ignoreVary: true });
+  if (!hit && key !== req.url) hit = await c.match(req, { ignoreVary: true });   // salinan lama yang belum dimigrasi
+  if (hit) return hit;
+  const res = await fetchTimeout(req, NET_TIMEOUT);
+  if (res && (res.ok || res.type === 'opaque')) { c.put(key, res.clone()).then(() => trim(TILE_CACHE, LIMITS.tiles)).catch(() => {}); }
   return res;
 }
 async function staleWhileRevalidate(req, name, max) {
@@ -102,7 +131,7 @@ self.addEventListener('fetch', e => {
   if (/server\.arcgisonline\.com/.test(u.host)) return e.respondWith(cacheFirst(req, TILE_CACHE, LIMITS.tiles));   // citra satelit (alamat berversi per tile)
   if (/openfreemap\.org|tile\.openstreetmap\.org/.test(u.host)) {
     // potongan peta, font (glyph) & ikon: alamat berversi -> cache-first. Style & TileJSON: stale-while-revalidate.
-    if (TILE_EXT.test(u.pathname)) return e.respondWith(cacheFirst(req, TILE_CACHE, LIMITS.tiles));
+    if (TILE_EXT.test(u.pathname)) return e.respondWith(tileFirst(req));
     return e.respondWith(staleWhileRevalidate(req, STYLE_CACHE, LIMITS.style));
   }
   if (/upload\.wikimedia\.org/.test(u.host)) return e.respondWith(cacheFirst(req, IMG_CACHE, LIMITS.img));
