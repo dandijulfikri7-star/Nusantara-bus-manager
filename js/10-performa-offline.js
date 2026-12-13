@@ -26,7 +26,8 @@
   const profAcc = {}; let profOn = false;
   const PROF_FUNCS = ['simulateTick', 'updateHUD', 'animateWalkingTransitPassengers', 'animateConnectors', 'maybeUpdateRouteLanes', 'evaluateCitySubsidy',
     'renderFleetList', 'renderRoutesList', 'refreshTrainInspector', 'refreshTrainStationPaxBox', 'refreshAllBusesVisual', 'refreshAllStopsVisual',
-    'refreshAllTrainsVisual', 'refreshAllPoisVisual', 'refreshAllDepotVisuals', 'refreshStationTransitBubbles', 'refreshRealRailwayGuides', 'refreshConnectorIcons'];
+    'refreshAllTrainsVisual', 'refreshAllPoisVisual', 'refreshAllDepotVisuals', 'refreshStationTransitBubbles', 'refreshRealRailwayGuides', 'refreshConnectorIcons',
+    'simulateTrainTick', 'simulateAirSeaTick', 'updateTabBadges', 'getTodayFinancialTotals', 'checkBusWaitingAtLevelCrossing', 'spawnWaitingPassengersAtStops'];
   function profWrap(name, getFn, setFn) {
     try {
       const f = getFn(); if (typeof f !== 'function' || f.__prof) return;

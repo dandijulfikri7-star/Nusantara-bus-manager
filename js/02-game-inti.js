@@ -361,7 +361,7 @@ function buildBusDetailIcon(bus, isOperating, zoom) {
         className: 'bus-map-marker bus-top-marker veh-real',
         html: `<div class="bus-top-wrap" style="width:${S}px;height:${S}px;opacity:${opOpacity}">
             <div class="veh-hit veh-hit-dot"></div>
-            <div class="bus-top-rot veh-hit" style="width:${lenPx}px;height:${hPx}px;margin:-${(hPx / 2).toFixed(1)}px 0 0 -${(lenPx / 2).toFixed(1)}px;transform:rotate(${heading.toFixed(1)}deg)">
+            <div class="bus-top-rot veh-hit" style="width:${lenPx}px;height:${hPx}px;margin:-${(hPx / 2).toFixed(1)}px 0 0 -${(lenPx / 2).toFixed(1)}px;transform:rotate(${Math.round(heading / 2) * 2}deg)">
                 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${spr.L} ${spr.h}" width="${lenPx}" height="${hPx}" style="overflow:visible;display:block">${spr.svg}${sign}</svg>
             </div>
             ${showBadge ? `<div class="bus-pax-badge bus-top-badge" style="top:${Math.round(S / 2 + hPx / 2 * 0.9)}px;color:${stateColor};">${sigTxt}${badgeTxt}</div>` : ''}
@@ -543,7 +543,7 @@ function buildTrainDetailIcon(trainObj, line, zoom) {
     return L.divIcon({
         className: 'train-map-marker veh-real',
         html: `<div class="bus-top-wrap" style="width:${S}px;height:${S}px">
-            <div class="bus-top-rot veh-hit" style="width:${lenPx}px;height:${hPx}px;margin:-${(hPx / 2).toFixed(1)}px 0 0 -${(lenPx / 2).toFixed(1)}px;transform:rotate(${heading.toFixed(1)}deg) translateY(${latShift}px);${alert ? `filter:drop-shadow(0 0 3px ${alert});` : ''}">
+            <div class="bus-top-rot veh-hit" style="width:${lenPx}px;height:${hPx}px;margin:-${(hPx / 2).toFixed(1)}px 0 0 -${(lenPx / 2).toFixed(1)}px;transform:rotate(${Math.round(heading / 2) * 2}deg) translateY(${latShift}px);${alert ? `filter:drop-shadow(0 0 3px ${alert});` : ''}">
                 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${TL} ${H + wall + 2}" width="${lenPx}" height="${hPx}" preserveAspectRatio="none" style="overflow:visible;display:block">${s}</svg>
             </div></div>`,
         iconSize: [S, S],
@@ -1605,7 +1605,16 @@ function buildTrainDetailIcon(trainObj, line, zoom) {
             const o = {}; TIME_BANDS.forEach(tb => { o[tb.id] = v; }); return o;
         }
 
+        // Memo sementara: aktif HANYA selama satu simulateTick (dibuang setelahnya), jadi edit pemain selalu terbaca.
+        let _simMemo = null;
         function getRouteActiveBandSetting(route, gameMinutes = gameState.gameMinutes) {
+            const M = _simMemo;
+            if (M) { const c = M.band.get(route); if (c && c.gm === gameMinutes) return c.v; }
+            const v = _getRouteActiveBandSettingRaw(route, gameMinutes);
+            if (M) M.band.set(route, { gm: gameMinutes, v });
+            return v;
+        }
+        function _getRouteActiveBandSettingRaw(route, gameMinutes) {
             const band = getTimeBandByMinutes(gameMinutes);
             const mode = route.dispatchMode || 'HEADWAY';
             const sched = getRouteBandMode(route) === 'DAY'
@@ -2146,8 +2155,10 @@ function buildTrainDetailIcon(trainObj, line, zoom) {
             let bestDist = Infinity;
             gameState.depots.forEach(dep => {
                 const meta = getDepotTypeMeta(dep.typeId);
-                const parkedCount = gameState.buses.filter(b => b.homeDepotId === dep.id).length + (gameState.storedFleet || []).filter(s => s.kind === 'BUS' && s.depotId === dep.id).length;
-                if (excludeFull && parkedCount >= meta.capacity) return;
+                if (excludeFull) {
+                    const parkedCount = gameState.buses.filter(b => b.homeDepotId === dep.id).length + (gameState.storedFleet || []).filter(s => s.kind === 'BUS' && s.depotId === dep.id).length;
+                    if (parkedCount >= meta.capacity) return;
+                }
                 const d = map ? map.distance(targetCoords, dep.coords) : 0;
                 if (d < bestDist) {
                     bestDist = d;
@@ -3370,11 +3381,14 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
             const zoom = map.getZoom();
             const bounds = map.getBounds();
 
+            const _latDeg = WALKING_RADIUS_METERS / 110000 * 1.1;
             gameState.pois.forEach(poi => {
                 const isTransitHubPoi = ['STATION', 'TERMINAL', 'AIRPORT'].includes(poi.cat);
                 let nearestStop = null;
                 let minDist = Infinity;
+                const _lngDeg = _latDeg / Math.max(0.2, Math.cos(poi.coords[0] * Math.PI / 180));
                 gameState.stops.forEach(s => {
+                    if (Math.abs(s.coords[0] - poi.coords[0]) > _latDeg || Math.abs(s.coords[1] - poi.coords[1]) > _lngDeg) return;
                     const d = map.distance(poi.coords, s.coords);
                     if (d <= WALKING_RADIUS_METERS && d < minDist) {
                         minDist = d;
@@ -4012,7 +4026,7 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
             icon.innerText = show ? '▾ Sembunyikan' : '▸ Tampilkan Form';
         }
 
-        function updateTabBadges() {
+        function updateTabBadges(totPre) {
             try { updateHubBadges(); } catch (e) {}
             const rBadge = document.getElementById('tab-badge-routes');
             if (rBadge) rBadge.innerText = gameState.routes.length;
@@ -4033,7 +4047,7 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
 
             const finBadge = document.getElementById('tab-badge-finance');
             if (finBadge) {
-                const net = getTodayFinancialTotals().netOperating;
+                const net = (totPre || getTodayFinancialTotals()).netOperating;
                 finBadge.innerText = net >= 0 ? '+Untung' : '-Rugi';
                 finBadge.className = 'tab-badge' + (net < 0 ? ' alert' : '');
             }
@@ -7920,7 +7934,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                 const h = dims.heightPx;
                 return L.divIcon({
                     className: 'bus-map-marker',
-                    html: `<div class="bus-compact-box" style="width:${w}px; height:${h}px; background:${sigBg}; opacity:${opOpacity}; transform:rotate(${heading.toFixed(1)}deg);"></div>`,
+                    html: `<div class="bus-compact-box" style="width:${w}px; height:${h}px; background:${sigBg}; opacity:${opOpacity}; transform:rotate(${Math.round(heading / 2) * 2}deg);"></div>`,
                     iconSize: [w, h],
                     iconAnchor: [w / 2, h / 2]
                 });
@@ -8348,10 +8362,11 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
         function getTodayFinancialTotals() {
             const ft = gameState.financeToday;
             const totalIn = (ft.ticketRev || 0) + (ft.subsidyTicketRev || 0) + (ft.dailyGrantRev || 0);
-            const estMaint = gameState.buses.reduce((acc, b) => acc + Math.round(b.model.dailyMaint * getModeConfig().opexMult), 0)
-                + (gameState.trains || []).reduce((acc, t) => acc + Math.round((t.dailyMaint || (t.model && t.model.baseMaint) || 0) * getModeConfig().opexMult), 0)
-                + ((gameState.airSea && gameState.airSea.vehicles) || []).reduce((acc, v) => acc + Math.round(airSeaDailyMaint(getAirSeaModel(v.modelId)) * getModeConfig().opexMult), 0)
-                + ((gameState.airSea && gameState.airSea.airports) || []).reduce((acc, ap) => acc + (ap.terminal ? airportHangarUpkeep(ap, getModeConfig().opexMult) : 0), 0);
+            const _ox = getModeConfig().opexMult;
+            const estMaint = gameState.buses.reduce((acc, b) => acc + Math.round(b.model.dailyMaint * _ox), 0)
+                + (gameState.trains || []).reduce((acc, t) => acc + Math.round((t.dailyMaint || (t.model && t.model.baseMaint) || 0) * _ox), 0)
+                + ((gameState.airSea && gameState.airSea.vehicles) || []).reduce((acc, v) => acc + Math.round(airSeaDailyMaint(getAirSeaModel(v.modelId)) * _ox), 0)
+                + ((gameState.airSea && gameState.airSea.airports) || []).reduce((acc, ap) => acc + (ap.terminal ? airportHangarUpkeep(ap, _ox) : 0), 0);
             const estGrant = gameState.subsidyStats.dailyGrantRp || 0;
             const totalOut = (ft.fuelExpense || 0) + (ft.serviceExpense || 0) + (ft.infraExpense || 0) + estMaint;
             const projectedIn = totalIn + estGrant;
@@ -8612,6 +8627,13 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
         }
 
         function getRequiredActiveBusesForHeadway(route, gameMinutes = gameState.gameMinutes) {
+            const M = _simMemo;
+            if (M) { const c = M.req.get(route); if (c && c.gm === gameMinutes) return c.v; }
+            const v = _getRequiredActiveBusesForHeadwayRaw(route, gameMinutes);
+            if (M) M.req.set(route, { gm: gameMinutes, v });
+            return v;
+        }
+        function _getRequiredActiveBusesForHeadwayRaw(route, gameMinutes) {
             const bandSetting = getRouteActiveBandSetting(route, gameMinutes);
             if (bandSetting.targetUnits <= 0 || bandSetting.headwayMin >= 999) {
                 return 0;
@@ -8819,12 +8841,8 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
 
         // Gerak deadhead berbasis JARAK (interpolasi di dalam ruas) agar bus tidak macet di ruas panjang
         function advanceDeadhead(bus, path, stepKm) {
-            let total = 0;
-            const segs = [];
-            for (let i = 0; i < path.length - 1; i++) {
-                const d = map.distance(path[i], path[i + 1]) / 1000;
-                segs.push(d); total += d;
-            }
+            const _pc = getPathSegKm(path);
+            const segs = _pc.seg, total = _pc.total;
             bus.deadheadTravelKm = (bus.deadheadTravelKm || 0) + stepKm;
             if (total <= 0.0005 || bus.deadheadTravelKm >= total) {
                 bus.deadheadProgress = 1;
@@ -8889,6 +8907,17 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
         }
 
         function simulateTick() {
+            _simMemo = { band: new Map(), req: new Map(), depots: null, xing: null };
+            try { _refreshElevCacheSig(); return _simulateTickCore(); }
+            finally { _simMemo = null; }
+        }
+        function _simDepotById(id) {
+            const M = _simMemo;
+            if (!M) return (gameState.depots || []).find(d => d.id === id);
+            if (!M.depots) { M.depots = new Map(); (gameState.depots || []).forEach(d => M.depots.set(d.id, d)); }
+            return M.depots.get(id);
+        }
+        function _simulateTickCore() {
             if (Number(gameState.speed) === 60) {
                 const now = new Date();
                 gameState.gameMinutes = now.getHours() * 60 + now.getMinutes() + now.getSeconds() / 60;
@@ -8991,7 +9020,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                     const nearest = findNearestDepotWithSpace(path[0], true);
                     if (nearest) bus.homeDepotId = nearest.id;
                 }
-                const homeDepot = (gameState.depots || []).find(d => d.id === bus.homeDepotId) || findNearestDepotWithSpace(path[0], false);
+                const homeDepot = _simDepotById(bus.homeDepotId) || findNearestDepotWithSpace(path[0], false);
                 const busRankInRoute = Math.max(0, bus.route.assignedBuses.indexOf(bus));
                 const withinHours = isWithinOperatingHours(gameState.gameMinutes, bus.route.startTime, bus.route.endTime);
                 const needsMaintenance = bus.condition < 35;
@@ -10822,46 +10851,59 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
             return { boarded: boardedCount, alighted: alightedCount };
         }
 
+        // HUD (pembatasan frekuensi sudah ada di 05-pengaturan-garis.js). Teks hanya ditulis ke DOM bila berubah
+        // (menulis innerText/innerHTML tiap tick memicu hitung ulang tata letak di HP).
+        let _badgeLast = 0;
+        function _hudTxt(id, v) {
+            const el = document.getElementById(id);
+            if (el && el.textContent !== v) el.textContent = v;
+            return el;
+        }
         function updateHUD() {
+            const now = performance.now();
             const moneyJt = gameState.money / 1000000;
             const moneyEl = document.getElementById('hud-money');
-            moneyEl.innerText = moneyJt >= 1000 ? `Rp ${(moneyJt/1000).toFixed(2)} M` : `Rp ${moneyJt.toFixed(1)} Jt`;
-            moneyEl.className = 'stat-val ' + (gameState.money >= 0 ? 'money' : 'expense');
+            const moneyTxt = moneyJt >= 1000 ? `Rp ${(moneyJt/1000).toFixed(2)} M` : `Rp ${moneyJt.toFixed(1)} Jt`;
+            if (moneyEl.textContent !== moneyTxt) moneyEl.textContent = moneyTxt;
+            const moneyCls = 'stat-val ' + (gameState.money >= 0 ? 'money' : 'expense');
+            if (moneyEl.className !== moneyCls) moneyEl.className = moneyCls;
 
-            const modeTagEl = document.getElementById('hud-mode-tag');
-            if (modeTagEl) modeTagEl.innerText = `[${gameState.gameMode}]`;
+            _hudTxt('hud-mode-tag', `[${gameState.gameMode}]`);
 
             const totFin = getTodayFinancialTotals();
             const netEl = document.getElementById('hud-net-today');
             if (netEl) {
                 const absNet = Math.abs(Math.round(totFin.netOperating));
                 const netStr = absNet >= 1000000 ? `Rp ${(absNet/1000000).toFixed(2)} Jt` : `Rp ${(absNet/1000).toFixed(0)} rb`;
-                netEl.innerText = `${totFin.netOperating >= 0 ? '+' : '-'}${netStr}`;
-                netEl.style.color = totFin.netOperating >= 0 ? '#4ade80' : '#f87171';
+                const netTxt = `${totFin.netOperating >= 0 ? '+' : '-'}${netStr}`;
+                if (netEl.textContent !== netTxt) netEl.textContent = netTxt;
+                const netCol = totFin.netOperating >= 0 ? '#4ade80' : '#f87171';
+                if (netEl._col !== netCol) { netEl._col = netCol; netEl.style.color = netCol; }
             }
-            document.getElementById('hud-pax').innerText = gameState.passengers.toLocaleString('id-ID');
+            _hudTxt('hud-pax', gameState.passengers.toLocaleString('id-ID'));
             const totalUnits = gameState.buses.length + (gameState.trains || []).length;
-            document.getElementById('hud-fleet').innerText = `${totalUnits} Unit`;
+            _hudTxt('hud-fleet', `${totalUnits} Unit`);
 
             const d = getCurrentGameDateObj();
             const hrs = Math.floor(gameState.gameMinutes / 60).toString().padStart(2, '0');
             const mins = Math.floor(gameState.gameMinutes % 60).toString().padStart(2, '0');
-            document.getElementById('hud-time').innerText = `${HARI_ID[d.getDay()]}, ${d.getDate()} ${BULAN_ID[d.getMonth()]} ${d.getFullYear()} • ${hrs}:${mins}`;
-            const _clk = document.getElementById('hud-clock'); if (_clk) _clk.innerText = `${hrs}:${mins}`;
-            const _ds = document.getElementById('hud-date-short'); if (_ds) _ds.innerText = `${HARI_ID[d.getDay()]}, ${d.getDate()} ${BULAN_ID[d.getMonth()]}`;
-            const _pk = document.getElementById('hud-peek-text'); if (_pk) _pk.innerText = `${moneyEl.innerText} • ${hrs}:${mins}`;
+            _hudTxt('hud-time', `${HARI_ID[d.getDay()]}, ${d.getDate()} ${BULAN_ID[d.getMonth()]} ${d.getFullYear()} • ${hrs}:${mins}`);
+            _hudTxt('hud-clock', `${hrs}:${mins}`);
+            _hudTxt('hud-date-short', `${HARI_ID[d.getDay()]}, ${d.getDate()} ${BULAN_ID[d.getMonth()]}`);
+            _hudTxt('hud-peek-text', `${moneyTxt} • ${hrs}:${mins}`);
 
             // Perbarui Pill Hari Besar & Waktu Seharian (Pagi/Siang/Sore/Malam/Dini Hari) di Header Kanan Atas
             const hInfo = getActiveHolidayAndMultiplier();
             const tbInfo = getTimeBandByMinutes(gameState.gameMinutes);
             const combinedMult = (hInfo.mult * tbInfo.demandMult).toFixed(2);
-            document.getElementById('holiday-hud-icon').innerText = hInfo.icon;
+            _hudTxt('holiday-hud-icon', hInfo.icon);
             const hudPillTextEl = document.getElementById('holiday-hud-text');
             if (hudPillTextEl) {
-                hudPillTextEl.innerHTML = `<span class="demand-pill-main">${tbInfo.label} (${tbInfo.demandMult.toFixed(2)}x) • Total ${combinedMult}x</span>` +
+                const pillHtml = `<span class="demand-pill-main">${tbInfo.label} (${tbInfo.demandMult.toFixed(2)}x) • Total ${combinedMult}x</span>` +
                     `<span class="demand-pill-sub">${hInfo.title} (${hInfo.mult.toFixed(2)}x)</span>`;
+                if (hudPillTextEl._h !== pillHtml) { hudPillTextEl._h = pillHtml; hudPillTextEl.innerHTML = pillHtml; }
             }
-            updateTabBadges();
+            if (now - _badgeLast > 1000) { _badgeLast = now; updateTabBadges(totFin); }
         }
 
         const SPEED_LEVELS = [
@@ -15470,7 +15512,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
 
             return L.divIcon({
                 className: 'train-map-marker',
-                html: `<div class="train-rect-vehicle" style="width:${w}px; height:${h}px; background:${col}; border-color:${borderCol}; transform:rotate(${heading.toFixed(1)}deg) translateY(${latShift}px);"></div>`,
+                html: `<div class="train-rect-vehicle" style="width:${w}px; height:${h}px; background:${col}; border-color:${borderCol}; transform:rotate(${Math.round(heading / 2) * 2}deg) translateY(${latShift}px);"></div>`,
                 iconSize: [w, h],
                 iconAnchor: [w / 2, h / 2]
             });
@@ -15570,7 +15612,38 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
         // 3. Sinyal Blok 3-Aspek (Hijau / Kuning / Merah) mencegah tabrakan antar kereta
         // 4. Deteksi kereta di Elevasi 0 untuk membuat bus menunggu di perlintasan sebidang
         // ==========================================
+        // Elevasi kereta dulu memindai SEMUA titik rel tiap dipanggil (beberapa kali per kereta per tick). Kini di-cache per
+        // (lini, posisi) dan dibuang otomatis bila rel/lini/stasiun berubah (tanda tangan dicek tiap tick).
+        let _elevCache = new Map(), _elevSig = '';
+        function _refreshElevCacheSig() {
+            const tks = gameState.railTracks || [];
+            let a = tks.length, b = 0;
+            for (let i = 0; i < tks.length; i++) {
+                const t = tks[i], c = t.coords;
+                a += (c ? c.length : 0) * 7 + (t.elevation || 0) * 13;
+                if (c && c.length) b += c[0][0] * 1e4 + c[c.length - 1][1] * 1e4;
+            }
+            const ls = gameState.trainLines || [];
+            let n = ls.length;
+            for (let i = 0; i < ls.length; i++) {
+                const l = ls[i], nodes = l.nodes || [];
+                n += (l.pathCoords ? l.pathCoords.length : 0) + nodes.length * 3;
+                for (let k = 0; k < nodes.length; k++) n += (nodes[k].elevation || 0) * 5;
+                if (l.pathCoords && l.pathCoords.length) b += l.pathCoords[0][0] * 1e3;
+            }
+            const sig = a + ':' + n + ':' + b.toFixed(3);
+            if (sig !== _elevSig) { _elevSig = sig; _elevCache = new Map(); }
+        }
         function getTrainCurrentElevation(tr) {
+            const key = tr.lineId + '|' + tr.pathIdx;
+            const hit = _elevCache.get(key);
+            if (hit !== undefined) return hit;
+            const v = _getTrainCurrentElevationRaw(tr);
+            if (_elevCache.size > 30000) _elevCache.clear();
+            _elevCache.set(key, v);
+            return v;
+        }
+        function _getTrainCurrentElevationRaw(tr) {
             const line = (gameState.trainLines || []).find(l => l.id === tr.lineId);
             if (!line || !line.pathCoords || !map) return 0;
             const curPos = line.pathCoords[tr.pathIdx] || line.pathCoords[0];
@@ -15578,6 +15651,8 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
             let bestD = Infinity;
             (gameState.railTracks || []).forEach(tk => {
                 (tk.coords || []).forEach(pt => {
+                    // titik di luar kotak ~220 m pasti > 180 m: tidak memengaruhi hasil
+                    if (Math.abs(pt[0] - curPos[0]) > 0.002 || Math.abs(pt[1] - curPos[1]) > 0.002) return;
                     const d = map.distance(curPos, pt);
                     if (d < bestD) {
                         bestD = d;
@@ -15590,13 +15665,27 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
             return stNode ? (stNode.elevation || 0) : 0;
         }
 
-        function checkBusWaitingAtLevelCrossing(busPos, busAheadPos) {
-            if (!map || !gameState.trains || gameState.trains.length === 0) return null;
+        function _xingTrainList() {
+            const M = _simMemo;
+            if (M && M.xing) return M.xing;
+            const lineById = new Map((gameState.trainLines || []).map(l => [l.id, l]));
+            const out = [];
             for (const tr of gameState.trains) {
                 if (tr.opState !== 'OPERATING') continue;
-                const line = (gameState.trainLines || []).find(l => l.id === tr.lineId);
+                const line = lineById.get(tr.lineId);
                 if (!line || !line.pathCoords || line.pathCoords.length === 0) continue;
-                const trPos = line.pathCoords[tr.pathIdx] || line.pathCoords[0];
+                out.push({ tr, pos: line.pathCoords[tr.pathIdx] || line.pathCoords[0] });
+            }
+            if (M) M.xing = out;
+            return out;
+        }
+        function checkBusWaitingAtLevelCrossing(busPos, busAheadPos) {
+            if (!map || !gameState.trains || gameState.trains.length === 0) return null;
+            for (const it of _xingTrainList()) {
+                const tr = it.tr, trPos = it.pos;
+                // saringan cepat: lebih dari ~330 m (kotak) pasti > 235 m
+                if ((Math.abs(busPos[0] - trPos[0]) > 0.003 || Math.abs(busPos[1] - trPos[1]) > 0.003) &&
+                    (Math.abs(busAheadPos[0] - trPos[0]) > 0.003 || Math.abs(busAheadPos[1] - trPos[1]) > 0.003)) continue;
                 const dNow = map.distance(busPos, trPos);
                 const dAhead = map.distance(busAheadPos, trPos);
                 if (Math.min(dNow, dAhead) <= 235) {
