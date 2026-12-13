@@ -2,7 +2,7 @@
    - File game: saat online ambil terbaru, tetapi sinyal lemah (>1,8 dtk) langsung pakai salinan tersimpan.
    - Potongan peta, font peta, ikon: cache-first (alamatnya berversi, tidak berubah) -> tidak menunggu jaringan.
    - Cache peta TIDAK ikut terhapus saat versi game naik (unduhan peta pengguna aman). */
-const VERSION = 'nt-v20';
+const VERSION = 'nt-v25';
 const SHELL_CACHE = VERSION + '-shell';
 const TILE_CACHE = 'nt-tiles', IMG_CACHE = 'nt-img', LIB_CACHE = 'nt-lib', STYLE_CACHE = 'nt-style';
 const SHELL = [
@@ -60,6 +60,17 @@ async function migrateTiles() {
   } catch (err) {}
 }
 
+// Pemutus sirkuit jaringan peta: potongan yang TIDAK ada di penyimpanan tidak boleh membuat peta menunggu 9 detik per potongan
+// saat sinyal lemah. Offline -> gagal seketika. Gagal/lambat 3x berturut-turut -> 30 detik berikutnya langsung gagal (potongan
+// tersimpan tetap dilayani instan). Setelah itu dicoba lagi otomatis.
+const TILE_NET_TIMEOUT = 4000;
+let netFails = 0, netOpenUntil = 0;
+async function netMap(req) {
+  if (self.navigator.onLine === false || Date.now() < netOpenUntil) throw new TypeError('offline');
+  try { const r = await fetchTimeout(req, TILE_NET_TIMEOUT); netFails = 0; return r; }
+  catch (e) { if (++netFails >= 3) { netOpenUntil = Date.now() + 30000; netFails = 0; } throw e; }
+}
+
 const putCount = {};
 async function trim(name, max) {
   // keys() mahal untuk cache besar: cek hanya tiap ±60 penulisan
@@ -83,7 +94,7 @@ async function cacheFirst(req, name, max) {
   const c = await caches.open(name);
   const hit = await c.match(req, { ignoreVary: true });
   if (hit) return hit;
-  const res = await fetchTimeout(req, NET_TIMEOUT);
+  const res = await netMap(req);
   store(c, req, res, name, max);
   return res;
 }
@@ -93,7 +104,7 @@ async function tileFirst(req) {
   let hit = await c.match(key, { ignoreVary: true });
   if (!hit && key !== req.url) hit = await c.match(req, { ignoreVary: true });   // salinan lama yang belum dimigrasi
   if (hit) return hit;
-  const res = await fetchTimeout(req, NET_TIMEOUT);
+  const res = await netMap(req);
   if (res && (res.ok || res.type === 'opaque')) { c.put(key, res.clone()).then(() => trim(TILE_CACHE, LIMITS.tiles)).catch(() => {}); }
   return res;
 }
@@ -102,10 +113,10 @@ async function staleWhileRevalidate(req, name, max) {
   const hit = await c.match(req, { ignoreVary: true });
   if (hit) {
     // ada salinan: langsung dipakai. Perbarui diam-diam hanya jika online (tanpa menahan layar)
-    if (self.navigator.onLine !== false) fetchTimeout(req, NET_TIMEOUT).then(res => store(c, req, res, name, max)).catch(() => {});
+    if (self.navigator.onLine !== false) netMap(req).then(res => store(c, req, res, name, max)).catch(() => {});
     return hit;
   }
-  const res = await fetchTimeout(req, NET_TIMEOUT);
+  const res = await netMap(req);
   store(c, req, res, name, max);
   return res;
 }
