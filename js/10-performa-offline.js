@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   const PREF_KEY = 'nt_perf_prefs';
-  const prefs = Object.assign({ hemat: false, fps: false, stop: true, poi: true, veh: true, offline: true, ujung: true },(() => { try { return JSON.parse(localStorage.getItem(PREF_KEY) || '{}'); } catch (e) { return {}; } })());
+  const prefs = Object.assign({ kentang: false, hemat: false, fps: false, stop: true, poi: true, veh: true, offline: true, ujung: true },(() => { try { return JSON.parse(localStorage.getItem(PREF_KEY) || '{}'); } catch (e) { return {}; } })());
   const savePrefs = () => { try { localStorage.setItem(PREF_KEY, JSON.stringify(prefs)); } catch (e) {} };
   window.perfPrefs = prefs;
 
@@ -138,9 +138,9 @@
     const MP = Object.getPrototypeOf(L.marker([0, 0]));
     const orig = MP.setLatLng;
     MP.setLatLng = function (ll) {
-      if (prefs.hemat && this.options && this.options.dc === 'veh' && this._gm) {
+      if ((prefs.hemat || prefs.kentang) && this.options && (this.options.dc === 'veh' || this.options.kcnTrain) && this._gm) {
         const now = performance.now();
-        if (this._hT && now - this._hT < 400) { this._ll = L.latLng(ll); this._hPend = true; return this; }
+        if (this._hT && now - this._hT < (window.kcnThrottleMs || 400)) { this._ll = L.latLng(ll); this._hPend = true; return this; }
         this._hT = now; this._hPend = false;
       }
       return orig.call(this, ll);
@@ -208,7 +208,8 @@
   if (prefs.fps) requestAnimationFrame(fpsLoop);
 
   // ---------- 4. Panel Pengaturan (⚙️) ----------
-  const ROWS = [['hemat', '🔋 Mode Hemat', 'Satu tombol untuk HP kelas entry: gerak halus mati, garis lebih tipis, detail armada hanya saat zoom sangat dekat, armada di luar layar disembunyikan, resolusi peta diturunkan. Cocok saat HP panas atau lag.'],
+  const ROWS = [['kentang', '🥔 Mode Kentang (ekstra ringan)', 'Untuk HP sangat lemah: efek bayangan/animasi dimatikan, kereta & armada diperbarui lebih jarang, resolusi peta diturunkan, simulasi dibatasi agar layar tidak membeku. Aktif otomatis bila game terasa berat; matikan di sini bila mau.'],
+    ['hemat', '🔋 Mode Hemat', 'Satu tombol untuk HP kelas entry: gerak halus mati, garis lebih tipis, detail armada hanya saat zoom sangat dekat, armada di luar layar disembunyikan, resolusi peta diturunkan. Cocok saat HP panas atau lag.'],
     ['fps', '📊 Indikator Performa', 'Tampilkan FPS, pemakaian RAM & jumlah ikon di pojok kiri bawah.'],
     ['stop', '🚏 Tampilkan Halte Bus', 'Halte disembunyikan otomatis saat zoom jauh atau menumpuk.'],
     ['ujung', '🏁 Zoom Jauh: Hanya Halte/Stasiun Ujung Rute', 'Saat peta di-zoom keluar, hanya halte & stasiun awal/akhir lini yang tampil. Zoom dekat menampilkan semuanya. Otomatis tampil semua saat mode bangun aktif.'],
@@ -236,6 +237,7 @@
   window.setPerfPref = function (k, v) {
     prefs[k] = v; savePrefs();
     if (k === 'hemat') applyHemat();
+    if (k === 'kentang' && window.kcnKentang) window.kcnKentang(v, true);
     if (k === 'fps' && v) requestAnimationFrame(fpsLoop);
     declutter();
   };

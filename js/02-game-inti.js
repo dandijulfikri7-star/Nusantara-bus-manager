@@ -13857,24 +13857,49 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
             const sig = tks.length + ':' + sum + ':' + (gameState.trainStations || []).length;
             if (sig !== railNetSig) { railNetSig = sig; railLaneCache = new Map(); }
         }
+        let railSegGrid = null, railSegGridSig = null;
+        const LANE_CELL = 0.0006; // derajat (~66 m)
+        function _buildRailSegGrid() {
+            const g = new Map();
+            (gameState.railTracks || []).forEach(tk => {
+                const c = tk.coords || [], lanes = tk.lanes || 1;
+                for (let i = 0; i < c.length - 1; i++) {
+                    const a = c[i], b = c[i + 1];
+                    const n = Math.max(1, Math.ceil(Math.max(Math.abs(b[0] - a[0]), Math.abs(b[1] - a[1])) / (LANE_CELL * 0.5)));
+                    const seen = new Set();
+                    for (let k = 0; k <= n; k++) {
+                        const t = k / n, la = a[0] + (b[0] - a[0]) * t, lo = a[1] + (b[1] - a[1]) * t;
+                        const key = Math.floor(la / LANE_CELL) + '_' + Math.floor(lo / LANE_CELL);
+                        if (seen.has(key)) continue; seen.add(key);
+                        let arr = g.get(key); if (!arr) { arr = []; g.set(key, arr); }
+                        arr.push(a, b, lanes);
+                    }
+                }
+            });
+            return g;
+        }
         function getRailLanesAt(pos) {
             const key = Math.round(pos[0] * 8000) + '_' + Math.round(pos[1] * 8000);
             if (railLaneCache.has(key)) return railLaneCache.get(key);
+            if (!railSegGrid || railSegGridSig !== railNetSig) { railSegGrid = _buildRailSegGrid(); railSegGridSig = railNetSig; }
             let best = 0;
             const kx = 111320 * Math.cos(pos[0] * Math.PI / 180), ky = 110540;
-            (gameState.railTracks || []).forEach(tk => {
-                const c = tk.coords || [];
-                const lanes = tk.lanes || 1;
-                if (lanes <= best) return;
-                for (let i = 0; i < c.length - 1; i++) {
-                    const ax = (c[i][1] - pos[1]) * kx, ay = (c[i][0] - pos[0]) * ky;
-                    const bx = (c[i + 1][1] - pos[1]) * kx, by = (c[i + 1][0] - pos[0]) * ky;
+            const gx = Math.floor(pos[0] / LANE_CELL), gy = Math.floor(pos[1] / LANE_CELL);
+            for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
+                const arr = railSegGrid.get((gx + dx) + '_' + (gy + dy));
+                if (!arr) continue;
+                for (let i = 0; i < arr.length; i += 3) {
+                    const lanes = arr[i + 2];
+                    if (lanes <= best) continue;
+                    const A = arr[i], B = arr[i + 1];
+                    const ax = (A[1] - pos[1]) * kx, ay = (A[0] - pos[0]) * ky;
+                    const bx = (B[1] - pos[1]) * kx, by = (B[0] - pos[0]) * ky;
                     if (Math.min(ax, bx) > 25 || Math.max(ax, bx) < -25 || Math.min(ay, by) > 25 || Math.max(ay, by) < -25) continue;
-                    const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
-                    const t = l2 ? Math.max(0, Math.min(1, (-ax * dx - ay * dy) / l2)) : 0;
-                    if (Math.hypot(ax + t * dx, ay + t * dy) <= 22) { best = lanes; break; }
+                    const ex = bx - ax, ey = by - ay, l2 = ex * ex + ey * ey;
+                    const t = l2 ? Math.max(0, Math.min(1, (-ax * ex - ay * ey) / l2)) : 0;
+                    if (Math.hypot(ax + t * ex, ay + t * ey) <= 22) best = lanes;
                 }
-            });
+            }
             const res = best || 1;
             railLaneCache.set(key, res);
             return res;
@@ -13918,23 +13943,41 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                 const A = uniq[i], B = uniq[i + 1];
                 const from = A.hi + 1, to = B.lo - 1;
                 if (from > to) continue;
-                let lanes = 99;
-                for (let k = from; k <= to; k += 12) lanes = Math.min(lanes, getRailLanesAt(path[k]));
-                lanes = Math.min(lanes, getRailLanesAt(path[to]));
                 const ordSt = [A.st, B.st].sort((q, w) => (String(q.id) < String(w.id) ? -1 : 1));
-                const pet = {
-                    from, to,
-                    ref: [(ordSt[1].coords[0] - ordSt[0].coords[0]) * 110540, (ordSt[1].coords[1] - ordSt[0].coords[1]) * 111320 * Math.cos(ordSt[0].coords[0] * Math.PI / 180)],
-                    key: [A.st.id, B.st.id].sort().join('~'),
-                    lanes: lanes === 99 ? 1 : lanes,
-                    bigStation: (A.st.platforms || 2) >= 3 || (B.st.platforms || 2) >= 3
+                const ref = [(ordSt[1].coords[0] - ordSt[0].coords[0]) * 110540, (ordSt[1].coords[1] - ordSt[0].coords[1]) * 111320 * Math.cos(ordSt[0].coords[0] * Math.PI / 180)];
+                const baseKey = [A.st.id, B.st.id].sort().join('~');
+                const bigSt = (A.st.platforms || 2) >= 3 || (B.st.platforms || 2) >= 3;
+                // Petak antar stasiun bisa sangat panjang (mis. Whoosh: puluhan km tanpa stasiun). Dibagi menjadi blok sinyal pendek
+                // (~PK_SUB_M) supaya kereta di belakang hanya tertahan oleh kereta yang benar-benar dekat, bukan satu kereta per arah per 90 km.
+                // Indeks blok dihitung dari stasiun ber-id terkecil, jadi konsisten antar lini/arah yang berbagi rel.
+                const cum = new Float64Array(to - from + 1);
+                for (let k = from + 1; k <= to; k++) cum[k - from] = cum[k - from - 1] + _fastDistM(path[k - 1], path[k]);
+                const Ltot = cum[to - from];
+                const fwd = ((path[to][0] - path[from][0]) * 110540 * ref[0] + (path[to][1] - path[from][1]) * 111320 * Math.cos(path[from][0] * Math.PI / 180) * ref[1]) >= 0;
+                let k0 = from, curCi = null;
+                const flush = (k1) => {
+                    let ln = 99;
+                    for (let k = k0; k <= k1; k += 12) ln = Math.min(ln, getRailLanesAt(path[k]));
+                    ln = Math.min(ln, getRailLanesAt(path[k1]));
+                    const key = baseKey + '#' + curCi;
+                    const pet = { from: k0, to: k1, secFrom: from, secTo: to, ref, key, sec: baseKey, ci: curCi, fwd, lanes: ln === 99 ? 1 : ln, bigStation: bigSt };
+                    pkLaneReg.set(key, pet.lanes);
+                    const pi = pk.petaks.push(pet) - 1;
+                    for (let k = k0; k <= k1; k++) pk.owner[k] = pi;
                 };
-                const pi = pk.petaks.push(pet) - 1;
-                for (let k = from; k <= to; k++) pk.owner[k] = pi;
+                for (let k = from; k <= to; k++) {
+                    const sOf = fwd ? cum[k - from] : Ltot - cum[k - from];
+                    const ci = Math.floor(sOf / PK_SUB_M);
+                    if (curCi === null) curCi = ci;
+                    else if (ci !== curCi) { flush(k - 1); k0 = k; curCi = ci; }
+                }
+                flush(to);
             }
             return pk;
         }
 
+        const PK_SUB_M = 1000;          // panjang maksimum satu blok sinyal (m)
+        const pkLaneReg = new Map();    // key blok -> jumlah jalur (untuk cek jalur tunggal berurutan)
         let pkOcc = new Map();
         function pathHeadingAt(line, idx) {
             const p = line.pathCoords || [], n = p.length;
@@ -13950,6 +13993,9 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
             if (pk && pk.owner && pk.owner.length) {
                 const ow = pk.owner[Math.max(0, Math.min(pk.owner.length - 1, i))];
                 const pet = ow >= 0 ? pk.petaks[ow] : null;
+                // arah pasti: kereta selalu maju searah indeks jalur; arah fisik petak ditentukan dari stasiun asal->tujuan petak
+                // (bukan dari arah kompas lokal, yang menipu di tikungan tajam / putar balik terminal)
+                if (pet && pet.fwd !== undefined) return pet.fwd ? 1 : -1;
                 if (pet && pet.ref) return (vx * pet.ref[1] + vy * pet.ref[0]) >= 0 ? 1 : -1;
             }
             return vx >= 0 ? 1 : -1;
@@ -14010,30 +14056,47 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
             pkOcc.get(pet.key).push({ id: tr.id, dir, tier: trainTier(tr), tr });
             tr._pkKey = pet.key;
         }
-        function petakAllows(pet, tr, dir) {
-            let list = (pkOcc.get(pet.key) || []).filter(o => o.id !== tr.id);
-            // hanya kereta yang benar-benar berada di rel yang sama dengan jalur kereta ini yang dihitung
-            if (list.length) {
-                const myLine = _trainLineById(tr.lineId);
-                const myPath = myLine && myLine.pathCoords;
-                if (myPath && myPath.length > 1 && pet.to > pet.from) {
+        // Boleh masuk blok? Hasil: {ok, by} (by = id kereta penghalang). Satu blok = ~2,5 km.
+        //  - searah  : maksimal 1 kereta per blok (2 bila stasiun besar), kereta di blok lain di depan tidak menghalangi;
+        //  - jalur tunggal: kereta berlawanan arah pada rentetan blok jalur tunggal yang bersambung menghalangi (persilangan hanya di stasiun);
+        //  - DT/DDT  : arah berlawanan tidak saling menghalangi.
+        function petakCheck(pet, tr, dir) {
+            const myLine = _trainLineById(tr.lineId);
+            const myPath = myLine && myLine.pathCoords;
+            const occIn = (key) => {
+                let list = (pkOcc.get(key) || []).filter(o => o.id !== tr.id);
+                // hanya kereta yang benar-benar berada di rel yang sama dengan jalur kereta ini yang dihitung
+                if (list.length && myPath && myPath.length > 1 && pet.secTo > pet.secFrom) {
                     list = list.filter(o => {
                         const ot = o.tr;
-                        if (!ot) return true;
-                        if (ot.lineId === tr.lineId) return true;
+                        if (!ot || ot.lineId === tr.lineId) return true;
                         const oLine = _trainLineById(ot.lineId);
                         const oPos = oLine && oLine.pathCoords && (oLine.pathCoords[ot.pathIdx] || oLine.pathCoords[0]);
                         if (!oPos) return true;
-                        return posNearPathRange(myPath, pet.from, pet.to + 1, oPos, SAME_TRACK_TOL_M);
+                        return posNearPathRange(myPath, pet.secFrom, pet.secTo + 1, oPos, SAME_TRACK_TOL_M);
                     });
                 }
-            }
-            if (!list.length) return true;
-            if (pet.lanes <= 1) return false;
+                return list;
+            };
+            const here = occIn(pet.key);
             const tier = trainTier(tr);
-            const same = list.filter(o => o.dir === dir && (pet.lanes < 4 || o.tier === tier));
-            return same.length < (pet.bigStation ? 2 : 1);
+            const same = here.filter(o => o.dir === dir && (pet.lanes < 4 || o.tier === tier));
+            if (same.length >= (pet.bigStation ? 2 : 1)) return { ok: false, by: same[0].id };
+            if (pet.lanes <= 1) {
+                const opp = here.find(o => o.dir !== dir);
+                if (opp) return { ok: false, by: opp.id };
+                for (const step of [-1, 1]) {
+                    for (let j = pet.ci + step, n = 0; n < 60; j += step, n++) {
+                        const k = pet.sec + '#' + j;
+                        if (!pkLaneReg.has(k) || pkLaneReg.get(k) > 1) break;   // ujung rentetan jalur tunggal
+                        const o2 = occIn(k).find(o => o.dir !== dir);
+                        if (o2) return { ok: false, by: o2.id };
+                    }
+                }
+            }
+            return { ok: true, by: null };
         }
+        function petakAllows(pet, tr, dir) { return petakCheck(pet, tr, dir).ok; }
         function rebuildPetakOccupancy() {
             pkOcc = new Map();
             (gameState.trains || []).forEach(tr => {
@@ -15605,6 +15668,17 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
         // ==========================================
         function buildTrainDivIcon(trainObj, line) {
             const zoom = map ? map.getZoom() : 12;
+            const cap = trainObj.capacity || (trainObj.model && trainObj.model.capacity) || 1;
+            const key = zoom + '|' + trainObj.signalState + '|' + (trainObj.isOvertaking ? 1 : 0) + '|' + Math.round((trainObj.headingDeg || 0) / 2) + '|' + (trainObj.overtakeOffsetPx || 0) + '|' +
+                (trainObj.coachCount || 0) + '|' + Math.round(20 * (trainObj.onboardPax || 0) / cap) + '|' + ((trainObj.condition || 100) >> 3) + '|' + (trainObj.dwellTicks > 0 ? 1 : 0) + '|' +
+                ((line && line.signageColor) || '') + '|' + VEH_DETAIL_MIN_ZOOM;
+            if (trainObj._icKey === key && trainObj._icVal) return trainObj._icVal;
+            const ic = _buildTrainDivIconRaw(trainObj, line);
+            trainObj._icKey = key; trainObj._icVal = ic;
+            return ic;
+        }
+        function _buildTrainDivIconRaw(trainObj, line) {
+            const zoom = map ? map.getZoom() : 12;
             if (zoom >= VEH_DETAIL_MIN_ZOOM) return buildTrainDetailIcon(trainObj, line, zoom);
             const col = (line && line.signageColor) ? line.signageColor : '#0ea5e9';
             const heading = trainObj.headingDeg || 0;
@@ -15702,7 +15776,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
 
             const marker = L.marker(initCoord, {
                 icon: buildTrainDivIcon(trainObj, line),
-                zIndexOffset: 540
+                zIndexOffset: 540, kcnTrain: true
             }).addTo(map);
             marker.bindTooltip(`<b>🚆 ${code} • ${model.name} (${cfg.coachCount} Gerbong)</b><br>Kapasitas: ${cfg.capacity} Pnp • Lini: ${line.name}`);
             marker.on('click', (e) => {
@@ -15752,23 +15826,38 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
             _elevCache.set(key, v);
             return v;
         }
-        function _getTrainCurrentElevationRaw(tr) {
-            const line = (gameState.trainLines || []).find(l => l.id === tr.lineId);
-            if (!line || !line.pathCoords || !map) return 0;
-            const curPos = line.pathCoords[tr.pathIdx] || line.pathCoords[0];
-            let bestElev = 0;
-            let bestD = Infinity;
+        let _elevGrid = null, _elevGridSig = null;
+        const ELEV_CELL = 0.002; // derajat (~220 m): titik > 0,002° tidak memengaruhi hasil
+        function _buildElevGrid() {
+            const g = new Map();
             (gameState.railTracks || []).forEach(tk => {
+                const el = tk.elevation || 0;
                 (tk.coords || []).forEach(pt => {
-                    // titik di luar kotak ~220 m pasti > 180 m: tidak memengaruhi hasil
-                    if (Math.abs(pt[0] - curPos[0]) > 0.002 || Math.abs(pt[1] - curPos[1]) > 0.002) return;
-                    const d = map.distance(curPos, pt);
-                    if (d < bestD) {
-                        bestD = d;
-                        bestElev = tk.elevation || 0;
-                    }
+                    const k = Math.floor(pt[0] / ELEV_CELL) + '_' + Math.floor(pt[1] / ELEV_CELL);
+                    let a = g.get(k); if (!a) { a = []; g.set(k, a); }
+                    a.push(pt, el);
                 });
             });
+            return g;
+        }
+        function _getTrainCurrentElevationRaw(tr) {
+            const line = _trainLineById(tr.lineId);
+            if (!line || !line.pathCoords || !map) return 0;
+            const curPos = line.pathCoords[tr.pathIdx] || line.pathCoords[0];
+            if (!_elevGrid || _elevGridSig !== _elevSig) { _elevGrid = _buildElevGrid(); _elevGridSig = _elevSig; }
+            let bestElev = 0;
+            let bestD = Infinity;
+            const gx = Math.floor(curPos[0] / ELEV_CELL), gy = Math.floor(curPos[1] / ELEV_CELL);
+            for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
+                const arr = _elevGrid.get((gx + dx) + '_' + (gy + dy));
+                if (!arr) continue;
+                for (let i = 0; i < arr.length; i += 2) {
+                    const pt = arr[i];
+                    if (Math.abs(pt[0] - curPos[0]) > 0.002 || Math.abs(pt[1] - curPos[1]) > 0.002) continue;
+                    const d = _fastDistM(curPos, pt);
+                    if (d < bestD) { bestD = d; bestElev = arr[i + 1]; }
+                }
+            }
             if (bestD <= 180) return bestElev;
             const stNode = (line.nodes || []).find(n => map.distance(curPos, n.coords) <= 300);
             return stNode ? (stNode.elevation || 0) : 0;
@@ -16237,7 +16326,12 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                 const APPROACH_M = 700;
                 let nearSt = null, nearD = APPROACH_M + 1;
                 // Jalur yang akan dilalui kereta ini (±120 m ke belakang, 1,25 km ke depan): dasar menentukan "satu jalur"
-                const myWin = trainPathWindow(line, tr.pathIdx, 120, 1250);
+                // jendela dihitung ulang hanya bila kereta sudah maju cukup jauh (hemat CPU)
+                let myWin = tr._win;
+                if (!myWin || myWin.line !== line || tr.pathIdx < myWin.at || tr.pathIdx > myWin.at + myWin.step) {
+                    const w0 = trainPathWindow(line, tr.pathIdx, 120, 1500);
+                    myWin = tr._win = { line, at: tr.pathIdx, step: Math.max(1, Math.floor((w0.i1 - tr.pathIdx) / 10)), i0: w0.i0, i1: w0.i1 };
+                }
                 for (const st of (gameState.trainStations || [])) {
                     if (Math.abs(st.coords[0] - curPos[0]) > 0.0105 || Math.abs(st.coords[1] - curPos[1]) > 0.0105) continue; // >1 km
                     const dd = map.distance(curPos, st.coords);
@@ -16277,7 +16371,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                                 // (notifikasi "menyusul" dihapus: setiap kereta menyalip jadi spam)
                             } else if (nearD <= 360) {
                                 // Hanya 2 peron atau semua peron penuh -> Tahan sinyal merah di luar stasiun agar tidak menabrak
-                                tr.signalState = 'RED_HOLD';
+                                tr.signalState = 'RED_HOLD'; tr._why = 'lewat-stasiun-terisi:' + st.name;
                                 speedFactor = 0;
                             }
                         } else if (nearD <= 360 && tr.lastStationId !== st.id) {
@@ -16285,7 +16379,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                             if (occCount < totalPlats) {
                                 tr.overtakeOffsetPx = occCount % 2 === 1 ? 6 : -6;
                             } else {
-                                tr.signalState = 'RED_HOLD';
+                                tr.signalState = 'RED_HOLD'; tr._why = 'peron-penuh:' + st.name;
                                 speedFactor = 0;
                             }
                         }
@@ -16313,7 +16407,13 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
 
                         // Cek apakah kereta lain berada di depan arah gerak kereta ini
                         let isAhead;
-                        if (distM < 25) {
+                        // Satu lini: urutan di jalur pasti (tidak bergantung arah kompas, yang menipu di tikungan/putar balik terminal)
+                        const nPath = line.pathCoords.length;
+                        const sameLineOrder = other.lineId === tr.lineId && nPath > 50;
+                        if (sameLineOrder) {
+                            let dIdx = other.pathIdx - tr.pathIdx; if (dIdx < 0) dIdx += nPath;
+                            isAhead = dIdx === 0 ? String(other.id) < String(tr.id) : dIdx <= Math.max(1, myWin.i1 - myWin.at);
+                        } else if (distM < 25) {
                             // hampir menumpuk: arah bearing tidak bisa dipercaya -> pakai urutan indeks jalur, lalu id
                             isAhead = other.lineId === tr.lineId
                                 ? (other.pathIdx > tr.pathIdx || (other.pathIdx === tr.pathIdx && String(other.id) < String(tr.id)))
@@ -16324,13 +16424,13 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                             isAhead = angleDiff < 55;
                         }
                         // saling tunggu (A menunggu B dan B menunggu A): yang id-nya lebih kecil jalan duluan
-                        if (isAhead && other._blocker === tr.id && String(tr.id) < String(other.id)) isAhead = false;
+                        if (!sameLineOrder && isAhead && other._blocker === tr.id && String(tr.id) < String(other.id)) isAhead = false;
                         // kereta berlawanan arah di rel tunggal: hanya satu pihak yang mengalah (petak blok yang menjaga tabrakan)
-                        if (isAhead && trainsHeadOpposite(tr, line, other, otherLine) && String(tr.id) < String(other.id)) isAhead = false;
+                        if (!sameLineOrder && isAhead && trainsHeadOpposite(tr, line, other, otherLine) && String(tr.id) < String(other.id)) isAhead = false;
                         if (isAhead) {
                             if (distM < 420) {
                                 // Aspek Sinyal Merah -> Rem penuh mencegah tabrakan
-                                tr.signalState = 'RED_HOLD';
+                                tr.signalState = 'RED_HOLD'; tr._why = 'kereta-depan';
                                 tr._blocker = other.id;
                                 speedFactor = 0;
                                 break;
@@ -16364,9 +16464,10 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                         if (tOw >= 0 && tOw !== cOw) {
                             const petT = pkx.petaks[tOw];
                             const dirT = trainDirOnLine(tr, line, tentIdx);
-                            if (!petakAllows(petT, tr, dirT)) {
-                                tr.signalState = 'RED_HOLD';
-                                { const occ = (pkOcc.get(petT.key) || []).find(o => o.id !== tr.id); tr._blocker = occ ? occ.id : null; }
+                            const pchk = petakCheck(petT, tr, dirT);
+                            if (!pchk.ok) {
+                                tr.signalState = 'RED_HOLD'; tr._why = 'blok:' + petT.key;
+                                tr._blocker = pchk.by || null;
                                 if (tr.marker) {
                                     tr.marker.setIcon(buildTrainDivIcon(tr, line));
                                     tr.marker.setTooltipContent(`<b>🚆 ${tr.code} • ${tr.model.name} (${tr.coachCount || 8} Grb)</b><br>🔴 Menunggu petak blok di depan kosong (${petT.lanes >= 4 ? 'DDT' : petT.lanes === 2 ? 'DT' : 'Single'})`);
@@ -16422,7 +16523,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
 
                         if (stObj && occNow >= totalPlats) {
                             // Semua peron terisi -> tunggu di luar stasiun
-                            tr.signalState = 'RED_HOLD';
+                            tr.signalState = 'RED_HOLD'; tr._why = 'tiba-peron-penuh:' + stObj.name;
                             break;
                         }
 
@@ -17173,7 +17274,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                 trainObj.onboardPax = trainPaxTotal(trainObj);
                 const marker = L.marker(line.pathCoords[safeIdx], {
                     icon: buildTrainDivIcon(trainObj, line),
-                    zIndexOffset: 540
+                    zIndexOffset: 540, kcnTrain: true
                 }).addTo(map);
                 marker.bindTooltip(`<b>🚆 ${trainObj.code} • ${model.name} (${coachCount} Gerbong)</b><br>Lini: ${line.name}`);
                 marker.on('click', (e) => {
