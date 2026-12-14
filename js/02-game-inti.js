@@ -2970,7 +2970,7 @@ function buildTrainDetailIcon(trainObj, line, zoom) {
                 map.remove();
             }
             map = L.map('map', { zoomControl: true, maxZoom: 19 }).setView(centerCoords, zoomLevel);
-            gameState.connectors = []; connLayers = []; Object.keys(connWalkers).forEach(k => delete connWalkers[k]);
+            gameState.stationBuildings = []; gameState.connectors = []; connLayers = []; Object.keys(connWalkers).forEach(k => delete connWalkers[k]);
             stopMoveState = null; connState = null; _laneSig = '';
             const javaBounds = L.latLngBounds([-9.2, 104.4], [-2.4, 115.8]);
             map.setMaxBounds(javaBounds);
@@ -3666,6 +3666,7 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
                 })),
                 airSea: serializeAirSea(),
                 connectors: serializeConnectors(),
+                stationBuildings: (typeof serializeStationBuildings === 'function') ? serializeStationBuildings() : [],
                 railTracks: (gameState.railTracks || []).map(tk => ({
                     id: tk.id,
                     coords: tk.coords,
@@ -3719,6 +3720,7 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
                     startTime: tl.startTime,
                     endTime: tl.endTime,
                     headway: tl.headway,
+                    dispatchMode: tl.dispatchMode, bandMode: tl.bandMode, timeBandSchedule: tl.timeBandSchedule, manualUnits: tl.manualUnits,
                     signageText: tl.signageText,
                     signageColor: tl.signageColor,
                     signageTextColor: tl.signageTextColor || undefined,
@@ -3952,6 +3954,7 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
             restoreRailSystemFromSavedData(data);
             restoreAirSea(data.airSea);
             restoreConnectors(data.connectors);
+            if (typeof restoreStationBuildings === 'function') restoreStationBuildings(data.stationBuildings);
             _laneSig = ''; setTimeout(() => maybeUpdateRouteLanes(true), 800);
             evaluateCitySubsidy();
             updateHUD();
@@ -9004,6 +9007,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                     const meta = getDepotTypeMeta(dep.typeId);
                     totalDailyMaint += Math.round(meta.dailyUpkeep * opexMult);
                 });
+                totalDailyMaint += (typeof stationBuildingsDailyUpkeep === 'function') ? stationBuildingsDailyUpkeep() : 0;
                 settleCitySubsidyDaily();
                 // Hibah dibatasi: maksimal 40% dari biaya operasional hari itu (BBM + perawatan), tidak jadi uang gratis
                 const grantCap = Math.round(0.4 * ((gameState.financeToday.fuelExpense || 0) + (gameState.financeToday.maintExpense || 0) + totalDailyMaint));
@@ -10798,6 +10802,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                     const vs = st.vehicles.filter(v => v.routeId === r.id);
                     h += `<div class="card" style="margin:5px 0;font-size:11px;"><b>${r.kind === 'AIR' ? '✈️' : '🚢'} ${r.name}</b> • ${r.distanceKm.toFixed(0)} km • Rp ${r.fare.toLocaleString('id-ID')} • ${r.startTime}-${r.endTime}<br>Hari ini: ${r.paxToday} pnp • Rp ${Math.round(r.revToday).toLocaleString('id-ID')}${typeof airSeaFleetCardHtml === 'function' ? airSeaFleetCardHtml(r, vs.length) : ''}
                         ${vs.map(v => { const m = getAirSeaModel(v.modelId); return `<div style="display:flex;justify-content:space-between;margin-top:3px;"><span>${v.code} ${m.op} ${m.name}</span><button class="danger" style="padding:2px 6px;font-size:9px;" onclick="sellAirSeaVehicle('${v.id}')">Jual</button></div>`; }).join('')}
+                        <button class="secondary" style="margin-top:4px;padding:3px 7px;font-size:10px;" onclick="openAirSeaRouteInfo('${r.id}')">🕒 Info & Jadwal</button>
                         <button class="warning" style="margin-top:4px;padding:3px 7px;font-size:10px;" onclick="openAirSeaRouteEditor('${r.id}')">✏️ Edit rute</button>
                         <button class="danger" style="margin-top:4px;padding:3px 7px;font-size:10px;" onclick="deleteAirSeaRoute('${r.id}')">🗑️ Hapus rute</button></div>`;
                 });
@@ -11145,7 +11150,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                         <div style="font-size:10px;color:#94a3b8;">${r.distanceKm.toFixed(0)} km • Rp ${r.fare.toLocaleString('id-ID')} • ${r.startTime}-${r.endTime}</div>
                         ${typeof airSeaFleetCardHtml === 'function' ? airSeaFleetCardHtml(r, vs.length) : ''}
                         <div style="display:flex;justify-content:space-between;font-size:10px;background:#131b2e;padding:5px 7px;border-radius:6px;margin-top:4px;"><span>👥 Hari ini: <b style="color:#38bdf8;">${(r.paxToday || 0).toLocaleString('id-ID')}</b></span><span>Pendapatan: <b style="color:#4ade80;">+Rp ${Math.round(r.revToday || 0).toLocaleString('id-ID')}</b></span></div>
-                        <div style="display:flex;gap:5px;margin-top:6px;"><button class="secondary" style="flex:1;font-size:10px;" onclick="openAirSeaModal('LIST')">📋 Detail & Armada</button><button class="warning" style="flex:1;font-size:10px;" onclick="openAirSeaRouteEditor('${r.id}')">✏️ Edit</button><button class="danger" style="padding:4px 8px;font-size:10px;" onclick="deleteAirSeaRoute('${r.id}'); renderAsInfo('trayek','${type}')">🗑️</button></div></div>`;
+                        <div style="display:flex;gap:5px;margin-top:6px;"><button class="secondary" style="flex:1;font-size:10px;" onclick="openAirSeaRouteInfo('${r.id}')">🕒 Info & Jadwal</button><button class="warning" style="flex:1;font-size:10px;" onclick="openAirSeaRouteEditor('${r.id}')">✏️ Edit</button><button class="danger" style="padding:4px 8px;font-size:10px;" onclick="deleteAirSeaRoute('${r.id}'); renderAsInfo('trayek','${type}')">🗑️</button></div></div>`;
                 });
             } else {
                 const buy = hubState.armada.view === 'buy';
@@ -13432,9 +13437,12 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                     return;
                 }
                 const used = new Set(nodes.map(n => n.stationId));
+                // Hanya stasiun yang benar-benar berada di jalur ini: jenis rel sama, elevasi sama dengan ujung jalur, dan menempel di rel (<= 30 m)
+                const _rtNow = currentDraftRailType();
+                const _elevOk = new Set([Number(ref.elevation || 0), Number(st.elevation || 0)]);
                 const between = stations
-                    .filter(s => s.id !== st.id && !used.has(s.id))
-                    .map(s => { let bi = -1, bd = 130; path.forEach((pt, i) => { const d = map.distance(pt, s.coords); if (d <= bd) { bd = d; bi = i; } }); return { s, bi }; })
+                    .filter(s => s.id !== st.id && !used.has(s.id) && stationRailType(s) === _rtNow && _elevOk.has(Number(s.elevation || 0)))
+                    .map(s => { let bi = -1, bd = 30; path.forEach((pt, i) => { const d = map.distance(pt, s.coords); if (d <= bd) { bd = d; bi = i; } }); return { s, bi }; })
                     .filter(x => x.bi >= 0)
                     .sort((a, b) => a.bi - b.bi)
                     .map(x => x.s);
@@ -14931,7 +14939,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
             tr._parkIdx = pick ? (pick.link.legacy ? pathNearest(line.pathCoords, dep.coords, 1).idx : pick.link.idx) : 0;
             // antrean keluar: tiap rangkaian di depo yang sama menunggu sebesar headway x urutan, supaya tidak berangkat bersamaan
             const rank = (gameState.trains || []).filter(t => t.id !== tr.id && t.lineId === line.id && t._parked && (t.homeDepotId || null) === (tr.homeDepotId || null)).length;
-            tr._releaseWait = Math.min(900, Math.round(rank * Math.max(2, line.headway || 10) / TICK_GAME_MIN));
+            tr._releaseWait = Math.min(900, Math.round(rank * Math.max(2, (typeof trainEffHeadway === 'function' ? trainEffHeadway(line) : line.headway) || 10) / TICK_GAME_MIN));
             if (typeof refreshAllDepotVisuals === 'function') refreshAllDepotVisuals();
         }
         function trainReadyToLeaveDepot(tr, line) {
@@ -15816,7 +15824,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                         st._feeder = (gameState.stops || []).filter(x => map.distance(x.coords, st.coords) <= WALKING_RADIUS_METERS).length * 18;
                     }
                     const perArrival = (10 + st._baseDemand * 0.9 + st._feeder * 0.6 + 7) * demandMult;
-                    const perMin = perArrival / Math.max(3, line.headway || 12);
+                    const perMin = perArrival / Math.max(3, ((typeof trainEffHeadway === 'function' ? trainEffHeadway(line) : line.headway)) || 12);
                     st._acc = st._acc || {};
                     st._acc[line.id] = (st._acc[line.id] || 0) + perMin * dt;
                     const n = Math.floor(st._acc[line.id]);

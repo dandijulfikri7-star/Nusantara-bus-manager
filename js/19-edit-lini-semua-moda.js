@@ -9,6 +9,7 @@
     'use strict';
 
     // ---------- util ----------
+    const esc = (v) => String(v == null ? '' : v).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
     const num = (v, d) => { const n = parseFloat(v); return isFinite(n) ? n : d; };
     const opMinutes = (st, en) => (typeof getOperatingDurationMinutes === 'function') ? getOperatingDurationMinutes(st, en) : 1020;
     const calcBoxHtml = (title, have, need, unit, l2) => {
@@ -59,7 +60,7 @@
         const cycle = pattern === 'LOOP' ? run + c.turn * 0.5 : run * 2 + c.turn * 2;
         const required = Math.max(1, Math.ceil(cycle / hw));
         const opMin = opMinutes(ov.start || line.startTime || '05:00', ov.end || line.endTime || '22:00');
-        return { km, cycle: Math.round(cycle), required, hw, opHours: (opMin / 60).toFixed(1), trips: Math.floor(opMin / hw) + 1, approx: line._sigSaved !== trainSig(line) };
+        return { km, run, turn: c.turn, cycle: Math.round(cycle), required, hw, opHours: (opMin / 60).toFixed(1), trips: Math.floor(opMin / hw) + 1, approx: line._sigSaved !== trainSig(line) };
     }
     const trainsOf = (line) => (gameState.trains || []).filter(t => t.lineId === line.id).length;
 
@@ -287,6 +288,8 @@
         try { updateHUD(); } catch (e) { }
         openAirSeaModal('LIST');
     };
+
+    window._tx19 = { trainFleetNeed, trainDistKm, trainSig, ensureSaved, asNeed, asNeedRaw, asSpeed, AS, TR, calcBoxHtml, miniRowHtml, esc };
 
     const _openAS = openAirSeaModal;
     openAirSeaModal = function (tab) {
