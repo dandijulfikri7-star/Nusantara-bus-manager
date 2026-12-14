@@ -153,3 +153,36 @@ Fase 2d (performa, gameplay tidak diubah) — unggah SEMUA isi zip ini (timpa). 
  - js/01-peta-maplibre.js: ikon bus/kereta yang hanya berubah sudut putar tidak lagi dibongkar-ulang; ikon di luar layar digambar saat terlihat.
  - js/02-game-inti.js: timeStrToMinutes ber-cache; hitungan subsidi kota, daftar halte/stasiun, dan spawn penumpang kereta dipercepat (hasil sama); Daftar Lini/Armada diperbarui tiap ~3,6 dtk.
  File berubah: js/01-peta-maplibre.js, js/02-game-inti.js, sw.js (v29), README.txt.
+
+Fase 2e — Edit lini penuh untuk KERETA, PESAWAT, KAPAL + info kebutuhan armada otomatis (seperti bus). Unggah SEMUA isi zip (timpa), buka online sekali agar service worker v30 aktif.
+ - Kartu lini kereta: tombol "Info Rute" + "✏️ Edit" (langsung mode edit penuh). Edit kereta kini juga bisa ganti JENIS LINI (KRL/MRT/Trem/KA Lokal/KA Jarak Jauh/HSR; dicek kecocokan jalur rel stasiun), dan stasiun bisa DISISIPKAN di posisi mana saja (pilihan "Di akhir / Di awal / Setelah N", juga untuk "Ketuk Peta").
+ - Pesawat & Kapal: tombol "✏️ Edit" di Daftar Lini dan tab Daftar -> ubah nama, asal, tujuan, tarif, interval, jam layanan. Ganti asal/tujuan memindahkan unit ke asal baru & menghitung ulang jalur laut.
+ - Kebutuhan armada otomatis: kartu lini menampilkan "Butuh N Set/unit • punya X"; di form edit kereta/pesawat/kapal dan form buat rute pesawat/kapal angkanya langsung berubah saat headway/interval, jam, jenis, atau urutan stasiun diubah (siklus = waktu tempuh + henti + putar di ujung, dibagi headway).
+ File berubah: js/19-edit-lini-semua-moda.js (baru), js/02-game-inti.js, index.html, sw.js (v30), README.txt.
+
+Fase 2f — Unggah SEMUA isi zip (timpa), buka online sekali agar service worker v31 aktif.
+ - Tombol "✏️ Edit" kereta/pesawat/kapal kini membuka jendela bergaya Edit Trayek bus: nama, signage, kelompok, tarif (+skema tarif KA), jenis lini, mode headway / jumlah unit manual, Pola Jadwal (sama seharian / per 5 waktu), jam layanan, kebutuhan armada per waktu, armada terpasang (beli/tarik), urutan stasiun (tambah di posisi mana saja, ketuk peta, geser, gandakan, balik, loop). Perubahan baru berlaku saat Simpan; Batal tidak mengubah apa pun.
+ - Jadwal Keberangkatan Seharian (24 jam) di Info Rute kereta, dan Info & Jadwal baru untuk rute pesawat/kapal.
+ - Pola per 5 waktu dipakai simulasi: kuota unit yang dilepas dari depo/gate mengikuti target waktu itu; jarak antar keberangkatan mengikuti headway waktu itu.
+ - Perbaikan: mode Otomatis di "Pilih Stasiun Rute di Peta" hanya memasukkan stasiun yang benar-benar di jalur itu (jenis rel sama, elevasi sama, menempel <=30 m). Simpan lini kereta ditolak bila ada ruas yang belum tersambung rel.
+ - Gedung Stasiun Terpadu: di inspektur stasiun, bila >=2 stasiun terintegrasi (satu kompleks / dihubungkan penghubung). +15% penumpang, biaya sekali + perawatan harian, tersimpan di save.
+ File: js/20-editor-semua-moda.js, js/21-gedung-stasiun.js (baru), js/19, js/02, index.html, sw.js.
+
+Perbaikan sinyal (rel paralel): kereta tidak lagi berhenti "Sinyal merah / menunggu peron" karena kereta atau stasiun di rel LAIN yang hanya berdekatan di peta. Sinyal, petak blok, dan antrean peron kini hanya menghitung kereta/stasiun yang benar-benar berada di jalur yang sama (toleransi 12 m; konstanta SAME_TRACK_TOL_M).
+ File: js/02-game-inti.js, sw.js (v32). Buka game saat online sekali agar service worker baru aktif.
+
+Fase 2g — Upgrade jalur rel (Single -> DT -> DDT). Unggah SEMUA isi zip (timpa), buka game saat online sekali (service worker v33).
+ - Baru: js/22-upgrade-rel.js. Di Alat Bangun Rel ada tombol "⬆️ Upgrade" (ketuk rel; pintasan keyboard 6) dan "⬆️ Lini" (pilih lini langsung).
+ - Cakupan: "Ruas ini" atau "Seluruh rel yang dilalui lini X". Bila lini hanya memakai sebagian rel panjang, rel dipecah dan hanya bagian itu yang di-upgrade.
+ - Target DT atau DDT (boleh loncat Single -> DDT). Biaya = selisih biaya bangun per km (elevasi & jenis rel). Bagian yang sudah >= target dilewati. Tombol Urungkan 12 detik (uang kembali).
+ File berubah: js/22-upgrade-rel.js (baru), js/02-game-inti.js (alat UPGRADE), index.html, sw.js.
+
+Fase 2g (perbaikan blok sinyal): petak antar stasiun yang panjang (mis. Whoosh, puluhan km tanpa stasiun) kini dibagi jadi blok sinyal ~2,5 km. Sebelumnya hanya SATU kereta per arah boleh ada di seluruh petak, sehingga kereta tertahan "sinyal merah" oleh kereta yang berpuluh km di depan. Kini hanya kereta di blok yang sama yang menahan; jalur tunggal tetap melarang kereta berlawanan arah pada rentetan blok jalur tunggal yang bersambung. File: js/02-game-inti.js, sw.js (v34).
+
+Fase 2h — Performa HP kentang. Unggah SEMUA isi zip (timpa), buka game saat online sekali (service worker v35).
+ - Simulasi kereta ~2x lebih cepat per tick (elevasi & jumlah jalur memakai indeks grid, jendela jalur di-cache, ikon kereta tidak dibangun ulang bila tampilan sama).
+ - Marker kereta kini ikut dijarangkan di Mode Hemat (sebelumnya hanya bus/armada).
+ - Baru: js/23-mode-kentang.js + opsi "Mode Kentang" di Pengaturan: tanpa bayangan/blur/animasi, marker dijarangkan 800 ms, resolusi peta 0,75x, anggaran waktu simulasi 70 ms per siklus. Aktif otomatis bila FPS rata-rata < 22 (sekali per perangkat).
+ File: js/02-game-inti.js, js/10-performa-offline.js, js/23-mode-kentang.js (baru), index.html, sw.js.
+
+Fase 2i (sinyal, lanjutan): (1) kereta satu lini kini memakai URUTAN JALUR (bukan arah kompas) untuk menentukan siapa di depan -> tidak lagi saling tunggu di tikungan/putar balik terminal; (2) arah kereta di blok ditentukan dari urutan stasiun (pasti), bukan arah kompas lokal; (3) blok sinyal 1 km (sebelumnya 2,5 km); (4) penanda penyebab sinyal merah (tr._why). File: js/02-game-inti.js, sw.js (v36).
