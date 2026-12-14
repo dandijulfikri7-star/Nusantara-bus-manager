@@ -11471,7 +11471,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                     else exitRailBuilderMode();
                     return;
                 }
-                const tools = { '1': 'TRACK', '2': 'STATION', '3': 'BRANCH', '4': 'DEPOT', '5': 'BULLDOZE' };
+                const tools = { '1': 'TRACK', '2': 'STATION', '3': 'BRANCH', '4': 'DEPOT', '5': 'BULLDOZE', '6': 'UPGRADE' };
                 if (tools[k]) setRailBuilderTool(tools[k]);
             } else if (gameState.isBuildingRail) {
                 if (ev.key === 'Escape') cancelTrainLineDraft();
@@ -11486,7 +11486,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
 
         function setRailBuilderTool(tool) {
             gameState.railBuilderTool = tool;
-            ['TRACK', 'STATION', 'BRANCH', 'DEPOT', 'BULLDOZE'].forEach(t => {
+            ['TRACK', 'STATION', 'BRANCH', 'DEPOT', 'BULLDOZE', 'UPGRADE'].forEach(t => {
                 const btn = document.getElementById(`rtool-${t.toLowerCase()}`);
                 if (btn) btn.classList.toggle('active', t === tool);
             });
@@ -11499,7 +11499,8 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                 STATION: '🚉 Memasang stasiun',
                 BRANCH: '🔀 Cabang / Percabangan rel',
                 DEPOT: `${getTrainDepotTier(gameState.selectedTrainDepotTier).icon} ${getTrainDepotTier(gameState.selectedTrainDepotTier).name} (${formatJtOrM(getTrainDepotTierCost(getTrainDepotTier(gameState.selectedTrainDepotTier)))}) — ketuk di atas rel`,
-                BULLDOZE: '🚜 Hapus rel / stasiun'
+                BULLDOZE: '🚜 Hapus rel / stasiun',
+                UPGRADE: '⬆️ Upgrade rel — ketuk rel (Single → DT → DDT)'
             };
             if (badge) badge.innerText = labels[tool] || '🛤️ Memasang rel';
 
@@ -11510,6 +11511,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
             if (tool !== 'TRACK' && tool !== 'BRANCH') {
                 commitActiveRailStroke();
             }
+            if (tool === 'UPGRADE') showToast('⬆️ Ketuk rel yang ingin di-upgrade (bisa per ruas atau seluruh rel satu lini).');
             if (tool === 'BRANCH') {
                 showToast('🔀 Ketuk garis rel atau stasiun yang sudah ada untuk menarik cabang wesel baru!');
             }
@@ -12297,6 +12299,11 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
 
             if (tool === 'BULLDOZE') {
                 handleBulldozeRailAtCoords(rawCoords);
+                return;
+            }
+
+            if (tool === 'UPGRADE') {
+                if (window.relUpgradeTap) window.relUpgradeTap(rawCoords);
                 return;
             }
 
