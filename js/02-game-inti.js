@@ -13947,6 +13947,43 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
             }
             return vx >= 0 ? 1 : -1;
         }
+        // ===== SATU JALUR? (perbaikan sinyal) =====
+        // Sinyal hanya boleh menahan kereta bila penghalangnya benar-benar berada di rel/jalur yang akan dilalui.
+        // Kereta/stasiun di rel paralel milik lini lain (hanya "berdekatan" di peta) tidak lagi memicu sinyal merah.
+        const SAME_TRACK_TOL_M = 12;
+        function _fastDistM(a, b) {
+            const dy = (a[0] - b[0]) * 110540;
+            const dx = (a[1] - b[1]) * 111320 * Math.cos(a[0] * Math.PI / 180);
+            return Math.hypot(dx, dy);
+        }
+        // Rentang indeks titik jalur [i0, i1] dari idx: backM meter ke belakang sampai aheadM meter ke depan (memutar bila perlu)
+        function trainPathWindow(line, idx, backM, aheadM) {
+            const p = line.pathCoords || [], n = p.length;
+            if (n < 2) return { i0: 0, i1: 0 };
+            let i0 = idx, i1 = idx, acc = 0;
+            for (let k = 0; k < n - 1 && acc < backM; k++) { acc += _fastDistM(p[((i0 % n) + n) % n], p[(((i0 - 1) % n) + n) % n]); i0--; }
+            acc = 0;
+            for (let k = 0; k < n - 1 && acc < aheadM; k++) { acc += _fastDistM(p[((i1 % n) + n) % n], p[(((i1 + 1) % n) + n) % n]); i1++; }
+            return { i0, i1 };
+        }
+        // Apakah titik pos berada dalam tolM meter dari polyline jalur (rentang indeks i0..i1, indeks boleh melewati ujung = memutar)?
+        function posNearPathRange(path, i0, i1, pos, tolM) {
+            const n = path.length;
+            if (n < 2) return false;
+            const ky = 110540, kx = 111320 * Math.cos(pos[0] * Math.PI / 180);
+            const bx = tolM / ky + 0.00005, by = tolM / kx + 0.00005;
+            for (let i = i0; i < i1; i++) {
+                const a = path[((i % n) + n) % n], b = path[(((i + 1) % n) + n) % n];
+                if ((a[0] > pos[0] + bx && b[0] > pos[0] + bx) || (a[0] < pos[0] - bx && b[0] < pos[0] - bx) ||
+                    (a[1] > pos[1] + by && b[1] > pos[1] + by) || (a[1] < pos[1] - by && b[1] < pos[1] - by)) continue;
+                const ax = (a[1] - pos[1]) * kx, ay = (a[0] - pos[0]) * ky;
+                const cx = (b[1] - pos[1]) * kx, cy = (b[0] - pos[0]) * ky;
+                const dx = cx - ax, dy = cy - ay, l2 = dx * dx + dy * dy;
+                const t = l2 ? Math.max(0, Math.min(1, (-ax * dx - ay * dy) / l2)) : 0;
+                if (Math.hypot(ax + t * dx, ay + t * dy) <= tolM) return true;
+            }
+            return false;
+        }
         function trainsHeadOpposite(tr, line, other, otherLine) {
             const a = pathHeadingAt(line, tr.pathIdx), b = pathHeadingAt(otherLine, other.pathIdx);
             const d = Math.abs(((a - b + 540) % 360) - 180);
@@ -13963,11 +14000,27 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
             pkOccRemove(tr);
             if (!pet) return;
             if (!pkOcc.has(pet.key)) pkOcc.set(pet.key, []);
-            pkOcc.get(pet.key).push({ id: tr.id, dir, tier: trainTier(tr) });
+            pkOcc.get(pet.key).push({ id: tr.id, dir, tier: trainTier(tr), tr });
             tr._pkKey = pet.key;
         }
         function petakAllows(pet, tr, dir) {
-            const list = (pkOcc.get(pet.key) || []).filter(o => o.id !== tr.id);
+            let list = (pkOcc.get(pet.key) || []).filter(o => o.id !== tr.id);
+            // hanya kereta yang benar-benar berada di rel yang sama dengan jalur kereta ini yang dihitung
+            if (list.length) {
+                const myLine = _trainLineById(tr.lineId);
+                const myPath = myLine && myLine.pathCoords;
+                if (myPath && myPath.length > 1 && pet.to > pet.from) {
+                    list = list.filter(o => {
+                        const ot = o.tr;
+                        if (!ot) return true;
+                        if (ot.lineId === tr.lineId) return true;
+                        const oLine = _trainLineById(ot.lineId);
+                        const oPos = oLine && oLine.pathCoords && (oLine.pathCoords[ot.pathIdx] || oLine.pathCoords[0]);
+                        if (!oPos) return true;
+                        return posNearPathRange(myPath, pet.from, pet.to + 1, oPos, SAME_TRACK_TOL_M);
+                    });
+                }
+            }
             if (!list.length) return true;
             if (pet.lanes <= 1) return false;
             const tier = trainTier(tr);
@@ -16176,10 +16229,17 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                 // Cek stasiun terdekat di sekitar kereta (zona pendekatan 700 m) tempat kereta lain sedang berhenti
                 const APPROACH_M = 700;
                 let nearSt = null, nearD = APPROACH_M + 1;
+                // Jalur yang akan dilalui kereta ini (±120 m ke belakang, 1,25 km ke depan): dasar menentukan "satu jalur"
+                const myWin = trainPathWindow(line, tr.pathIdx, 120, 1250);
                 for (const st of (gameState.trainStations || [])) {
                     if (Math.abs(st.coords[0] - curPos[0]) > 0.0105 || Math.abs(st.coords[1] - curPos[1]) > 0.0105) continue; // >1 km
                     const dd = map.distance(curPos, st.coords);
-                    if (dd <= APPROACH_M && dd < nearD) { nearD = dd; nearSt = st; }
+                    if (dd <= APPROACH_M && dd < nearD) {
+                        // Stasiun milik rel/lini lain yang hanya berdekatan (rel berbeda) TIDAK boleh menahan kereta ini
+                        const onMyLine = stationsOnLine.some(sn => sn.stationId === st.id);
+                        if (!onMyLine && !posNearPathRange(line.pathCoords, myWin.i0, myWin.i1, st.coords, 45)) continue;
+                        nearD = dd; nearSt = st;
+                    }
                 }
                 // Stasiun >= 3 peron yang masih punya peron kosong: kereta yang berhenti di situ TIDAK menahan kereta lain
                 const bypassDocked = new Set();
@@ -16241,6 +16301,8 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                         if (Math.abs(myElev - otherElev) > 0) continue;
                         // Jalur ganda: kereta arah berlawanan ada di jalur lain -> tidak saling menghalangi
                         if (trainsHeadOpposite(tr, line, other, otherLine) && getRailLanesAt(curPos) >= 2) continue;
+                        // Beda jalur/rel (paralel, hanya berdekatan di peta): tidak saling menghalangi
+                        if (other.lineId !== tr.lineId && !posNearPathRange(line.pathCoords, myWin.i0, myWin.i1, otherPos, SAME_TRACK_TOL_M)) continue;
 
                         // Cek apakah kereta lain berada di depan arah gerak kereta ini
                         let isAhead;
