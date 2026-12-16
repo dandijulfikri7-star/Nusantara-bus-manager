@@ -3575,6 +3575,7 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
         // ==========================================
         // Bagian yang gagal disusun memakai salinan terakhir yang berhasil (jangan sampai seluruh save gagal)
         const _lastSec = {};
+        const _emptyFor = { depots: [], stops: [], routes: [], buses: [], railTracks: [], trainStations: [], storedFleet: [], trainDepots: [], trainLines: [], trains: [], stationBuildings: [], connectors: [], paxHistory: [], customTrainGroups: [], inbox: [] };
         function _safeSec(name, fn) {
             try { const v = fn(); _lastSec[name] = v; return v; }
             catch (e) { console.warn('[save] bagian ' + name + ' gagal:', e); window._saveWarn = (window._saveWarn ? window._saveWarn + ', ' : '') + name; return _lastSec[name] !== undefined ? _lastSec[name] : (name === 'airSea' ? undefined : []); }
@@ -3583,39 +3584,39 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
             window._saveWarn = '';
             const now = new Date();
             const savedAt = `${now.getDate()}/${now.getMonth()+1}/${now.getFullYear()} ${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}`;
-            return {
-                version: 15,
-                savedAt,
-                savedAtTs: Date.now(),
-                gameMode: gameState.gameMode,
-                companyProfile: gameState.companyProfile,
-                money: gameState.money,
-                passengers: gameState.passengers,
-                paxToday: gameState.paxToday || 0,
-                paxHistory: gameState.paxHistory || [],
-                regionStats: gameState.regionStats || {},
-                customTrainGroups: gameState.customTrainGroups || [],
-                integrasi: gameState.integrasi || null,
-                subsidyStats: gameState.subsidyStats,
-                interRegion: gameState.interRegion || null,
-                photoPicks: gameState.photoPicks || {},
-                inbox: gameState.inbox || [],
-                lastBackupDay: gameState.lastBackupDay || 0,
-                financeToday: gameState.financeToday,
-                financeYesterday: gameState.financeYesterday,
-                region: gameState.region,
-                gameMinutes: gameState.gameMinutes,
-                day: gameState.day,
-                customRouteGroups: gameState.customRouteGroups,
-                darkMap: gameState.darkMap,
-                darkMapV2: gameState.darkMap,
-                depots: (gameState.depots || []).map(d => ({
+            const _defs = {
+                version: () => (15),
+                savedAt: () => (savedAt),
+                savedAtTs: () => (Date.now()),
+                gameMode: () => (gameState.gameMode),
+                companyProfile: () => (gameState.companyProfile),
+                money: () => (gameState.money),
+                passengers: () => (gameState.passengers),
+                paxToday: () => (gameState.paxToday || 0),
+                paxHistory: () => (gameState.paxHistory || []),
+                regionStats: () => (gameState.regionStats || {}),
+                customTrainGroups: () => (gameState.customTrainGroups || []),
+                integrasi: () => (gameState.integrasi || null),
+                subsidyStats: () => (gameState.subsidyStats),
+                interRegion: () => (gameState.interRegion || null),
+                photoPicks: () => (gameState.photoPicks || {}),
+                inbox: () => (gameState.inbox || []),
+                lastBackupDay: () => (gameState.lastBackupDay || 0),
+                financeToday: () => (gameState.financeToday),
+                financeYesterday: () => (gameState.financeYesterday),
+                region: () => (gameState.region),
+                gameMinutes: () => (gameState.gameMinutes),
+                day: () => (gameState.day),
+                customRouteGroups: () => (gameState.customRouteGroups),
+                darkMap: () => (gameState.darkMap),
+                darkMapV2: () => (gameState.darkMap),
+                depots: () => ((gameState.depots || []).map(d => ({
                     id: d.id,
                     name: d.name,
                     typeId: d.typeId,
                     coords: d.coords
-                })),
-                stops: gameState.stops.map(s => ({
+                }))),
+                stops: () => (gameState.stops.map(s => ({
                     id: s.id,
                     name: s.name,
                     tierLevel: s.tierLevel,
@@ -3629,8 +3630,8 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
                     waitingList: s.waitingList || [],
                     nameCandidates: s.nameCandidates || [],
                     cnt: s.cnt || null
-                })),
-                routes: gameState.routes.map(r => ({
+                }))),
+                routes: () => (gameState.routes.map(r => ({
                     id: r.id,
                     name: r.name,
                     type: r.type,
@@ -3656,8 +3657,8 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
                     paxToday: r.paxToday || 0,
                     nodes: r.nodes,
                     pathCoords: r.pathCoords
-                })),
-                buses: (gameState.buses || []).filter(b => b && b.model && b.route).map(b => ({
+                }))),
+                buses: () => ((gameState.buses || []).filter(b => b && b.model && b.route).map(b => ({
                     id: b.id,
                     code: b.code,
                     modelId: b.model.id,
@@ -3670,11 +3671,11 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
                     fuelSpentToday: b.fuelSpentToday,
                     revenueToday: b.revenueToday,
                     onboardPax: b.onboardPax || []
-                })),
-                airSea: _safeSec('airSea', serializeAirSea),
-                connectors: _safeSec('connectors', serializeConnectors),
-                stationBuildings: (typeof serializeStationBuildings === 'function') ? _safeSec('stationBuildings', serializeStationBuildings) : [],
-                railTracks: (gameState.railTracks || []).map(tk => ({
+                }))),
+                airSea: () => (_safeSec('airSea', serializeAirSea)),
+                connectors: () => (_safeSec('connectors', serializeConnectors)),
+                stationBuildings: () => ((typeof serializeStationBuildings === 'function') ? _safeSec('stationBuildings', serializeStationBuildings) : []),
+                railTracks: () => ((gameState.railTracks || []).map(tk => ({
                     id: tk.id,
                     coords: tk.coords,
                     elevation: tk.elevation || 0,
@@ -3683,8 +3684,8 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
                     lanes: tk.lanes || 1,
                     ramps: tk.ramps || undefined,
                     over: tk.over || undefined
-                })),
-                trainStations: (gameState.trainStations || []).map(st => ({
+                }))),
+                trainStations: () => ((gameState.trainStations || []).map(st => ({
                     id: st.id,
                     name: st.name,
                     coords: st.coords,
@@ -3702,9 +3703,9 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
                     boardYesterday: st.boardYesterday || 0,
                     alightYesterday: st.alightYesterday || 0,
                     destToday: st.destToday || {}
-                })),
-                storedFleet: (gameState.storedFleet || []).map(s => ({ ...s })),
-                trainDepots: (gameState.trainDepots || []).map(td => ({
+                }))),
+                storedFleet: () => ((gameState.storedFleet || []).map(s => ({ ...s }))),
+                trainDepots: () => ((gameState.trainDepots || []).map(td => ({
                     id: td.id,
                     tier: td.tier || 'CABANG',
                     name: td.name,
@@ -3713,8 +3714,8 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
                     level: td.level || 1,
                     anchor: td.anchor || null,
                     bearingDeg: td.bearingDeg || 0
-                })),
-                trainLines: (gameState.trainLines || []).map(tl => ({
+                }))),
+                trainLines: () => ((gameState.trainLines || []).map(tl => ({
                     id: tl.id,
                     name: tl.name,
                     serviceType: tl.serviceType,
@@ -3740,8 +3741,8 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
                     fuelToday: tl.fuelToday || 0,
                     integToday: tl.integToday || 0,
                     paxToday: tl.paxToday || 0
-                })),
-                trains: (gameState.trains || []).filter(tr => tr && tr.model).map(tr => ({
+                }))),
+                trains: () => ((gameState.trains || []).filter(tr => tr && tr.model).map(tr => ({
                     id: tr.id,
                     code: tr.code,
                     modelId: tr.model.id,
@@ -3756,8 +3757,21 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
                     onboardPax: tr.onboardPax || 0,
                     paxByDest: tr.paxByDest || {},
                     seqPtr: (tr.seqPtr === undefined ? null : tr.seqPtr)
-                }))
+                }))),
             };
+            const out = {};
+            const _scalarKeys = { version: 1, savedAt: 1, savedAtTs: 1 };
+            for (const k of Object.keys(_defs)) {
+                try { const v = _defs[k](); out[k] = v; if (!_scalarKeys[k]) _lastSec[k] = v; }
+                catch (e) {
+                    console.warn('[save] bagian ' + k + ' gagal disusun:', e);
+                    window._saveWarn = (window._saveWarn ? window._saveWarn + ', ' : '') + k + ' (' + (e && e.name) + ': ' + String((e && e.message) || '').slice(0, 40) + ')';
+                    if (_lastSec[k] !== undefined) out[k] = _lastSec[k];
+                    else if (_scalarKeys[k]) throw e;
+                    else if (k in _emptyFor) out[k] = _emptyFor[k].slice ? _emptyFor[k].slice() : _emptyFor[k];
+                }
+            }
+            return out;
         }
 
         // Save dibuat padat: koordinat dibulatkan 6 desimal (~10 cm) & tanpa indentasi -> ukuran ±1/3 lebih kecil,
@@ -3776,6 +3790,26 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
                 return _saveRound(k, v);
             };
         }
+        // Salinan "data murni": hanya objek biasa/array/angka/teks. Objek peta, elemen DOM, fungsi, referensi melingkar dibuang.
+        function _plainCopy(v, anc) {
+            if (v === null) return null;
+            const t = typeof v;
+            if (t === 'number') return isFinite(v) ? _saveRound('', v) : null;
+            if (t === 'string' || t === 'boolean') return v;
+            if (t === 'bigint') return String(v);
+            if (t !== 'object') return undefined;
+            if (anc.size > 60 || anc.has(v)) return undefined;
+            let proto; try { proto = Object.getPrototypeOf(v); } catch (e) { return undefined; }
+            const isArr = Array.isArray(v);
+            if (!isArr && proto !== Object.prototype && proto !== null) return undefined;
+            anc.add(v);
+            try {
+                if (isArr) { const out = []; for (let i = 0; i < v.length; i++) { let x; try { x = _plainCopy(v[i], anc); } catch (e) { x = undefined; } out.push(x === undefined ? null : x); } return out; }
+                const out = {};
+                for (const k of Object.keys(v)) { let x; try { x = _plainCopy(v[k], anc); } catch (e) { continue; } if (x !== undefined) out[k] = x; }
+                return out;
+            } finally { anc.delete(v); }
+        }
         function saveJsonParts(payload) { // dipecah per kunci: puncak memori jauh lebih kecil daripada satu stringify raksasa
             const parts = ['{']; let first = true;
             for (const k of Object.keys(payload)) {
@@ -3784,8 +3818,9 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
                 catch (e) {
                     if (e && e.name === 'RangeError') throw e;
                     console.warn('[save] bagian ' + k + ' diperbaiki otomatis:', e);
-                    window._saveWarn = (window._saveWarn ? window._saveWarn + ', ' : '') + k;
-                    s = JSON.stringify(payload[k], _cycleSafe());
+                    window._saveWarn = (window._saveWarn ? window._saveWarn + ', ' : '') + k + ' (' + (e && e.name) + ': ' + String((e && e.message) || '').slice(0, 40) + ')';
+                    try { s = JSON.stringify(payload[k], _cycleSafe()); }
+                    catch (e2) { s = JSON.stringify(_plainCopy(payload[k], new Set())); }
                 }
                 if (s === undefined) continue;
                 parts.push((first ? '' : ',') + JSON.stringify(k) + ':', s); first = false;
@@ -3867,6 +3902,7 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
 
         let gameLoopStarted = false;
         function restoreFromSavedObject(data) {
+            try { Object.keys(data || {}).forEach(k => { if (k !== 'version' && k !== 'savedAt' && k !== 'savedAtTs') _lastSec[k] = data[k]; }); } catch (e) {}
             window._offlineFrom = data && data.savedAtTs ? data : null;
             gameState.gameMode = data.gameMode || 'EASY';
             gameState.companyProfile = data.companyProfile || gameState.companyProfile;
@@ -10618,9 +10654,9 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
         // ---------- simpan / muat ----------
         function serializeAirSea() {
             const st = airSeaState();
-            const clean = (h) => { const c = Object.assign({}, h); delete c._layers; delete c.rwyOwner; delete c.gateOwners; delete c.dockOwners; return c; };
+            const clean = (h) => { const c = Object.assign({}, h); Object.keys(c).forEach(k => { if (k.charAt(0) === '_') delete c[k]; }); delete c.rwyOwner; delete c.gateOwners; delete c.dockOwners; return c; };
             return {
-                ports: st.ports.map(clean), airports: st.airports.map(clean), routes: st.routes,
+                ports: st.ports.map(clean), airports: st.airports.map(clean), routes: st.routes.map(clean),
                 vehicles: st.vehicles.map(v => ({ id: v.id, modelId: v.modelId, routeId: v.routeId, code: v.code, curHubId: v.state === 'MOVING' ? (v.destHubId || v.curHubId) : v.curHubId, revToday: v.revToday || 0 }))
             };
         }
