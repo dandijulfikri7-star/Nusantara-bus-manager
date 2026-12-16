@@ -533,7 +533,11 @@
       });
       gl.on('error', e => {
         const m = e && e.error && String(e.error.message || '');
-        if (!this._styleOk && !this._fellBack && m) { this._fallback(); }
+        // Hanya gagal memuat STYLE-nya yang memicu peta cadangan (butuh internet). Kegagalan ikon/huruf/potongan
+        // (mis. belum tersimpan offline) diabaikan: peta tetap tampil dari style & potongan tersimpan.
+        const info = String((e && e.error && e.error.url) || '') + ' ' + m;
+        const minor = (e && (e.sourceId || e.tile)) || /sprite|glyph|\/fonts\/|\.pbf|\.mvt|\.png|\/planet/i.test(info);
+        if (!this._styleOk && !this._fellBack && m && !minor) { this._fallback(); }
       });
       this._fbTimer = setTimeout(() => { if (!this._styleOk) this._fallback(); }, (navigator.onLine === false || global.ntLowSignal) ? 40000 : 12000);   // sinyal lemah: beri waktu style (atau salinan tersimpan) sebelum ganti ke peta cadangan
       gl.on('click', e => this._onClick(e));
