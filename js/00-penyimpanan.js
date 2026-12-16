@@ -20,6 +20,30 @@
   g.saveStoreFailed = () => failed;
   g.saveStoreWrite = function (key, json, payload) {
     cache.main = json;
+    const idbP = idbSet('save_main', json).then(() => true, () => false);
+    let lsOk = false;
+    try {
+      if (json.length <= LS_LIMIT) { localStorage.setItem(key, json); lsOk = true; }
+      else {
+        // save terlalu besar: simpan ringkasan di localStorage, data penuh di IndexedDB
+        const p = payload || JSON.parse(json);
+        const stub = JSON.stringify({ __idb: true, savedAt: p.savedAt, savedAtTs: p.savedAtTs, day: p.day,
+          companyProfile: { companyName: (p.companyProfile || {}).companyName }, region: { name: (p.region || {}).name },
+          routes: (p.routes || []).map(() => 0), buses: (p.buses || []).map(() => 0) });
+        try { localStorage.setItem(key, stub); } catch (e) { try { localStorage.removeItem(key); localStorage.setItem(key, stub); } catch (e2) {} }
+      }
+    } catch (e) { try { localStorage.removeItem(key); } catch (e2) {} } // localStorage penuh: cukup andalkan IndexedDB
+    // berhasil bila IndexedDB menyimpan, atau (save kecil) localStorage menyimpan
+    return idbP.then(ok => ok || lsOk);
+  };
+  g.saveStoreReady = (async () => {
+    try { cache.main = await idbGet('save_main'); } catch (e) { failed = true; }
+    ready = true;
+  })();
+  g.saveStoreIsReady = () => ready;
+  g.saveStoreFailed = () => failed;
+  g.saveStoreWrite = function (key, json, payload) {
+    cache.main = json;
     idbSet('save_main', json).catch(() => {});
     if (json.length <= LS_LIMIT) { localStorage.setItem(key, json); return; }
     // save terlalu besar: simpan ringkasan di localStorage, data penuh di IndexedDB

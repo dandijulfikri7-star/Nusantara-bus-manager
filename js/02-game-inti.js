@@ -3753,13 +3753,32 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
             };
         }
 
+        // Save dibuat padat: koordinat dibulatkan 6 desimal (~10 cm) & tanpa indentasi -> ukuran ±1/3 lebih kecil,
+        // supaya HP berRAM kecil tidak kehabisan memori saat menyusun teks save.
+        function _saveRound(k, v) { return (typeof v === 'number' && v % 1 !== 0) ? Math.round(v * 1e6) / 1e6 : v; }
+        function saveJsonParts(payload) { // dipecah per kunci: puncak memori jauh lebih kecil daripada satu stringify raksasa
+            const parts = ['{']; let first = true;
+            for (const k of Object.keys(payload)) {
+                const s = JSON.stringify(payload[k], _saveRound);
+                if (s === undefined) continue;
+                parts.push((first ? '' : ',') + JSON.stringify(k) + ':', s); first = false;
+            }
+            parts.push('}'); return parts;
+        }
         function saveGameToLocalStorage(notify = true) {
+            let payload;
             try {
-                const payload = serializeGameState();
-                saveStoreWrite(SAVE_STORAGE_KEY, JSON.stringify(payload), payload);
-                if (notify) showToast(`💾 Game tersimpan otomatis! (${payload.savedAt})`);
+                payload = serializeGameState();
+                const json = saveJsonParts(payload).join('');
+                const r = saveStoreWrite(SAVE_STORAGE_KEY, json, payload);
+                Promise.resolve(r).then(ok => {
+                    if (!notify) return;
+                    if (ok === false) showToast('⚠️ Penyimpanan browser HP penuh. Hapus data lain / gunakan Unduh File Save (.json).');
+                    else showToast(`💾 Game tersimpan otomatis! (${payload.savedAt})`);
+                });
             } catch (err) {
-                if (notify) showToast('Gagal menyimpan ke browser (memori penuh). Gunakan fitur Unduh File Save (.json)!');
+                const mem = err && (err.name === 'RangeError' || /memory|string length/i.test(err.message || ''));
+                if (notify) showToast(mem ? '⚠️ RAM HP tidak cukup menyusun save. Tutup aplikasi lain lalu coba lagi.' : 'Gagal menyimpan ke browser (' + ((err && err.name) || 'error') + '). Gunakan Unduh File Save (.json)!');
             }
         }
 
@@ -3786,7 +3805,9 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
             gameState.lastBackupDay = gameState.day;
             const payload = serializeGameState();
             if (window.Capacitor && Capacitor.isNativePlatform && Capacitor.isNativePlatform() && Capacitor.Plugins && (Capacitor.Plugins.Filesystem || Capacitor.Plugins.Share)) { nativeExportSave(payload); return; }
-            const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+            let blob;
+            try { blob = new Blob(saveJsonParts(payload), { type: 'application/json' }); }
+            catch (err) { showToast('⚠️ RAM HP tidak cukup untuk membuat file save. Tutup aplikasi lain lalu coba lagi.'); return; }
             const url = URL.createObjectURL(blob);
             const a = document.createElement('a');
             const safeName = (gameState.companyProfile.companyName || 'PO_Nusantara').replace(/[^a-zA-Z0-9_-]/g, '_');
@@ -3795,7 +3816,7 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
             document.body.appendChild(a);
             a.click();
             document.body.removeChild(a);
-            URL.revokeObjectURL(url);
+            setTimeout(() => URL.revokeObjectURL(url), 60000);
             showToast('⬇️ File save (.json) berhasil diunduh ke perangkat!');
         }
 
@@ -16085,7 +16106,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
             }
             let status = '🟢 Berjalan normal';
             if (tr.opState !== 'OPERATING') status = trainParkedStatusText(tr);
-            else if (tr.dwellTicks > 0) status = `🚉 Berhenti di ${getTrainStationName(tr.dockedStationId)}`;
+            else if (tr.dwellTicks > 0) status = `🚉 Berhenti di ${getTrainStationName(tr.dockedStationId)}` + (tr._hwHoldUntil > ((gameState.day || 1) * 1440 + (gameState.gameMinutes || 0)) ? ' • ⏱️ menunggu jadwal headway' : '');
             else if (tr.signalState === 'RED_HOLD') status = '🔴 Sinyal merah / menunggu peron';
             else if (tr.endingService) status = '🏁 Menyelesaikan rute sampai ujung, lalu masuk depo';
             else if (tr.signalState === 'YELLOW_CAUTION') status = '🟡 Sinyal kuning (jaga jarak)';
@@ -16300,6 +16321,8 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                         tr.dockedStationId = null;
                         tr.overtakeOffsetPx = 0;
                         tr.signalState = 'GREEN';
+                        // kelebihan armada dibanding kebutuhan headway: standby di depo (js/24-headway-kereta.js)
+                        if (tr._goStandby && window.trainGoStandby) { window.trainGoStandby(tr, line); return; }
                     }
                     if (tr.marker) {
                         tr.marker.setIcon(buildTrainDivIcon(tr, line));
@@ -16531,6 +16554,8 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                         if (stObj) {
                             tr.dockedStationId = stObj.id;
                             tr.dwellTicks = 4; // Berhenti di peron selama 4 tick (memungkinkan kereta ekspres menyusul jika >= 3 peron!)
+                            // jaga headway: kereta yang tiba terlalu rapat di belakang kereta lini yang sama ditahan di peron (js/24-headway-kereta.js)
+                            if (typeof trainHeadwayHold === 'function') { try { tr.dwellTicks += trainHeadwayHold(tr, line, stObj); } catch (e) {} }
                             tr.overtakeOffsetPx = occNow % 2 === 1 ? 6 : -6;
                             stationOccupancy.set(stObj.id, occNow + 1);
                         }
@@ -16567,7 +16592,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                         let space = Math.max(0, trainCap - trainPaxTotal(tr));
                         let boarding = 0;
                         let boardRev = 0;
-                        const willRetire = tr.endingService && (isLineEnd || (line.pattern === 'LOOP' && tr._loopWrapped));
+                        const willRetire = (tr.endingService && (isLineEnd || (line.pattern === 'LOOP' && tr._loopWrapped))) || (tr._goStandby && isLineEnd);
                         if (stObj && stObj.waitList && !willRetire) {
                             const upcoming = new Set(trainUpcomingStations(tr, line));
                             let boardLimit = Math.ceil(space * platformRatio);
@@ -16588,7 +16613,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                             stObj.boardToday = (stObj.boardToday || 0) + boarding;
                         }
                         tr.onboardPax = trainPaxTotal(tr);
-                        if (willRetire) tr.retireNow = true;
+                        if (willRetire && !tr._goStandby) tr.retireNow = true;
 
                         if (boarding > 0) {
                             const rev = Math.round(boardRev);
@@ -17420,7 +17445,7 @@ function exitSaveAndQuit(){saveGameToLocalStorage(true);setTimeout(quitApp,700);
 async function nativeExportSave(payload){
   const P=window.Capacitor.Plugins,FS=P.Filesystem;
   const name=`Save_${(gameState.companyProfile.companyName||'PO').replace(/[^a-zA-Z0-9_-]/g,'_')}_Hari${gameState.day}.json`;
-  const data=JSON.stringify(payload,null,2);
+  const data=saveJsonParts(payload).join('');
   // 1) Simpan LANGSUNG ke penyimpanan ponsel (folder Download, lalu Dokumen). Tanpa menu bagikan.
   if(FS){
     try{ if(FS.requestPermissions) await FS.requestPermissions(); }catch(e){}

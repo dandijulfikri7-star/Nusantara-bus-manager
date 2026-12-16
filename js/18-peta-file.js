@@ -91,24 +91,43 @@
     const tc = await caches.open(TILE_CACHE), sc = await caches.open(STYLE_CACHE);
     let ok = 0, bad = 0, quota = false;
     const list = Array.from(files).sort((a, b) => a.name.localeCompare(b.name));
+    const totalBytes = list.reduce((s, f) => s + f.size, 0) || 1;
+    const BLOCK = 4 * 1024 * 1024, PAR = 12; // baca per blok 4 MB, tulis ke cache 12 sekaligus
+    const t0 = Date.now(); let doneBytes = 0, lastUi = 0;
+    const ui = (fi, pos, force) => {
+      const now = Date.now(); if (!force && now - lastUi < 250) return; lastUi = now;
+      const done = doneBytes + pos, pct = Math.min(100, Math.round(done * 100 / totalBytes));
+      const el = (now - t0) / 1000, eta = done > 0 ? Math.max(0, Math.round(el * (totalBytes - done) / done)) : 0;
+      setSt('⏳ Memulihkan file ' + (fi + 1) + '/' + list.length + '… ' + pct + '% • ' + nfmt(ok) + ' potongan' + (eta > 5 ? ' • sisa ±' + (eta >= 90 ? Math.round(eta / 60) + ' menit' : eta + ' dtk') : ''));
+    };
     for (let fi = 0; fi < list.length && !quota && !cancel; fi++) {
       const f = list[fi];
-      let pos = 0;
-      const rd = async n => { const ab = await f.slice(pos, pos + n).arrayBuffer(); pos += n; return ab; };
+      let pos = 0, wStart = 0, win = new Uint8Array(0), pend = [];
+      // baca dari memori; muat blok baru hanya bila perlu (jauh lebih sedikit operasi baca file)
+      const rd = async n => {
+        if (pos < wStart || pos + n > wStart + win.length) {
+          wStart = pos; win = new Uint8Array(await f.slice(pos, pos + Math.max(n, BLOCK)).arrayBuffer());
+          if (win.length < n) throw new Error('rusak');
+        }
+        const o = pos - wStart; pos += n; return win.slice(o, o + n);
+      };
+      const flush = async () => { if (pend.length) { const p = pend; pend = []; await Promise.all(p); } };
       try {
         if (dec.decode(await rd(7)) !== 'NTMAP1\n') { bad++; continue; }
-        let k = 0;
-        while (pos < f.size && !cancel) {
-          const hl = new DataView(await rd(4)).getUint32(0, true);
+        while (pos < f.size && !cancel && !quota) {
+          const hl = new DataView((await rd(4)).buffer).getUint32(0, true);
           if (hl <= 0 || hl > 65536) throw new Error('rusak');
           const h = JSON.parse(dec.decode(await rd(hl)));
-          const body = f.slice(pos, pos + h.n); pos += h.n;
+          const body = await rd(h.n);
           const headers = h.m ? { 'content-type': h.m } : {};
-          try { await (h.c === 't' ? tc : sc).put(h.c === 't' ? normTile(h.k) : h.k, new Response(body, { headers })); ok++; }
-          catch (e) { if (e && e.name === 'QuotaExceededError') { quota = true; break; } bad++; }
-          if (++k % 50 === 0) setSt('⏳ Memulihkan file ' + (fi + 1) + '/' + list.length + '… ' + nfmt(ok) + ' potongan');
+          const isT = h.c === 't';
+          pend.push((isT ? tc : sc).put(isT ? normTile(h.k) : h.k, new Response(body, { headers }))
+            .then(() => { ok++; }, e => { if (e && e.name === 'QuotaExceededError') quota = true; else bad++; }));
+          if (pend.length >= PAR) { await flush(); ui(fi, pos); }
         }
-      } catch (e) { bad++; }
+        await flush();
+      } catch (e) { bad++; try { await flush(); } catch (e2) {} }
+      doneBytes += f.size; ui(fi, 0, true);
     }
     return { ok, bad, quota, files: list.length };
   }
