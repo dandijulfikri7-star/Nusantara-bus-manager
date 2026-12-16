@@ -2,7 +2,7 @@
    - File game: saat online ambil terbaru, tetapi sinyal lemah (>1,8 dtk) langsung pakai salinan tersimpan.
    - Potongan peta, font peta, ikon: cache-first (alamatnya berversi, tidak berubah) -> tidak menunggu jaringan.
    - Cache peta TIDAK ikut terhapus saat versi game naik (unduhan peta pengguna aman). */
-const VERSION = 'nt-v39';
+const VERSION = 'nt-v40';
 const SHELL_CACHE = VERSION + '-shell';
 const TILE_CACHE = 'nt-tiles', IMG_CACHE = 'nt-img', LIB_CACHE = 'nt-lib', STYLE_CACHE = 'nt-style';
 const SHELL = [
@@ -103,6 +103,9 @@ async function tileFirst(req) {
   const key = tileKey(req.url);
   let hit = await c.match(key, { ignoreVary: true });
   if (!hit && key !== req.url) hit = await c.match(req, { ignoreVary: true });   // salinan lama yang belum dimigrasi
+  if (!hit) {   // ikon (sprite .png) & huruf (glyph .pbf) hasil "Unduh Peta" disimpan di cache style
+    try { const sc = await caches.open(STYLE_CACHE); hit = await sc.match(key, { ignoreVary: true }) || await sc.match(req, { ignoreVary: true }); } catch (e) {}
+  }
   if (hit) return hit;
   const res = await netMap(req);
   if (res && (res.ok || res.type === 'opaque')) { c.put(key, res.clone()).then(() => trim(TILE_CACHE, LIMITS.tiles)).catch(() => {}); }
