@@ -3573,7 +3573,14 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
         // ==========================================
         // 5D. SISTEM SAVE & LOAD (LOCALSTORAGE & FILE JSON)
         // ==========================================
+        // Bagian yang gagal disusun memakai salinan terakhir yang berhasil (jangan sampai seluruh save gagal)
+        const _lastSec = {};
+        function _safeSec(name, fn) {
+            try { const v = fn(); _lastSec[name] = v; return v; }
+            catch (e) { console.warn('[save] bagian ' + name + ' gagal:', e); window._saveWarn = (window._saveWarn ? window._saveWarn + ', ' : '') + name; return _lastSec[name] !== undefined ? _lastSec[name] : (name === 'airSea' ? undefined : []); }
+        }
         function serializeGameState() {
+            window._saveWarn = '';
             const now = new Date();
             const savedAt = `${now.getDate()}/${now.getMonth()+1}/${now.getFullYear()} ${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}`;
             return {
@@ -3650,7 +3657,7 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
                     nodes: r.nodes,
                     pathCoords: r.pathCoords
                 })),
-                buses: gameState.buses.map(b => ({
+                buses: (gameState.buses || []).filter(b => b && b.model && b.route).map(b => ({
                     id: b.id,
                     code: b.code,
                     modelId: b.model.id,
@@ -3664,9 +3671,9 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
                     revenueToday: b.revenueToday,
                     onboardPax: b.onboardPax || []
                 })),
-                airSea: serializeAirSea(),
-                connectors: serializeConnectors(),
-                stationBuildings: (typeof serializeStationBuildings === 'function') ? serializeStationBuildings() : [],
+                airSea: _safeSec('airSea', serializeAirSea),
+                connectors: _safeSec('connectors', serializeConnectors),
+                stationBuildings: (typeof serializeStationBuildings === 'function') ? _safeSec('stationBuildings', serializeStationBuildings) : [],
                 railTracks: (gameState.railTracks || []).map(tk => ({
                     id: tk.id,
                     coords: tk.coords,
@@ -3734,7 +3741,7 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
                     integToday: tl.integToday || 0,
                     paxToday: tl.paxToday || 0
                 })),
-                trains: (gameState.trains || []).map(tr => ({
+                trains: (gameState.trains || []).filter(tr => tr && tr.model).map(tr => ({
                     id: tr.id,
                     code: tr.code,
                     modelId: tr.model.id,
@@ -3756,10 +3763,30 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
         // Save dibuat padat: koordinat dibulatkan 6 desimal (~10 cm) & tanpa indentasi -> ukuran ±1/3 lebih kecil,
         // supaya HP berRAM kecil tidak kehabisan memori saat menyusun teks save.
         function _saveRound(k, v) { return (typeof v === 'number' && v % 1 !== 0) ? Math.round(v * 1e6) / 1e6 : v; }
+        function _cycleSafe() {   // dipakai hanya bila stringify biasa gagal (referensi melingkar, BigInt, dsb.)
+            const stack = [];
+            return function (k, v) {
+                if (typeof v === 'bigint') return String(v);
+                if (typeof v === 'function') return undefined;
+                if (v && typeof v === 'object') {
+                    while (stack.length && stack[stack.length - 1] !== this) stack.pop();
+                    if (stack.indexOf(v) > -1) return undefined;
+                    stack.push(v);
+                }
+                return _saveRound(k, v);
+            };
+        }
         function saveJsonParts(payload) { // dipecah per kunci: puncak memori jauh lebih kecil daripada satu stringify raksasa
             const parts = ['{']; let first = true;
             for (const k of Object.keys(payload)) {
-                const s = JSON.stringify(payload[k], _saveRound);
+                let s;
+                try { s = JSON.stringify(payload[k], _saveRound); }
+                catch (e) {
+                    if (e && e.name === 'RangeError') throw e;
+                    console.warn('[save] bagian ' + k + ' diperbaiki otomatis:', e);
+                    window._saveWarn = (window._saveWarn ? window._saveWarn + ', ' : '') + k;
+                    s = JSON.stringify(payload[k], _cycleSafe());
+                }
                 if (s === undefined) continue;
                 parts.push((first ? '' : ',') + JSON.stringify(k) + ':', s); first = false;
             }
@@ -3774,11 +3801,11 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
                 Promise.resolve(r).then(ok => {
                     if (!notify) return;
                     if (ok === false) showToast('⚠️ Penyimpanan browser HP penuh. Hapus data lain / gunakan Unduh File Save (.json).');
-                    else showToast(`💾 Game tersimpan otomatis! (${payload.savedAt})`);
+                    else showToast(`💾 Game tersimpan otomatis! (${payload.savedAt})` + (window._saveWarn ? ' • bagian diperbaiki: ' + window._saveWarn : ''));
                 });
             } catch (err) {
                 const mem = err && (err.name === 'RangeError' || /memory|string length/i.test(err.message || ''));
-                if (notify) showToast(mem ? '⚠️ RAM HP tidak cukup menyusun save. Tutup aplikasi lain lalu coba lagi.' : 'Gagal menyimpan ke browser (' + ((err && err.name) || 'error') + '). Gunakan Unduh File Save (.json)!');
+                console.error('[save]', err); if (notify) showToast(mem ? '⚠️ RAM HP tidak cukup menyusun save. Tutup aplikasi lain lalu coba lagi.' : 'Gagal menyimpan: ' + ((err && err.name) || 'error') + ' — ' + String((err && err.message) || '').slice(0, 90));
             }
         }
 
@@ -3803,11 +3830,13 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
 
         function exportSaveFile() {
             gameState.lastBackupDay = gameState.day;
-            const payload = serializeGameState();
+            let payload;
+            try { payload = serializeGameState(); }
+            catch (err) { console.error('[save]', err); showToast('⚠️ Gagal menyusun file save: ' + ((err && err.name) || 'error') + ' — ' + String((err && err.message) || '').slice(0, 90)); return; }
             if (window.Capacitor && Capacitor.isNativePlatform && Capacitor.isNativePlatform() && Capacitor.Plugins && (Capacitor.Plugins.Filesystem || Capacitor.Plugins.Share)) { nativeExportSave(payload); return; }
             let blob;
             try { blob = new Blob(saveJsonParts(payload), { type: 'application/json' }); }
-            catch (err) { showToast('⚠️ RAM HP tidak cukup untuk membuat file save. Tutup aplikasi lain lalu coba lagi.'); return; }
+            catch (err) { console.error('[save]', err); showToast(err && err.name === 'RangeError' ? '⚠️ RAM HP tidak cukup untuk membuat file save. Tutup aplikasi lain lalu coba lagi.' : '⚠️ Gagal membuat file save: ' + ((err && err.name) || 'error') + ' — ' + String((err && err.message) || '').slice(0, 90)); return; }
             const url = URL.createObjectURL(blob);
             const a = document.createElement('a');
             const safeName = (gameState.companyProfile.companyName || 'PO_Nusantara').replace(/[^a-zA-Z0-9_-]/g, '_');
@@ -10946,7 +10975,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                 const netCol = totFin.netOperating >= 0 ? '#4ade80' : '#f87171';
                 if (netEl._col !== netCol) { netEl._col = netCol; netEl.style.color = netCol; }
             }
-            _hudTxt('hud-pax', gameState.passengers.toLocaleString('id-ID'));
+            _hudTxt('hud-pax', (gameState.paxToday || 0).toLocaleString('id-ID'));
             const totalUnits = gameState.buses.length + (gameState.trains || []).length;
             _hudTxt('hud-fleet', `${totalUnits} Unit`);
 
