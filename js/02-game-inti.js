@@ -3636,6 +3636,7 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
                     name: r.name,
                     type: r.type,
                     pattern: r.pattern || 'PP',
+                    turnStopId: r.turnStopId || null,
                     signageText: r.signageText,
                     signageColor: r.signageColor,
                     signageTextColor: r.signageTextColor,
@@ -5371,7 +5372,8 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
             // Determine terminus B (farthest / turning stop) for PP routes
             let turnStop = lastStop;
             if (stopsOnly.length >= 3 && (firstStop.stopId === lastStop.stopId || firstStop.name === lastStop.name)) {
-                turnStop = stopsOnly[Math.floor(stopsOnly.length / 2)];
+                const _ti0 = getRouteTurnInfo(route);
+                turnStop = (_ti0 && stopsOnly.find(x => x.stopId === _ti0.stopId)) || stopsOnly[Math.floor(stopsOnly.length / 2)];
             }
 
             const dirALabel = `ke ${turnStop.name}`;
@@ -5387,7 +5389,8 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
                 const revIdx = [...stopsOnly].reverse().findIndex(s => s.stopId === activeStop.stopId);
                 stopIdxInDir = revIdx >= 0 ? revIdx : Math.max(0, stopsOnly.length - 1 - stopIdxInDir);
             }
-            const offsetMinutes = Math.floor((Math.max(0, stopIdxInDir) / Math.max(1, stopsOnly.length - 1)) * (totalCycleMin * (dirIndex === 1 ? 0.5 : 0.45)));
+            let offsetMinutes = Math.floor((Math.max(0, stopIdxInDir) / Math.max(1, stopsOnly.length - 1)) * (totalCycleMin * (dirIndex === 1 ? 0.5 : 0.45)));
+            if (typeof schedStopOffset === 'function') { const _so = schedStopOffset(route, activeStop.stopId, dirIndex); if (_so !== null) offsetMinutes = _so; }
 
             // Jika dirIndex === 2 (Mode Interval Seharian Penuh), tampilkan jadwal 24 jam penuh (00:00 - 23:59) + rincian periode 5 waktu
             const schedStartStr = dirIndex === 2 ? '00:00' : route.startTime;
@@ -7013,7 +7016,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                     </div>
                 </div>
                 <p style="font-size:10px; color:#94a3b8; margin-bottom:4px;">
-                    Jarak: <b>${r.distanceKm} km</b> (Siklus ~${calc.roundTripMin} mnt) • Tarif: <b>Rp ${r.fare.toLocaleString('id-ID')}</b><br>
+                    Jarak: <b>${r.distanceKm} km</b> (Siklus ~${calc.roundTripMin} mnt) • Tarif: <b>Rp ${r.fare.toLocaleString('id-ID')}</b><br>${(typeof schedBadge === 'function' && schedBadge(r)) || ''}
                     Jam Ops: <b style="color:#f8fafc;">${r.startTime} - ${r.endTime}</b> • ${r.dispatchMode === 'MANUAL_FLEET' ? `Mode: <b style="color:#facc15;">Manual (${activeBandSetting.targetUnits} Bus)</b>` : `Headway ${activeBandSetting.band.id}: <b>${activeBandSetting.headwayMin} mnt</b>`}
                 </p>
                 <!-- Ringkasan Untung Rugi & Penggunaan Rute -->
@@ -8853,7 +8856,10 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
         function canReleaseBusFromStart(bus) {
             const route = bus.route;
             const hw = getRouteActiveHeadwayMinutes(route);
-            if (routeSinceLastRelease(route) < hw - 0.0001) return false;
+            // Jadwal slot: berangkat tepat di slot headway (tiba lebih awal = menunggu; telat = slot berikutnya)
+            const _sr = (typeof schedCanReleaseS === 'function') ? schedCanReleaseS(bus) : null;
+            if (_sr === false) return false;
+            if (_sr === null && routeSinceLastRelease(route) < hw - 0.0001) return false;
             const buses = route.assignedBuses || [];
             let head = null;
             buses.forEach(b => { if (b.opState === 'WAITING_START' && (!head || (b.arrivedStartSeq || 0) < (head.arrivedStartSeq || 0))) head = b; });
@@ -8867,11 +8873,15 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
             const route = bus.route;
             const buses = route.assignedBuses || [];
             const hw = getRouteActiveHeadwayMinutes(route);
-            const untilRelease = Math.max(0, hw - routeSinceLastRelease(route));
+            const _nt = (typeof schedUntilNextS === 'function') ? schedUntilNextS(route) : null;
+            const untilRelease = _nt !== null ? _nt : Math.max(0, hw - routeSinceLastRelease(route));
             if (untilRelease > leadMin) return false;
             if (buses.some(b => b !== bus && (b.opState === 'DISPATCH_TO_START' || b.opState === 'WAITING_START'))) return false;
-            const first = buses.find((b, i) => b.opState === 'AT_DEPOT' && b.condition >= 35 && shouldBusBeActiveNow(route, i));
-            return first === bus;
+            // Armada yang paling lama istirahat berangkat lebih dulu (rotasi)
+            const rankOf = (typeof schedRank === 'function') ? schedRank : ((b) => buses.indexOf(b));
+            const cands = buses.filter(b => b.opState === 'AT_DEPOT' && b.condition >= 35 && (typeof shouldBusBeActiveNowRot === 'function' ? shouldBusBeActiveNowRot(route, rankOf(b)) : shouldBusBeActiveNow(route, buses.indexOf(b))));
+            cands.sort((x, y) => rankOf(x) - rankOf(y));
+            return cands[0] === bus;
         }
         // bus di depan (searah, rute sama) terlalu dekat?
         function busBlockedByLeader(bus) {
@@ -9150,10 +9160,10 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                     if (nearest) bus.homeDepotId = nearest.id;
                 }
                 const homeDepot = _simDepotById(bus.homeDepotId) || findNearestDepotWithSpace(path[0], false);
-                const busRankInRoute = Math.max(0, bus.route.assignedBuses.indexOf(bus));
+                const busRankInRoute = (typeof schedRank === 'function') ? schedRank(bus) : Math.max(0, bus.route.assignedBuses.indexOf(bus));
                 const withinHours = isWithinOperatingHours(gameState.gameMinutes, bus.route.startTime, bus.route.endTime);
                 const needsMaintenance = bus.condition < 35;
-                const isOp = shouldBusBeActiveNow(bus.route, busRankInRoute, gameState.gameMinutes) && !needsMaintenance;
+                const isOp = (typeof shouldBusBeActiveNowRot === 'function' ? shouldBusBeActiveNowRot(bus.route, busRankInRoute, gameState.gameMinutes) : shouldBusBeActiveNow(bus.route, busRankInRoute, gameState.gameMinutes)) && !needsMaintenance;
                 const scheduledDepMin = getBusScheduledDepartureMinute(bus, gameState.gameMinutes);
                 const minsUntilSlot = getCircularMinuteDiff(gameState.gameMinutes, scheduledDepMin);
 
@@ -9231,6 +9241,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                 if (bus.opState === 'WAITING_START') {
                     if (isOp && canReleaseBusFromStart(bus)) {
                         bus.route.lastReleaseMin = gameState.gameMinutes;
+                        if (typeof schedDepartS === 'function') schedDepartS(bus);
                         bus.opState = 'OPERATING';
                         bus.pathIdx = 0;
                         bus.direction = 1;
@@ -9241,7 +9252,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                     } else {
                         bus.waitStartTicks = (bus.waitStartTicks || 0) + 1;
                         const maxWait = Math.max(700, getRouteActiveHeadwayMinutes(bus.route) * 14 + 200);
-                        if ((!withinHours || needsMaintenance || bus.waitStartTicks > maxWait) && homeDepot) {
+                        if ((!withinHours || needsMaintenance || bus.waitStartTicks > maxWait || (!isOp && bus.waitStartTicks > 30)) && homeDepot) {
                             sendBusToDepotForRestOrMaint(bus, homeDepot, needsMaintenance ? 'MAINTENANCE' : (!withinHours ? 'OFF_HOURS' : 'HEADWAY_SURPLUS'));
                         }
                         return;
@@ -9335,6 +9346,13 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                     }
                 }
 
+                // Menunggu jam berangkat terjadwal di titik putar (berbasis waktu game, tidak tergantung kecepatan)
+                if (bus.holdUntilAbs != null) {
+                    if (gameState.day * 1440 + gameState.gameMinutes < bus.holdUntilAbs) { return; }
+                    bus.holdUntilAbs = null;
+                    try { bus.marker.setTooltipContent(`<b>🚌 ${bus.code}</b> (${bus.model.name})<br>Trayek: ${bus.route.name}`); } catch (e) { }
+                }
+
                 // Berhenti sebentar di halte sampai penumpang turun/naik
                 if (bus.dwellTicks > 0) {
                     bus.dwellTicks--;
@@ -9407,6 +9425,28 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                     onBusDwellStart(bus, stopObjD, totB, totA);
                 }
                 bus.lastProcessedIdx = didWrap ? -1 : safeNewIdx;
+
+                // Titik putar (terminus ke-2 rute PP): bus berhenti sebentar menunggu giliran, atau pulang ke depo dari sini
+                if (!didWrap && crossedStops.length) {
+                    const _ti = getRouteTurnInfo(bus.route);
+                    if (_ti && crossedStops.some(c => c.idx === _ti.idx)) {
+                        if (bus.pendingRestReason) {
+                            const rr = bus.pendingRestReason; bus.pendingRestReason = null;
+                            bus.pathIdx = _ti.idx; bus._carryKm = 0; bus.lastProcessedIdx = -1; bus.dwellTicks = 0; bus.lastVisitedStopId = null;
+                            bus.marker.setLatLng(path[_ti.idx]);
+                            sendBusToDepotForRestOrMaint(bus, homeDepot, rr);
+                            return;
+                        }
+                        const _hw = getRouteActiveHeadwayMinutes(bus.route);
+                        let _w = (typeof schedTurn === 'function') ? schedTurn(bus, _ti) : null;
+                        if (_w === null) _w = Math.min(8, Math.max(1.5, _hw * 0.35));
+                        _w = Math.min(_w, Math.max(12, _hw * 1.5 + 10));
+                        if (_w > 0.2) {
+                            bus.holdUntilAbs = gameState.day * 1440 + gameState.gameMinutes + _w;
+                            try { bus.marker.setTooltipContent(`<b>🚌 ${bus.code}</b> (${bus.model.name})<br>⏳ Menunggu jadwal berangkat dari titik putar (${Math.ceil(_w)} mnt)`); } catch (e) { }
+                        }
+                    }
+                }
 
                 // Tiba di ujung rute: layover di titik awal, berangkat lagi sesuai giliran headway (bukan langsung tancap gas)
                 if (didWrap && bus.pendingRestReason) {
@@ -9677,6 +9717,25 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
             route._stopIdx = { sig, list };
             return list;
         }
+
+        // Titik putar (terminus ke-2) rute PP: halte tempat urutan halte berbalik (atau pilihan pemain: route.turnStopId).
+        // Mengembalikan {k, idx, stopId} atau null (rute Loop / belum ada arah balik).
+        function getRouteTurnInfo(route) {
+            if (!route || route.pattern === 'LOOP') return null;
+            const list = getRouteStopPathIdx(route); if (list.length < 4) return null;
+            const c = route._turnC;
+            if (c && c.list === list && c.tid === (route.turnStopId || null)) return c.val;
+            const ids = list.map(x => x.stopId);
+            let k = route.turnStopId ? ids.indexOf(route.turnStopId) : -1;
+            if (k < 1 || k >= ids.length - 1) {
+                k = -1; const seen = new Set([ids[0]]);
+                for (let i = 1; i < ids.length - 1; i++) { seen.add(ids[i]); if (seen.has(ids[i + 1])) { k = i; break; } }
+            }
+            const val = k >= 0 ? { k, idx: list[k].idx, stopId: ids[k] } : null;
+            route._turnC = { list, tid: route.turnStopId || null, val };
+            return val;
+        }
+        window.getRouteTurnInfo = getRouteTurnInfo;
 
         function getCrossedStopNodes(bus, prevIdx, newIdx) {
             const list = getRouteStopPathIdx(bus.route);
@@ -10936,11 +10995,27 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
 
             if (availableSeats > 0) {
                 let matchingEntries = stopObj.waitingList.filter(w => w.routeId === bus.route.id);
+                // Naik hanya jika tujuan tercapai SEBELUM bus ini kembali ke halte yang sama (searah). Kalau bus arah sebaliknya
+                // lebih cepat sampai (halte seberang), penumpang menunggu bus itu. Tujuan yang tidak dilewati lagi tidak diangkut.
+                if (stopIdx !== null) {
+                    const _lst = getRouteStopPathIdx(bus.route);
+                    const _p = _lst.findIndex(x => x.idx === stopIdx && x.stopId === stopId);
+                    if (_p >= 0) {
+                        const _seq = _lst.map(x => x.stopId);
+                        let _q = _seq.indexOf(stopId, _p + 1); if (_q < 0) _q = _seq.length;
+                        matchingEntries = matchingEntries.filter(e => {
+                            const r = _seq.indexOf(e.destStopId, _p + 1);
+                            return r >= 0 ? r < _q : _seq.indexOf(e.destStopId) < 0;
+                        });
+                    }
+                }
                 if (bus.pendingRestReason) {
                     // Sedang menyelesaikan rute: hanya angkut penumpang yang tujuannya masih di depan sampai ujung rute
                     const stopList = getRouteStopPathIdx(bus.route);
                     const curIdx = stopIdx !== null ? stopIdx : -1;
-                    const ahead = new Set(stopList.filter(x => x.idx > curIdx).map(x => x.stopId));
+                    const _ti = getRouteTurnInfo(bus.route);
+                    const _lim = (_ti && curIdx < _ti.idx) ? _ti.idx : Infinity;   // istirahat di titik putar: angkut hanya sampai situ
+                    const ahead = new Set(stopList.filter(x => x.idx > curIdx && x.idx <= _lim).map(x => x.stopId));
                     matchingEntries = matchingEntries.filter(e => ahead.has(e.destStopId));
                 }
                 matchingEntries.forEach(entry => {
