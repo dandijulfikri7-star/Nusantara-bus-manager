@@ -2,7 +2,7 @@
    - File game: saat online ambil terbaru, tetapi sinyal lemah (>1,8 dtk) langsung pakai salinan tersimpan.
    - Potongan peta, font peta, ikon: cache-first (alamatnya berversi, tidak berubah) -> tidak menunggu jaringan.
    - Cache peta TIDAK ikut terhapus saat versi game naik (unduhan peta pengguna aman). */
-const VERSION = 'nt-v43';
+const VERSION = 'nt-v44';
 const SHELL_CACHE = VERSION + '-shell';
 const TILE_CACHE = 'nt-tiles', IMG_CACHE = 'nt-img', LIB_CACHE = 'nt-lib', STYLE_CACHE = 'nt-style';
 const SHELL = [
@@ -63,13 +63,26 @@ async function migrateTiles() {
 // Pemutus sirkuit jaringan peta: potongan yang TIDAK ada di penyimpanan tidak boleh membuat peta menunggu 9 detik per potongan
 // saat sinyal lemah. Offline -> gagal seketika. Gagal/lambat 3x berturut-turut -> 30 detik berikutnya langsung gagal (potongan
 // tersimpan tetap dilayani instan). Setelah itu dicoba lagi otomatis.
-const TILE_NET_TIMEOUT = 4000;
-let netFails = 0, netOpenUntil = 0;
+const TILE_NET_TIMEOUT = 3000;     // potongan yang belum ada di penyimpanan: tunggu jaringan paling lama 3 dtk
+const NET_PAR = 4;                  // maksimal 4 unduhan peta bersamaan (sinyal lemah tidak dibanjiri)
+const NET_OFF_MS = 45000;           // setelah 2x gagal/lambat: 45 dtk tanpa jaringan peta (yang tersimpan tetap instan)
+let netFails = 0, netOpenUntil = 0, netActive = 0; const netQ = [];
+function netSlot() { return new Promise(res => { if (netActive < NET_PAR) { netActive++; res(); } else netQ.push(res); }); }
+function netFree() { const n = netQ.shift(); if (n) n(); else netActive--; }
 async function netMap(req) {
   if (self.navigator.onLine === false || Date.now() < netOpenUntil) throw new TypeError('offline');
-  try { const r = await fetchTimeout(req, TILE_NET_TIMEOUT); netFails = 0; return r; }
-  catch (e) { if (++netFails >= 3) { netOpenUntil = Date.now() + 30000; netFails = 0; } throw e; }
+  await netSlot();
+  try {
+    if (Date.now() < netOpenUntil) throw new TypeError('offline');
+    const r = await fetchTimeout(req, TILE_NET_TIMEOUT); netFails = 0; return r;
+  } catch (e) { if (++netFails >= 2) { netOpenUntil = Date.now() + NET_OFF_MS; netFails = 0; } throw e; }
+  finally { netFree(); }
 }
+// Pembaruan diam-diam (style/TileJSON) paling sering 1x per 12 jam, dan hanya bila koneksi sedang bagus
+const REVAL_MS = 12 * 3600e3; const lastRev = new Map();
+async function metaGet(k) { try { const c = await caches.open('nt-meta'); const r = await c.match('https://meta.local/' + encodeURIComponent(k)); return r ? +(await r.text()) : 0; } catch (e) { return 0; } }
+async function metaSet(k, t) { try { const c = await caches.open('nt-meta'); await c.put('https://meta.local/' + encodeURIComponent(k), new Response(String(t))); } catch (e) { } }
+function goodNet() { const c = self.navigator.connection; if (!c) return true; if (c.saveData) return false; return !/^(slow-2g|2g|3g)$/.test(c.effectiveType || '4g'); }
 
 const putCount = {};
 async function trim(name, max) {
@@ -115,12 +128,16 @@ async function staleWhileRevalidate(req, name, max) {
   const c = await caches.open(name);
   const hit = await c.match(req, { ignoreVary: true });
   if (hit) {
-    // ada salinan: langsung dipakai. Perbarui diam-diam hanya jika online (tanpa menahan layar)
-    if (self.navigator.onLine !== false) netMap(req).then(res => store(c, req, res, name, max)).catch(() => {});
+    // ada salinan: SELALU dipakai langsung. Perbarui diam-diam jarang saja (12 jam) & hanya saat koneksi bagus
+    const k = req.url; let last = lastRev.get(k); if (last == null) { last = await metaGet(k); lastRev.set(k, last); }
+    if (self.navigator.onLine !== false && goodNet() && Date.now() - last > REVAL_MS) {
+      lastRev.set(k, Date.now());
+      netMap(req).then(res => { store(c, req, res, name, max); metaSet(k, Date.now()); }).catch(() => { lastRev.set(k, last); });
+    }
     return hit;
   }
   const res = await netMap(req);
-  store(c, req, res, name, max);
+  store(c, req, res, name, max); metaSet(req.url, Date.now()); lastRev.set(req.url, Date.now());
   return res;
 }
 async function networkFirst(req) {
@@ -128,6 +145,7 @@ async function networkFirst(req) {
   const key = cleanKey(req);
   const hit = (await c.match(key)) || (await c.match(req, { ignoreSearch: true }));
   if (hit && self.navigator.onLine === false) return hit;
+  if (hit && !goodNet()) { const k = 'shell:' + key.url, last = lastRev.get(k) || 0; if (Date.now() - last > 1800e3) { lastRev.set(k, Date.now()); fetchTimeout(req, 20000, { cache: 'no-cache' }).then(res => { if (res && res.ok) c.put(key, res.clone()); }).catch(() => {}); } return hit; }
   const net = fetchTimeout(req, hit ? 15000 : 30000, { cache: 'no-cache' }).then(res => { if (res && res.ok) c.put(key, res.clone()); return res; });
   net.catch(() => {});
   try {

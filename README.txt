@@ -186,3 +186,30 @@ Fase 2h — Performa HP kentang. Unggah SEMUA isi zip (timpa), buka game saat on
  File: js/02-game-inti.js, js/10-performa-offline.js, js/23-mode-kentang.js (baru), index.html, sw.js.
 
 Fase 2i (sinyal, lanjutan): (1) kereta satu lini kini memakai URUTAN JALUR (bukan arah kompas) untuk menentukan siapa di depan -> tidak lagi saling tunggu di tikungan/putar balik terminal; (2) arah kereta di blok ditentukan dari urutan stasiun (pasti), bukan arah kompas lokal; (3) blok sinyal 1 km (sebelumnya 2,5 km); (4) penanda penyebab sinyal merah (tr._why). File: js/02-game-inti.js, sw.js (v36).
+
+Fase 2j — Headway kereta dijaga. Unggah SEMUA isi zip (timpa), buka game sekali saat online (service worker v37).
+ - Baru: js/24-headway-kereta.js. (1) Penahanan di peron: kereta yang tiba terlalu rapat di belakang kereta lini yang sama ditahan sampai jaraknya = headway (stasiun ujung: penuh; stasiun lain: min 50%). Kereta yang tertahan sinyal tidak dipercepat/ditahan lagi. Tidak dilakukan di rel jalur tunggal atau stasiun bersama lini lain berperon <3 (agar tidak menutup rel kereta lain).
+ (2) Kelebihan armada (lebih banyak dari kebutuhan headway) standby di depo setelah menurunkan penumpang di ujung lini, keluar lagi otomatis bila headway dikecilkan. Bisa dimatikan: Pengaturan > Armada Kelebihan Standby di Depo.
+ (3) Tombol Pengaturan > Rapikan Jarak Kereta Sekarang (sebar merata; memindahkan kereta secara instan, bisa menimbulkan antrean sinyal sesaat).
+ - Status kereta menampilkan "menunggu jadwal headway". File: js/02-game-inti.js, js/10-performa-offline.js, js/24-headway-kereta.js (baru), index.html, sw.js.
+
+
+Fase 2k: Pulihkan peta dari file (.ntmap) dipercepat: baca per blok 4 MB + tulis ke cache paralel, progres menampilkan persen dan perkiraan sisa waktu.
+
+Fase 2l: Save diperkecil (koordinat 6 desimal, JSON padat, disusun per bagian) agar tidak gagal "memori penuh" di HP; penyimpanan tidak lagi gagal bila localStorage penuh (IndexedDB cukup); pesan galat lebih jelas.
+
+Fase 2m: Peta offline: service worker kini juga mencari huruf (glyph) & ikon (sprite) di cache style (tempat Unduh Peta menyimpannya) sehingga peta vektor tidak kosong saat offline; error ikon/huruf tidak lagi memindah ke peta cadangan OSM.
+
+Fase 2n: Stasiun dilewati + Peron Tambahan Otomatis (js/25-peron-otomatis.js): editor rute baru & info/edit lini menampilkan stasiun yang dilewati (lingkaran di peta), tombol +Peron per stasiun dan "Tambah Peron Otomatis" (min. 3 peron agar ekspres bisa menyalip).
+
+Fase 2o: (1) Save/Unduh tahan error: bagian data rusak (referensi melingkar, kereta/bus tanpa model/rute) diperbaiki otomatis, pesan galat menyebut penyebab asli; perbaikan file penyimpanan IndexedDB yang sempat ganda. (2) HUD "Penumpang Hari Ini" = penumpang hari berjalan, dihitung ulang tiap ganti hari.
+
+Fase 2p: Save anti-gagal: tiap bagian data disusun terpisah; bagian yang tidak bisa dijadikan JSON (TypeError Illegal invocation, referensi melingkar, objek peta/DOM) dibersihkan otomatis jadi data murni atau memakai salinan terakhir yang baik; save pelabuhan/bandara tidak lagi menyertakan penanda peta; toast menyebut bagian yang diperbaiki.
+
+Fase 2q (gedung stasiun terintegrasi + peta offline-first)
+- Gedung: klik label gedung di peta -> panel arus transit (dari titik mana ke mana), anggota, tenant, tombol "Gabungkan ke bangunan".
+  Penghubung (JPO/skybridge/terowongan/zebra) di antara anggota gedung dihapus otomatis (40% biaya kembali), save lama dimigrasi.
+  Stasiun/halte yang berdempetan (<=130 m) bisa digabung. Denah tenant dinamis menutup peta; tombol 👁️ menampilkan peta kembali.
+- Peta: potongan/style/font tersimpan SELALU dipakai dulu. Internet hanya untuk potongan yang belum ada (maks 4 bersamaan, tunggu 3 dtk,
+  2x gagal -> istirahat 45 dtk) dan pembaruan style paling sering 12 jam sekali saat koneksi bagus. Koneksi lemah: file game langsung dari salinan.
+- sw.js VERSION nt-v44 (buka game sekali saat online agar aktif).
