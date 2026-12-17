@@ -6376,7 +6376,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                 const alreadySelectedStop = gameState.draftNodes.find(n =>
                     n.type === 'STOP' && (
                         (existingStopId && n.stopId && existingStopId === n.stopId) ||
-                        map.distance(n.coords, coords) < 95
+                        map.distance(n.coords, coords) < 30
                     )
                 );
                 if (alreadySelectedStop) {
@@ -6832,7 +6832,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                             return { type: 'STOP', stopId: base.id, name: base.name, coords: oc, demand: base.demand };
                         }
                     }
-                    const sameCoordStop = gameState.stops.find(s => map.distance(s.coords, node.coords) < (node.oppSide ? 3 : 25));
+                    const sameCoordStop = (node.stopId && gameState.stops.find(s => s.id === node.stopId)) || gameState.stops.find(s => map.distance(s.coords, node.coords) < (node.oppSide ? 3 : 6));
                     const stopObj = sameCoordStop || createOrRegisterStop({
                         id: node.stopId,
                         name: node.name,
@@ -7381,13 +7381,13 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
 
             if (mode === 'STOP') {
                 const sameAsPending = ma.pending.find(it => it.mode === 'STOP' && (
-                    (existingStopId && it.existingStopId === existingStopId) || map.distance(it.coords, coords) < 40));
+                    (existingStopId && it.existingStopId === existingStopId) || map.distance(it.coords, coords) < 15));
                 if (sameAsPending) { showToast('Titik ini sudah kamu tambahkan barusan.'); return null; }
 
                 const alreadyInRoute = route.nodes.find(n =>
                     n.type === 'STOP' && (
                         (existingStopId && n.stopId && existingStopId === n.stopId) ||
-                        map.distance(n.coords, coords) < 95
+                        map.distance(n.coords, coords) < 30
                     )
                 );
                 if (alreadyInRoute) {
@@ -12065,7 +12065,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
             // Prioritas 1: Snap tepat ke Stasiun KA terbangun atau blueprint (<= 115m)
             const buildType = gameState.railBuildType || 'KA';
             const isTouchS = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
-            for (const st of [...(gameState.trainStations || []), ...(railBlueprint.stations || [])]) {
+            for (const st of (gameState.railBuilderTool === 'STATION' ? [] : [...(gameState.trainStations || []), ...(railBlueprint.stations || [])])) {
                 if (st.railType && st.railType !== buildType && gameState.railBuilderTool !== 'STATION') continue;
                 if (!railElevVisible(st.elevation)) continue;
                 const stSnapM = Math.max(6, Math.min(isTouchS ? 55 : 40, (isTouchS ? 20 : 14) * 40075016 * Math.cos(rawCoords[0] * Math.PI / 180) / (256 * Math.pow(2, map.getZoom()))));
@@ -12417,33 +12417,23 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                 }
                 // Hint stasiun asli: tempel ke titik stasiun dunia nyata terdekat & pakai namanya
                 const realSt = (typeof kcnFindRealStation === 'function') ? kcnFindRealStation(rawCoords) : null;
-                if (realSt) { stCoords = [...realSt.coords]; }
+                const _realTaken = realSt && [...(gameState.trainStations || []), ...(railBlueprint.stations || [])].some(s0 => map.distance(s0.coords, realSt.coords) < 25);
+                if (realSt && !_realTaken) { stCoords = [...realSt.coords]; }
                 // Titik bersama: stasiun jenis rel lain di titik yang sama -> pakai titik & nama yang sama (kompleks stasiun)
                 const myType = gameState.railBuildType || 'KA';
-                let sharedName = null, sibBest = null;
-                [...(gameState.trainStations || []), ...(railBlueprint.stations || [])].forEach(s0 => {
-                    const d0 = map.distance(s0.coords, rawCoords);
-                    if (d0 <= 45 && railElevVisible(s0.elevation) && !gameState.railManual && (!sibBest || d0 < sibBest.d)) sibBest = { d: d0, s: s0 };
-                });
-                if (sibBest) {
-                    if ((sibBest.s.railType || 'KA') === myType) {
-                        showToast(`Sudah ada ${sibBest.s.name} (${getRailType(myType).name}) di titik ini. Pilih jenis rel lain untuk membuat kompleks stasiun.`);
-                        return;
-                    }
-                    stCoords = [...sibBest.s.coords];
-                    sharedName = sibBest.s.name;
-                    const al2 = findRailAlignment(stCoords, 60, myType);
-                    if (al2) { stBearing = al2.bearingDeg; aligned = true; }
-                    showToast(`🔗 Titik bersama: ${sharedName} (kompleks stasiun)`);
-                }
+                let sharedName = null;   // stasiun berdempetan boleh: tetap di titik yang diketuk, nama sendiri
                 if (window.isOnRampZone && isOnRampZone(stCoords)) { showToast('⛔ Stasiun tidak bisa dibangun di atas ruas tanjakan/turunan. Geser ke bagian rel yang datar.'); return; }
                 const nearbyPois = findNearbyWalkablePOIs(stCoords);
                 const areaName = nearbyPois.length > 0
                     ? nearbyPois[0].poi.name.replace(/^Stasiun\s+/i, '')
                     : getNearestLocalAreaMeta(stCoords[0], stCoords[1]);
                 const stNum = (gameState.trainStations || []).length + railBlueprint.stations.length + 1;
-                const stName = sharedName ? sharedName : realSt ? `Stasiun ${realSt.name}` : (nearbyPois.length > 0 ? `Stasiun ${areaName}` : `Stasiun ${areaName} #${stNum}`);
-                if (realSt) showToast(`🚉 Terpasang di titik asli: ${stName}`);
+                let stName = sharedName ? sharedName : (realSt && !_realTaken) ? `Stasiun ${realSt.name}` : (nearbyPois.length > 0 ? `Stasiun ${areaName}` : `Stasiun ${areaName} #${stNum}`);
+                {   // nama harus unik: tambahkan jenis rel / nomor bila sudah dipakai stasiun lain
+                    const taken = new Set([...(gameState.trainStations || []), ...(railBlueprint.stations || [])].map(s0 => s0.name));
+                    if (taken.has(stName)) { const t1 = `${stName} (${getRailType(myType).name})`; stName = !taken.has(t1) ? t1 : (() => { let k = 2; while (taken.has(`${stName} ${k}`)) k++; return `${stName} ${k}`; })(); }
+                }
+                if (realSt && !_realTaken) showToast(`🚉 Terpasang di titik asli: ${stName}`);
 
                 let bearing = stBearing;
                 if (!aligned && !snapMeta.snapped && activeRailStrokeCoords.length >= 1) {
@@ -13101,9 +13091,17 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
             }
         }
 
+        // titik peta yang benar-benar diketuk (klik marker biasanya melapor posisi marker, bukan jarinya)
+        function _tapLatLng(e, fb) {
+            try {
+                const oe = e && e.originalEvent, gl = map && map._gl;
+                if (oe && gl && oe.clientX != null) { const r = gl.getCanvas().getBoundingClientRect(); const ll = gl.unproject([oe.clientX - r.left, oe.clientY - r.top]); return [ll.lat, ll.lng]; }
+            } catch (x) { }
+            return fb;
+        }
         function registerOrGetTrainStation(data) {
             if (!gameState.trainStations) gameState.trainStations = [];
-            const existing = gameState.trainStations.find(s => s.id === data.id || (map && map.distance(s.coords, data.coords) < 55 && (!data.railType || !s.railType || s.railType === data.railType)));
+            const existing = data.id ? gameState.trainStations.find(s => s.id === data.id) : null;   // stasiun berdempetan = stasiun BARU (tidak menimpa yang lama)
             if (existing) return existing;
 
             const stId = data.id || ('sta_' + Date.now() + Math.floor(Math.random() * 900));
@@ -13139,8 +13137,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
             if (sibs.length) {
                 const cid = (sibs.find(s => s.complexId) || {}).complexId || sibs[0].id;
                 sibs.forEach(s => { s.complexId = cid; });
-                stObj.complexId = cid;
-                stObj.coords = [...sibs[0].coords];
+                stObj.complexId = cid;   // berdempetan -> satu kompleks (bebas transit), TAPI koordinat & nama tetap milik sendiri
             }
 
             try {
@@ -13166,7 +13163,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                 } else if (connState) {
                     handleConnectorPickNode('STATION', stObj.id, 'main');
                 } else if (gameState.isRailBuilderActive) {
-                    handleRailBuilderMapClick(stObj.coords);
+                    handleRailBuilderMapClick(gameState.railBuilderTool === 'STATION' ? _tapLatLng(e, stObj.coords) : stObj.coords);
                 } else if (gameState.isBuildingRail) {
                     handleRailMapClick(stObj.coords);
                 } else if (infoRuteTrainPickStationLineId) {
@@ -15963,21 +15960,50 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
             if (M) M.xing = out;
             return out;
         }
-        function checkBusWaitingAtLevelCrossing(busPos, busAheadPos) {
-            if (!map || !gameState.trains || gameState.trains.length === 0) return null;
-            for (const it of _xingTrainList()) {
-                const tr = it.tr, trPos = it.pos;
-                // saringan cepat: lebih dari ~330 m (kotak) pasti > 235 m
-                if ((Math.abs(busPos[0] - trPos[0]) > 0.003 || Math.abs(busPos[1] - trPos[1]) > 0.003) &&
-                    (Math.abs(busAheadPos[0] - trPos[0]) > 0.003 || Math.abs(busAheadPos[1] - trPos[1]) > 0.003)) continue;
-                const dNow = map.distance(busPos, trPos);
-                const dAhead = map.distance(busAheadPos, trPos);
-                if (Math.min(dNow, dAhead) <= 235) {
-                    const trElev = getTrainCurrentElevation(tr);
-                    if (trElev === 0) {
-                        return tr;
+        // Perlintasan sebidang NYATA: titik di mana jalur bus benar-benar memotong rel Elevasi 0 (jarak <= 20 m dari garis rel).
+        // Jalan yang hanya berdempetan / sejajar dengan rel (puluhan meter di samping) bukan perlintasan -> bus tidak berhenti.
+        let _xingGrid = null, _xingGridSig = null;
+        const XING_CELL = 0.0004, XING_R = 20;
+        function _buildXingGrid() {
+            const g = new Map();
+            const put = (la, ln) => { const k = Math.floor(la / XING_CELL) + '_' + Math.floor(ln / XING_CELL); let a = g.get(k); if (!a) { a = []; g.set(k, a); } a.push(la, ln); };
+            (gameState.railTracks || []).forEach(tk => {
+                if ((tk.elevation || 0) !== 0) return;
+                const c = tk.coords || [];
+                for (let i = 0; i < c.length; i++) {
+                    put(c[i][0], c[i][1]);
+                    if (i + 1 < c.length) {   // padatkan titik tiap ~8 m
+                        const d = _fastDistM(c[i], c[i + 1]), n = Math.min(400, Math.floor(d / 8));
+                        for (let k = 1; k <= n; k++) put(c[i][0] + (c[i + 1][0] - c[i][0]) * k / (n + 1), c[i][1] + (c[i + 1][1] - c[i][1]) * k / (n + 1));
                     }
                 }
+            });
+            return g;
+        }
+        function _railPointNear(pos) {
+            if (!_xingGrid || _xingGridSig !== _elevSig) { _xingGrid = _buildXingGrid(); _xingGridSig = _elevSig; }
+            const gx = Math.floor(pos[0] / XING_CELL), gy = Math.floor(pos[1] / XING_CELL);
+            for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
+                const a = _xingGrid.get((gx + dx) + '_' + (gy + dy)); if (!a) continue;
+                for (let i = 0; i < a.length; i += 2) {
+                    if (Math.abs(a[i] - pos[0]) > 0.0003 || Math.abs(a[i + 1] - pos[1]) > 0.0003) continue;
+                    if (_fastDistM(pos, [a[i], a[i + 1]]) <= XING_R) return [a[i], a[i + 1]];
+                }
+            }
+            return null;
+        }
+        function checkBusWaitingAtLevelCrossing(busPos, busAheadPos) {
+            if (!map || !gameState.trains || gameState.trains.length === 0) return null;
+            let P = null;
+            for (const f of [0, 0.25, 0.5, 0.75, 1]) {   // sepanjang langkah bus ke depan
+                P = _railPointNear([busPos[0] + (busAheadPos[0] - busPos[0]) * f, busPos[1] + (busAheadPos[1] - busPos[1]) * f]);
+                if (P) break;
+            }
+            if (!P) return null;   // jalur bus tidak memotong rel Elevasi 0
+            for (const it of _xingTrainList()) {
+                const tr = it.tr, trPos = it.pos;
+                if (Math.abs(P[0] - trPos[0]) > 0.003 || Math.abs(P[1] - trPos[1]) > 0.003) continue;
+                if (_fastDistM(P, trPos) <= 200 && getTrainCurrentElevation(tr) === 0) return tr;
             }
             return null;
         }

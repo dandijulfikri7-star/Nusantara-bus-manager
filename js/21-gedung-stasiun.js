@@ -11,7 +11,8 @@
     const $ = (id) => document.getElementById(id);
     const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     const COST_ST = 150e6, COST_PLAT = 25e6, COST_STOP = 40e6, UP_ST = 300e3, UP_STOP = 60e3, BOOST = 0.15;
-    const ADJ_M = 130;           // titik dianggap berdempetan bila jaraknya <= 130 m
+    const ADJ_M = 200;           // titik dianggap berdempetan bila jaraknya <= 200 m (sama dengan jangkauan transfer halte)
+    const ADJ_PAD = 20;
     const stations = () => gameState.trainStations || [];
     const stopsL = () => gameState.stops || [];
     const stById = (id) => stations().find(s => s.id === id);
@@ -71,14 +72,19 @@
         const mem = members(b), have = new Set(mem.map(m => nk(m.kind, m.id))), out = new Map();
         const add = (n) => { if (!n || have.has(nk(n.kind, n.id)) || buildingOf(n.kind, n.id) || out.has(nk(n.kind, n.id))) return; const d = Math.min(...mem.map(m => dist(m.coords, n.coords))); out.set(nk(n.kind, n.id), Object.assign({ d }, n)); };
         mem.forEach(m => { if (m.kind === 'STATION') groupOf(m.id).forEach(s => add(asNode('STATION', s.id))); });
-        stations().forEach(s => { const n = asNode('STATION', s.id); if (mem.some(m => dist(m.coords, s.coords) <= ADJ_M + 20)) add(n); });
-        stopsL().forEach(s => { const n = asNode('STOP', s.id); if (mem.some(m => dist(m.coords, s.coords) <= ADJ_M + 20)) add(n); });
+        const key = (c, w) => (c[w + 'Kind'] || 'STOP') + ':' + (c[w + 'Id'] || c[w + 'StopId']);
+        (gameState.connectors || []).forEach(c => {   // titik darat yang tersambung penghubung ke anggota gedung
+            const A = key(c, 'a'), B = key(c, 'b');
+            [[A, B], [B, A]].forEach(([x, y]) => { if (have.has(x) && /^(STOP|STATION):/.test(y)) { const i = y.indexOf(':'); add(asNode(y.slice(0, i), y.slice(i + 1))); } });
+        });
+        stations().forEach(s => { const n = asNode('STATION', s.id); if (mem.some(m => dist(m.coords, s.coords) <= ADJ_M + ADJ_PAD)) add(n); });
+        stopsL().forEach(s => { const n = asNode('STOP', s.id); if (mem.some(m => dist(m.coords, s.coords) <= ADJ_M + ADJ_PAD)) add(n); });
         return [...out.values()].sort((a, b2) => a.d - b2.d);
     }
     function nearestBuilding(coords) {
         let best = null, bd = 1e9;
         blds().forEach(b => members(b).forEach(m => { const d = dist(m.coords, coords); if (d < bd) { bd = d; best = b; } }));
-        return bd <= ADJ_M + 20 ? { b: best, d: bd } : null;
+        return bd <= ADJ_M + ADJ_PAD ? { b: best, d: bd } : null;
     }
 
     // ---------- penghubung di dalam gedung dihapus ----------
@@ -408,7 +414,7 @@
           <div class="sb-hint">Tenant bertambah mengikuti arus penumpang gedung dan tutup di luar jam operasional. ${inf ? Object.keys(inf.types).map(e => `<span class="sb-chip">${e} × ${inf.types[e]}</span>`).join('') : 'Perbesar peta untuk melihat denah gedung.'}</div>
           <div class="sb-sec">➕ Gabungkan ke bangunan</div>
           ${cand.length ? cand.map(c => `<div class="sb-row"><span>${iconOf(c)} <b>${esc(c.name)}</b> <span style="color:#64748b">• ${Math.round(c.d)} m</span></span><button class="success" style="font-size:10.5px;padding:3px 8px;" onclick="sbJoin('${b.id}','${c.kind}','${c.id}')">Gabungkan ${money(costOfNodes([c]))}</button></div>`).join('')
-            : '<div class="sb-hint">Tidak ada stasiun/halte berdempetan (≤ ' + (ADJ_M + 20) + ' m) yang belum bergabung. Titik yang berdempetan dengan gedung muncul di sini.</div>'}
+            : '<div class="sb-hint">Tidak ada stasiun/halte berdempetan (≤ ' + (ADJ_M + ADJ_PAD) + ' m, atau tersambung penghubung) yang belum bergabung. Titik yang berdempetan dengan gedung muncul di sini.</div>'}
           <div class="sb-hint">Efek gedung: +${Math.round(BOOST * 100)}% penumpang menunggu di stasiun anggota. Penghubung (JPO/skybridge/terowongan/zebra) di antara titik anggota otomatis dihapus karena penumpang bebas berpindah di dalam gedung${b.absorbed ? ` (${b.absorbed} sudah dihapus)` : ''}.</div>
           <div class="sb-btns"><button class="danger" onclick="sbDemolish('${b.id}','${(b.stationIds || [])[0] || ''}')">🏚️ Bongkar Gedung</button></div>`;
         body.scrollTop = keepTop;
@@ -469,6 +475,35 @@
                 box.innerHTML = cardFor('STOP', sid_);
             } catch (e) { console.warn('kartu gedung halte', e); }
             return r;
+        };
+    }
+
+
+    // ---------- titik baru yang berdempetan dengan gedung otomatis bergabung (tanpa menimpa yang lama) ----------
+    function autoJoin(kind, o) {
+        try {
+            if (!o || buildingOf(kind, o.id)) return;
+            const hit = nearestBuilding(o.coords); if (!hit) return;
+            const b = hit.b; (kind === 'STATION' ? b.stationIds : (b.stopIds = b.stopIds || [])).push(o.id);
+            b.upkeep = upkeepOfNodes(members(b)); b.cost += 0;
+            const r = absorbConnectors(b); IMG[b.id] = null; drawBuilding(b);
+            absorbToast(r, `🏢 ${o.name} otomatis bergabung ke "${b.name}" (berdempetan ${Math.round(hit.d)} m).`);
+        } catch (e) { console.warn('auto gabung gedung', e); }
+    }
+    if (typeof registerOrGetTrainStation === 'function') {
+        const _r = registerOrGetTrainStation;
+        registerOrGetTrainStation = function (data) {
+            const had = new Set((gameState.trainStations || []).map(s => s.id)), o = _r.apply(this, arguments);
+            if (o && !had.has(o.id) && !(data && data.id)) autoJoin('STATION', o);
+            return o;
+        };
+    }
+    if (typeof createOrRegisterStop === 'function') {
+        const _s = createOrRegisterStop;
+        createOrRegisterStop = function (data) {
+            const had = new Set((gameState.stops || []).map(s => s.id)), o = _s.apply(this, arguments);
+            if (o && !had.has(o.id) && !(data && data.id)) autoJoin('STOP', o);
+            return o;
         };
     }
 
