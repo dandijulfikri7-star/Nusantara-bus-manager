@@ -128,13 +128,12 @@
         const f = b.flows[k] || (b.flows[k] = { fk: from.kind, fi: from.id, tk: to.kind, ti: to.id, n: 0, t: 0 });
         f.n += n; f.t += n; b.total = (b.total || 0) + n; b.today = (b.today || 0) + n;
     }
-    function bldTransfer(kind, id, alighted) {
+    function bldTransfer(kind, id, alighted, src) {
         const b = buildingOf(kind, id); if (!b || !(alighted > 0)) return;
         const all = members(b), me = all.find(m => m.kind === kind && m.id === id); if (!me) return;
         const others = all.filter(m => m !== me); if (!others.length) return;
         const W = others.map(o => 1 + lineCount(o.kind, o.id)), sumW = W.reduce((a, x) => a + x, 0);
         const S = Math.min(0.7, 0.28 + 0.06 * others.length);   // sebagian besar penumpang yang turun berpindah di dalam gedung
-        const src = window._integSrc;
         others.forEach((to, i) => {
             const same = me.kind === to.kind, boost = (typeof integBoost === 'function') ? integBoost(same) : 1;
             let n = Math.floor(alighted * Math.min(0.95, S * W[i] / sumW * boost) + Math.random()); if (n <= 0) return;
@@ -147,11 +146,56 @@
             try { if (paxFxVisible(me.coords) || paxFxVisible(to.coords)) runPaxWalker(me.coords, to.coords, '#38bdf8', Math.min(4, n), 150); } catch (e) { }
         });
     }
+    const isMem = (b, e) => !!e && (e.kind === 'STATION' || e.kind === 'STOP') && (e.kind === 'STATION' ? (b.stationIds || []) : (b.stopIds || [])).includes(e.id);
+    // Penghubung dari titik luar ke SALAH SATU anggota gedung = tersambung ke SEMUA titik di dalam gedung (hanya darat)
+    function bldExternal(kind, id, alighted, src) {
+        const me = asNode(kind, id), b = buildingOf(kind, id); if (!me || !b) return;
+        (gameState.connectors || []).forEach(c => {
+            const A = connEnd(c, 'a'), B = connEnd(c, 'b'); if (!A || !B) return;
+            const aIn = isMem(b, A), bIn = isMem(b, B); if (aIn === bIn) return;
+            const mIn = aIn ? A : B, ext = aIn ? B : A;
+            if ((mIn.kind === kind && mIn.id === id) || (ext.kind !== 'STATION' && ext.kind !== 'STOP')) return;
+            const t = CONNECTOR_TYPES[c.type], same = me.kind === ext.kind;
+            const boost = (typeof integBoost === 'function') ? integBoost(same) : 1;
+            let n = Math.floor(alighted * Math.min(0.95, t.share * boost * 0.8) + Math.random()); if (n <= 0) return;
+            window._integSrc = src;
+            n = connDeliver(ext, n, (typeof integTag === 'function') ? integTag(same) : null); if (n <= 0) return;
+            const extN = asNode(ext.kind, ext.id); if (extN) record(b, me, extN, n);
+            c.paxTotal = (c.paxTotal || 0) + n; c.lastTransferAt = Date.now();
+            try { gameState.financeToday.walkingTransitPaxToday = (gameState.financeToday.walkingTransitPaxToday || 0) + n; } catch (e) { }
+            try { if (paxFxVisible(me.coords) || paxFxVisible(ext.coords)) runPaxWalker(me.coords, ext.coords, c.type === 'ZEBRA' ? '#fde68a' : '#c4b5fd', Math.min(4, n), 150); } catch (e) { }
+        });
+    }
+    if (typeof connDeliver === 'function') {
+        const _cd = connDeliver;
+        connDeliver = function (end, n, xf) {
+            try {
+                const src = window._cfrom;
+                if (src && n > 0 && end && (end.kind === 'STATION' || end.kind === 'STOP')) {
+                    const b = buildingOf(end.kind, end.id), sb = buildingOf(src.kind, src.id);
+                    if (b && sb !== b) {   // pengunjung dari luar masuk lewat penghubung: menyebar ke semua titik gedung
+                        const all = members(b), W = all.map(m => (m.kind === end.kind && m.id === end.id ? 2 : 1) + lineCount(m.kind, m.id)), sum = W.reduce((a, x) => a + x, 0);
+                        let left = n, done = 0; const from = asNode(src.kind, src.id);
+                        all.forEach((m, i) => {
+                            const share = i === all.length - 1 ? left : Math.min(left, Math.round(n * W[i] / sum));
+                            left -= share; if (share <= 0) return;
+                            const got = _cd.call(this, (m.kind === end.kind && m.id === end.id) ? end : connNode(m.kind, m.id, 'main'), share, xf);
+                            if (got > 0) { done += got; if (from) record(b, from, m, got); }
+                        });
+                        return done;
+                    }
+                }
+            } catch (e) { console.warn('sebar gedung', e); }
+            return _cd.apply(this, arguments);
+        };
+    }
     if (typeof connTransferFrom === 'function') {
         const _c = connTransferFrom;
         connTransferFrom = function (kind, id, alighted) {
-            const r = _c.apply(this, arguments);
-            try { if (kind === 'STATION' || kind === 'STOP') bldTransfer(kind, id, alighted); } catch (e) { console.warn('transit gedung', e); }
+            const src = window._integSrc; let r;
+            window._cfrom = (kind === 'STATION' || kind === 'STOP') ? { kind, id } : null;
+            try { r = _c.apply(this, arguments); } finally { window._cfrom = null; }
+            try { if (kind === 'STATION' || kind === 'STOP') { bldTransfer(kind, id, alighted, src); bldExternal(kind, id, alighted, src); } } catch (e) { console.warn('transit gedung', e); }
             return r;
         };
     }
@@ -289,7 +333,21 @@
             const cLat = (fp.s + fp.n) / 2, cLng = (fp.w + fp.e) / 2;
             const icon = L.divIcon({ className: '', html: `<div style="background:#1e3a8a;color:#fff;border:1.5px solid #93c5fd;border-radius:7px;padding:1px 6px;font-size:10px;font-weight:800;white-space:nowrap;transform:translate(-50%,-50%);box-shadow:0 1px 4px rgba(0,0,0,.5);">🏢 ${esc(b.name)}</div>`, iconSize: [0, 0] });
             const mk = L.marker([fp.n, cLng], { icon, zIndexOffset: 520 }).addTo(g);
-            mk.on('click', (e) => { try { L.DomEvent.stopPropagation(e); } catch (x) { } window.sbOpen(b.id); });
+            mk.on('click', (e) => {
+                try { L.DomEvent.stopPropagation(e); } catch (x) { }
+                try {
+                    if (typeof connState !== 'undefined' && connState) {   // sedang memasang penghubung: gedung = tujuan, titik anggota terdekat jadi ujung
+                        const a = connNode(connState.aKind, connState.aId, connState.aSide);
+                        const mem = members(b).filter(m => !(a && a.kind === m.kind && a.id === m.id));
+                        if (a && mem.length) {
+                            mem.sort((p, q) => dist(a.coords, p.coords) - dist(a.coords, q.coords));
+                            showToast(`🏢 Tujuan: gedung "${b.name}" (lewat ${mem[0].name}). Semua titik di dalam gedung ikut tersambung.`);
+                            handleConnectorPickNode(mem[0].kind, mem[0].id, 'main'); return;
+                        }
+                    }
+                } catch (x) { console.warn('pilih gedung', x); }
+                window.sbOpen(b.id);
+            });
             const eye = L.divIcon({ className: '', html: `<div style="background:#0f172a;color:#fff;border:1.5px solid #93c5fd;border-radius:50%;width:26px;height:26px;display:flex;align-items:center;justify-content:center;font-size:14px;transform:translate(-50%,-50%);box-shadow:0 1px 4px rgba(0,0,0,.5);">${b.reveal ? '🙈' : '👁️'}</div>`, iconSize: [0, 0] });
             const em = L.marker([fp.n, fp.e], { icon: eye, zIndexOffset: 525 }).addTo(g);
             em.on('click', (e) => { try { L.DomEvent.stopPropagation(e); } catch (x) { } window.sbToggleReveal(b.id); });
@@ -383,6 +441,16 @@
     }
     const nm = (kind, id) => { const o = objOf(kind, id); return o ? o.name : '(sudah dihapus)'; };
     const ic = (kind) => kind === 'STATION' ? '🚆' : '🚏';
+    function extConns(b) {
+        const out = [];
+        (gameState.connectors || []).forEach(c => {
+            const A = connEnd(c, 'a'), B = connEnd(c, 'b'); if (!A || !B) return;
+            const aIn = isMem(b, A), bIn = isMem(b, B); if (aIn === bIn) return;
+            const m = aIn ? A : B, e = aIn ? B : A, t = CONNECTOR_TYPES[c.type];
+            out.push({ icon: t.icon, ext: e.name, mem: m.name, m: Math.round(dist(A.coords, B.coords)), pax: c.paxTotal || 0 });
+        });
+        return out;
+    }
     function panel() {
         const b = blds().find(x => x.id === panelId), body = $('sb-body'); if (!b || !body) return;
         dayRoll(b);
@@ -410,6 +478,8 @@
           <div class="sb-hint">Angka: hari ini / total sejak gedung berdiri.</div>
           <div class="sb-sec">📍 Titik dalam gedung</div>
           ${mem.map(m => `<div class="sb-row"><span>${iconOf(m)} <b>${esc(m.name)}</b> <span style="color:#64748b">• ${lineCount(m.kind, m.id)} ${m.kind === 'STATION' ? 'lini' : 'trayek'}</span></span><span class="sb-n" title="masuk dari titik lain / keluar ke titik lain hari ini">⬇${(inn[nk(m.kind, m.id)] || 0).toLocaleString('id-ID')} ⬆${(out[nk(m.kind, m.id)] || 0).toLocaleString('id-ID')}</span></div>`).join('')}
+          <div class="sb-sec">🔗 Penghubung dari luar gedung</div>
+          ${extConns(b).length ? extConns(b).map(x => `<div class="sb-row"><span>${x.icon} <b>${esc(x.ext)}</b> <span style="color:#64748b">→ ${esc(x.mem)} • ${x.m} m</span></span><span class="sb-n">${x.pax.toLocaleString('id-ID')} pnp</span></div>`).join('') + '<div class="sb-hint">Tersambung ke seluruh titik di dalam gedung. Pasang penghubung baru lewat menu Penghubung, lalu ketuk label gedung sebagai tujuan.</div>' : '<div class="sb-hint">Belum ada. Pasang penghubung dari halte/stasiun di luar, lalu ketuk label gedung (atau salah satu titik di dalamnya) sebagai tujuan: halte luar langsung tersambung ke semua titik di gedung.</div>'}
           <div class="sb-sec">🏪 Tenant ${inf ? `(${inf.filled}/${inf.total} terisi • ${inf.open} buka)` : ''}</div>
           <div class="sb-hint">Tenant bertambah mengikuti arus penumpang gedung dan tutup di luar jam operasional. ${inf ? Object.keys(inf.types).map(e => `<span class="sb-chip">${e} × ${inf.types[e]}</span>`).join('') : 'Perbesar peta untuk melihat denah gedung.'}</div>
           <div class="sb-sec">➕ Gabungkan ke bangunan</div>

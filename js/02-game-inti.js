@@ -1638,7 +1638,7 @@ function buildTrainDetailIcon(trainObj, line, zoom) {
                 const stopsOnly = route.nodes.filter(n => n.type === 'STOP');
                 const speedMap = { MIKROTRANS: 38, TRANSUM: 42, AKDP: 52, AKAP: 72 };
                 const calc = calculateRequiredFleet(parseFloat(route.distanceKm) || 5, speedMap[route.type] || 45, stopsOnly.length, hw, route.startTime, route.endTime, route.pattern || 'PP');
-                return { band, mode, targetUnits: calc.requiredBuses, headwayMin: hw };
+                return { band, mode, targetUnits: calc.runBuses, headwayMin: hw };
             }
         }
 
@@ -3671,6 +3671,7 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
                     condition: b.condition,
                     fuelSpentToday: b.fuelSpentToday,
                     revenueToday: b.revenueToday,
+                    loan: b.loan || null,
                     onboardPax: b.onboardPax || []
                 }))),
                 airSea: () => (_safeSec('airSea', serializeAirSea)),
@@ -4022,6 +4023,7 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
                     fuelSpentToday: b.fuelSpentToday || 0,
                     revenueToday: b.revenueToday || 0,
                     onboardPax: b.onboardPax || [],
+                    loan: b.loan || null,
                     lastVisitedStopId: null,
                     wasOperating: isOp,
                     marker
@@ -4602,16 +4604,23 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
             if (endMin >= startMin) return currentMin >= startMin && currentMin <= endMin;
             return currentMin >= startMin || currentMin <= endMin;
         }
+        // Kebutuhan armada (v2): waktu siklus nyata (kecepatan efektif simulasi + henti halte) dengan margin telat 8%,
+        // ditambah armada CADANGAN (15%, min. 1) untuk rotasi garasi, servis & bus telat agar jadwal slot tidak kosong.
+        // requiredBuses = ideal (jalan + cadangan); runBuses = yang beredar bersamaan.
         function calculateRequiredFleet(distanceKm, avgSpeedKmh, stopCount, headwayMin, startStr, endStr, pattern = 'PP') {
-            const singlePassMin = (distanceKm / Math.max(20, avgSpeedKmh)) * 60 + (stopCount * 1.5);
-            const cycleMin = pattern === 'LOOP' ? singlePassMin + 10 : singlePassMin + 12;
-            const requiredBuses = Math.max(1, Math.ceil(cycleMin / Math.max(1, headwayMin)));
+            const effSpeed = Math.max(20, avgSpeedKmh) * 0.765;
+            const driveMin = (distanceKm / effSpeed) * 60 + stopCount * 0.6;
+            const cycleMin = driveMin + (pattern === 'LOOP' ? 3 : 6);
+            const hw = Math.max(1, headwayMin);
+            const runBuses = Math.max(1, Math.ceil(cycleMin * 1.08 / hw));
+            const reserveBuses = Math.max(1, Math.ceil(runBuses * 0.15));
             const opDurationMin = getOperatingDurationMinutes(startStr, endStr);
-            const totalTripsPerDay = Math.floor(opDurationMin / Math.max(1, headwayMin)) + 1;
+            const totalTripsPerDay = Math.floor(opDurationMin / hw) + 1;
             return {
-                oneWayMin: Math.round(singlePassMin),
+                oneWayMin: Math.round(pattern === 'LOOP' ? driveMin : driveMin / 2),
                 roundTripMin: Math.round(cycleMin),
-                requiredBuses,
+                runBuses, reserveBuses,
+                requiredBuses: runBuses + reserveBuses,
                 opHours: (opDurationMin / 60).toFixed(1),
                 totalTripsPerDay
             };
@@ -4660,7 +4669,7 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
                 box.innerHTML = `
                     • Total Lintasan: <b>~${estRoadKm.toFixed(1)} km</b> (${previewStops.length} titik halte)<br>
                     • ${patternLabel}: <b>~${calc.roundTripMin} mnt</b> • ${calc.totalTripsPerDay} rit/hari<br>
-                    • Kebutuhan Armada (Headway ${headway} mnt): <b style="color:#4ade80; font-size:12px;">${calc.requiredBuses} Unit Bus</b>
+                    • Kebutuhan Armada (Headway ${headway} mnt): <b style="color:#4ade80; font-size:12px;">${calc.runBuses} jalan + ${calc.reserveBuses} cadangan = ${calc.requiredBuses} Unit</b>
                 `;
             }
         }
@@ -4695,7 +4704,7 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
                 document.getElementById('edit-route-fleet-calc').innerHTML = `
                     <div style="display:flex; justify-content:space-between; margin-bottom:3px;">
                         <span style="color:#38bdf8; font-weight:700;">🧮 Kebutuhan Armada Ideal:</span>
-                        <strong style="color:${statusColor}; font-size:12px;">${calc.requiredBuses} Unit Bus</strong>
+                        <strong style="color:${statusColor}; font-size:12px;">${calc.runBuses} jalan + ${calc.reserveBuses} cadangan = ${calc.requiredBuses} Unit</strong>
                     </div>
                     <div style="color:#cbd5e1; font-size:10px; line-height:1.4;">
                         Siklus Rute: <b>${calc.roundTripMin} menit</b> • Operasional: <b>${calc.opHours} jam/hari</b> (${calc.totalTripsPerDay} jadwal)
@@ -7027,7 +7036,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                 ${fullWarningHtml}
                 <div style="display:flex; justify-content:space-between; align-items:center; margin-top:6px; gap:4px;">
                     <span style="font-size:11px; color:${fleetStatusColor}; font-weight:700;">
-                        Armada: ${r.assignedBuses.length} / ${calc.requiredBuses} Bus
+                        Armada: ${r.assignedBuses.length} / ${calc.requiredBuses} Bus <span style="font-weight:400;color:#94a3b8;">(${calc.runBuses} jalan + ${calc.reserveBuses} cadangan)</span>
                     </span>
                     <div style="display:flex; gap:4px; flex-wrap:wrap; justify-content:flex-end;">
                         <button style="background:#0284c7; padding:4px 8px; font-size:10px;" onclick="openLiniDetailModal('${r.id}')">🚇 Lini & Jadwal</button>
@@ -7896,9 +7905,10 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                         <p style="font-size:10px; color:#cbd5e1; margin-bottom:6px;">${model.desc}</p>
                         ${targetLinesList.length > 0 ? `
                             <select id="select-route-${model.id}" style="margin-bottom:6px;" onchange="updateCatalogBuyTotal('${model.id}')">
+                                <option value="__POOL__">📦 Pool Cadangan (tanpa trayek)</option>
                                 ${routeOptions}
                             </select>
-                        ` : `<p style="font-size:9.5px; color:#facc15; margin-bottom:5px;">⚠️ Buat Trayek Bus dahulu di tab Trayek Bus</p>`}
+                        ` : `<select id="select-route-${model.id}" style="margin-bottom:6px;" onchange="updateCatalogBuyTotal('${model.id}')"><option value="__POOL__">📦 Pool Cadangan (tanpa trayek)</option></select><p style="font-size:9.5px; color:#facc15; margin-bottom:5px;">Belum ada trayek: bus bisa dibeli ke pool cadangan dulu.</p>`}
                         <div style="display:flex; gap:6px; align-items:center; margin-bottom:6px;">
                             <div style="width:82px;">
                                 <input type="number" id="buy-qty-${model.id}" value="1" min="1" max="50" style="margin-top:0; text-align:center; font-weight:700;" oninput="updateCatalogBuyTotal('${model.id}')">
@@ -7950,6 +7960,8 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                 buyAndDeployTrain(model, coaches);
                 return;
             }
+            const _selPool = document.getElementById(`select-route-${model.id}`);
+            if (_selPool && _selPool.value === '__POOL__') { if (typeof buyBusToPool === 'function') buyBusToPool(model); return; }
             if (gameState.routes.length === 0) {
                 showToast('Buat minimal 1 trayek terlebih dahulu di tab Trayek Bus!');
                 switchTab('routes');
@@ -8768,7 +8780,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                 route.endTime,
                 route.pattern || 'PP'
             );
-            return Math.max(1, calc.requiredBuses);
+            return Math.max(1, calc.runBuses);
         }
 
         function getBusScheduledDepartureMinute(bus, gameMinutes = gameState.gameMinutes) {
@@ -9162,6 +9174,8 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                 const homeDepot = _simDepotById(bus.homeDepotId) || findNearestDepotWithSpace(path[0], false);
                 const busRankInRoute = (typeof schedRank === 'function') ? schedRank(bus) : Math.max(0, bus.route.assignedBuses.indexOf(bus));
                 const withinHours = isWithinOperatingHours(gameState.gameMinutes, bus.route.startTime, bus.route.endTime);
+                // Menjelang jam operasional (<= 60 mnt): bus boleh keluar garasi lebih awal agar tiba di titik awal tepat slot pertama
+                const preOp = !withinHours && (((timeStrToMinutes(bus.route.startTime) - gameState.gameMinutes) % 1440 + 1440) % 1440) <= 60;
                 const needsMaintenance = bus.condition < 35;
                 const isOp = (typeof shouldBusBeActiveNowRot === 'function' ? shouldBusBeActiveNowRot(bus.route, busRankInRoute, gameState.gameMinutes) : shouldBusBeActiveNow(bus.route, busRankInRoute, gameState.gameMinutes)) && !needsMaintenance;
                 const scheduledDepMin = getBusScheduledDepartureMinute(bus, gameState.gameMinutes);
@@ -9185,10 +9199,13 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                 // Berangkat dari depo tepat waktu: lead time = estimasi waktu tempuh depo -> titik awal rute (bus diam di depo sebelum itu)
                 let dispatchLeadMin = 8;
                 if (homeDepot) {
-                    const dhKm = map.distance(homeDepot.coords, path[0]) / 1000;
-                    dispatchLeadMin = Math.min(45, Math.max(3, Math.ceil(dhKm * 1.4 * 24 / Math.max(20, bus.model.speedKmh)) + 2));
+                    // jarak jalan nyata (rute jalan yang pernah dihitung) bila ada; kalau belum, garis lurus x 1,4. Kecepatan = kecepatan simulasi (0,85x), + margin 2 mnt
+                    const _dk = `${homeDepot.coords[0].toFixed(4)},${homeDepot.coords[1].toFixed(4)}->${path[0][0].toFixed(4)},${path[0][1].toFixed(4)}`;
+                    const _cp = deadheadRouteCache.get(_dk);
+                    const roadKm = (_cp && _cp.length > 1) ? getPathSegKm(_cp).total : (map.distance(homeDepot.coords, path[0]) / 1000) * 1.4;
+                    dispatchLeadMin = Math.min(90, Math.max(3, Math.ceil(roadKm * 60 / (Math.max(20, bus.model.speedKmh) * GROUND_SPEED_SCALE)) + 2));
                 }
-                if (bus.opState === 'AT_DEPOT' && !needsMaintenance && withinHours && homeDepot && shouldDispatchBusFromDepot(bus, isOp, dispatchLeadMin)) {
+                if (bus.opState === 'AT_DEPOT' && !needsMaintenance && (withinHours || preOp) && homeDepot && shouldDispatchBusFromDepot(bus, isOp, dispatchLeadMin)) {
                     bus.opState = 'DISPATCH_TO_START';
                     setBusVisibilityInDepot(bus, false);
                     assignDeadheadRoadPath(bus, homeDepot.coords, path[0]);
@@ -9252,7 +9269,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                     } else {
                         bus.waitStartTicks = (bus.waitStartTicks || 0) + 1;
                         const maxWait = Math.max(700, getRouteActiveHeadwayMinutes(bus.route) * 14 + 200);
-                        if ((!withinHours || needsMaintenance || bus.waitStartTicks > maxWait || (!isOp && bus.waitStartTicks > 30)) && homeDepot) {
+                        if (((!withinHours && !preOp) || needsMaintenance || bus.waitStartTicks > maxWait || (!isOp && bus.waitStartTicks > 30)) && homeDepot) {
                             sendBusToDepotForRestOrMaint(bus, homeDepot, needsMaintenance ? 'MAINTENANCE' : (!withinHours ? 'OFF_HOURS' : 'HEADWAY_SURPLUS'));
                         }
                         return;
