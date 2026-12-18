@@ -213,3 +213,58 @@ Fase 2q (gedung stasiun terintegrasi + peta offline-first)
 - Peta: potongan/style/font tersimpan SELALU dipakai dulu. Internet hanya untuk potongan yang belum ada (maks 4 bersamaan, tunggu 3 dtk,
   2x gagal -> istirahat 45 dtk) dan pembaruan style paling sering 12 jam sekali saat koneksi bagus. Koneksi lemah: file game langsung dari salinan.
 - sw.js VERSION nt-v44 (buka game sekali saat online agar aktif).
+
+Fase 2r
+- Palang KA: bus hanya menunggu di perlintasan sebidang NYATA (jalur bus memotong rel Elevasi 0 <=20 m), bukan sekadar berdempetan dalam radius 235 m.
+- Gedung terintegrasi: jangkauan gabung 200 m (+ halte/stasiun yang tersambung penghubung berapa pun jaraknya). Hanya darat; bandara/pelabuhan
+  tidak ikut gedung, penghubung ke kapal/pesawat tetap berupa jembatan. sw.js nt-v45.
+
+Fase 2s
+- Stasiun/halte berdempetan tidak lagi menimpa yang sudah ada: stasiun baru tetap di titik yang diketuk dengan nama unik, otomatis satu kompleks
+  dan otomatis bergabung ke gedung terintegrasi terdekat (<=200 m). Halte: ambang "sama dengan halte terpilih" 95 m -> 15 m, reuse saat finalisasi 25 m -> 6 m.
+  Ketukan pada marker stasiun saat alat Stasiun memakai titik jari, bukan titik stasiun lama. sw.js nt-v46.
+- Halte balik arah: ketukan <=30 m dari halte yang sudah dipilih di rute = peron seberang (nt-v47).
+
+Fase 2u (PP dengan titik putar)
+- Rute PP dibaca 2 terminus: titik putar otomatis (halte tempat urutan halte berbalik) atau pilihan pemain (editor trayek -> kartu "Pola & Titik Putar", route.turnStopId). Rute Loop tetap 1 terminus.
+- Bus menunggu giliran sebentar di titik putar; saat jam habis/perawatan bus pulang ke depo dari titik putar.
+- Penumpang naik hanya bila tujuan tercapai sebelum bus kembali ke halte yang sama (searah); kalau bus arah sebaliknya lebih cepat, menunggu bus itu.
+- File baru js/26-pp-titik-putar.js, sw.js nt-v48.
+
+Fase 2v (jadwal slot headway - TAHAP 1: BUS)
+- Slot berangkat tetap di titik awal & titik putar (PP). Tiba lebih awal = menunggu slot, telat = slot berikutnya. Jam tiba halte diturunkan dari slot (jadwal halte).
+- Rotasi: saat armada tidak dibutuhkan, yang paling lama bertugas pulang garasi dulu; yang paling lama istirahat berangkat dulu.
+- Statistik tepat/telat/kosong per trayek: kartu "Jadwal Hari Ini" di editor trayek, badge di daftar trayek, ringkasan harian di kotak pesan.
+- File baru js/27-jadwal-slot.js, sw.js nt-v49. Tahap 2 (kereta, sinyal tetap aktif) & tahap 3 (pesawat/kapal) menyusul.
+
+Fase 2w
+- Kalkulasi armada: siklus nyata (kecepatan efektif 0,765x, henti 0,6 mnt/halte, margin telat 8%) + cadangan 15% (min 1): "N jalan + R cadangan = ideal".
+- Beli bus tanpa trayek: dealer -> "Pool Cadangan (tanpa trayek)" (disimpan di garasi/pool). Trayek yang kekurangan bus / ada slot kosong otomatis
+  meminjam bus pool (model sama dulu, lalu kelas sama) dan dikembalikan saat tidak dibutuhkan. File baru js/28-armada-cadangan.js.
+- Penghubung ke gedung terintegrasi: sambung ke salah satu titik anggota (atau ketuk label gedung saat memasang penghubung) = tersambung ke semua titik di gedung
+  (hanya darat; bandara/pelabuhan tetap jembatan biasa). Daftar penghubung luar ada di panel gedung. sw.js nt-v50.
+
+Fase 2x
+- Bus keluar garasi sebelum jam operasional (<= 60 mnt) sebesar waktu tempuh garasi -> titik awal, tiba tepat slot pertama.
+- Estimasi waktu tempuh garasi memakai panjang jalan nyata (cache rute jalan) atau garis lurus x1,4, kecepatan simulasi 0,85x, +2 mnt margin. sw.js nt-v51.
+
+Fase 2y (jadwal slot - TAHAP 2: KERETA)
+- Slot berangkat tetap di stasiun ujung (awal & putar). Kereta tiba lebih awal menunggu di peron; telat berangkat di slot berikutnya. Sinyal & petak tetap berlaku:
+  di jalur tunggal / stasiun <3 peron yang dipakai lini lain kereta TIDAK menahan di peron, jadwal tetap dicatat (tepat/telat).
+- Kartu "Jadwal Hari Ini" (tepat/telat/kosong) di detail lini kereta + ringkasan harian di kotak pesan.
+- Kebutuhan ideal "N jalan + R cadangan" di detail lini; Dealer kereta: "Pool Cadangan (tanpa lini)". Lini yang kurang meminjam otomatis (model sama -> layanan sama),
+  keluar lewat depo; pinjaman pulang ke pool saat tidak dibutuhkan/malam. File baru js/29-kereta-cadangan.js, sw.js nt-v52.
+
+Fase 2z (jadwal slot - TAHAP 3: PESAWAT & KAPAL + panel jadwal baru)
+- Pesawat/kapal: slot berangkat tetap di dua ujung rute (jam rute/interval), tiba awal menunggu, telat ke slot berikutnya; yang paling lama menunggu di gate/dermaga berangkat dulu.
+  Gate/landasan/dermaga tetap diatur seperti sebelumnya.
+- Pool Cadangan: tab Armada pesawat/kapal -> tombol "📦 Pool" (disimpan di hangar/buoy). Rute yang kekurangan meminjam otomatis (model sama dulu), dikembalikan saat tidak dibutuhkan.
+- Panel "Jadwal" seragam (bus, kereta, pesawat, kapal): bar tepat/telat/kosong, ketuk untuk menyaring, Hari ini/Kemarin, armada ideal + pool, tombol "＋ Cadangan", rincian bisa dilipat.
+- File baru js/30-jadwal-udara-laut.js, js/31-panel-jadwal.js; sw.js nt-v53.
+
+Fase 2aa (enteng + seru)
+- Enteng: palang kereta di-cache (sel ~5 m), jendela jalur kereta di-cache, kendaraan di luar layar tidak menyusun ikon/tooltip (LOD),
+  HUD tiap 200 ms & animasi pejalan/penghubung bergantian, gambar denah gedung dibuat ulang lebih jarang & tidak saat peta digeser,
+  simpan otomatis ditunda/digabung (saat idle, tidak saat peta bergerak, langsung saat app ke latar belakang). File js/32-performa-lanjutan.js.
+- Seru: Papan Jadwal di halte & stasiun (js/34-papan-jadwal.js); Event kota acak (konser, pertandingan, pasar malam, car free day, banjir) menggeser
+  permintaan di sekitar lokasi; Kartu langganan; Tarif per jarak untuk trayek bus (editor trayek). Tombol "🎫 Kartu & Event" (js/33-kartu-event.js). sw.js nt-v54.
