@@ -9,17 +9,18 @@
     const nowAbs = () => gameState.day * 1440 + gameState.gameMinutes;
     const ST = (r) => (r._sch = r._sch || { S: { used: null }, T: { used: null }, ow: null });
     const isTrain = (r) => !r.assignedBuses && Array.isArray(r.nodes) && r.nodes.some(n => n.type === 'STATION');
+    const isAS = (r) => r && (r.kind === 'AIR' || r.kind === 'SEA');
     let _bm = null, _bmK = -1;
     const bandRaw = (r, m) => {
         m = ((m % 1440) + 1440) % 1440;
-        if (!isTrain(r)) return _getRouteActiveBandSettingRaw(r, m);
+        if (!isTrain(r) && !isAS(r)) return _getRouteActiveBandSettingRaw(r, m);
         const k = gameState.day * 1440 + Math.floor(gameState.gameMinutes);
         if (k !== _bmK) { _bmK = k; _bm = new Map(); }
         const key = r.id + '|' + Math.floor(m); let v = _bm.get(key);
-        if (!v) { const b = txBand('TRAIN', r, Math.floor(m)); v = { headwayMin: b.headway, targetUnits: b.target }; _bm.set(key, v); }
+        if (!v) { const b = txBand(isAS(r) ? r.kind : 'TRAIN', r, Math.floor(m)); v = { headwayMin: b.headway, targetUnits: b.target }; _bm.set(key, v); }
         return v;
     };
-    const hasTurn = (r) => isTrain(r) ? (r.pattern !== 'LOOP' && r.nodes.filter(n => n.type === 'STATION').length >= 2) : !!getRouteTurnInfo(r);
+    const hasTurn = (r) => isAS(r) ? true : isTrain(r) ? (r.pattern !== 'LOOP' && r.nodes.filter(n => n.type === 'STATION').length >= 2) : !!getRouteTurnInfo(r);
     const hwAt = (r, abs) => { const b = bandRaw(r, abs); return Math.max(1, (b && b.headwayMin && b.headwayMin < 999) ? b.headwayMin : (parseInt(r.headway) || 15)); };
     const graceAt = (r, abs) => Math.min(GRACE_MAX, 0.3 * hwAt(r, abs));
     const hhmm = (abs) => { const m = Math.round(((abs % 1440) + 1440) % 1440); return String(Math.floor(m / 60) % 24).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'); };
@@ -41,6 +42,14 @@
         return c.cum[half] / (v / 60) + st * 4 * TICK_GAME_MIN + 1.5;
     }
     function turnOffset(r) {
+        if (isAS(r)) {
+            const ow = ST(r).ow, k = Math.floor(gameState.gameMinutes / 5) + ':' + (ow ? ow.n : 0);
+            if (r._toff && r._toff.k === k) return r._toff.v;
+            const turn = r.kind === 'AIR' ? 18 : 24;
+            let est = 60; try { est = window._tx19.asNeed(r).cycle / 2; } catch (e) { }
+            const v = Math.max(5, Math.ceil((ow && ow.n >= 2) ? ow.ema * 1.03 + turn : est));
+            r._toff = { k, v }; return v;
+        }
         if (isTrain(r)) {
             if (!hasTurn(r)) return null;
             const ow = ST(r).ow, k = Math.floor(gameState.gameMinutes / 5) + ':' + (ow ? ow.n : 0) + ':' + (r.pathCoords || []).length;
@@ -145,7 +154,7 @@
             if (o.used === null) { let last = -1e9; for (const s of list) { if (s + graceAt(r, s) < now) last = s; else break; } o.used = last; r._openAbs = now; return; }
             if (r._openDay !== gameState.day) { r._openDay = gameState.day; r._openAbs = now; }
             // pagi hari: sebelum kendaraan pertama sempat tiba, slot yang lewat tidak dihitung kosong
-            const quiet = o.firstDay !== gameState.day && now < (r._openAbs || 0) + (isTrain(r) ? (term === 'T' ? 150 : 90) : (term === 'T' ? 90 : 25));
+            const quiet = o.firstDay !== gameState.day && now < (r._openAbs || 0) + ((isTrain(r) || isAS(r)) ? (term === 'T' ? 150 : 90) : (term === 'T' ? 90 : 25));
             for (let i = bisect(list, o.used + 0.001); i < list.length; i++) {
                 const s = list[i];
                 if (s < o.used + 0.5 * hwAt(r, s)) continue;
@@ -164,6 +173,7 @@
                 if (m !== _lastRes) {
                     _lastRes = m;
                     (gameState.routes || []).forEach(rt => { if (rt.assignedBuses && rt.assignedBuses.length && rt.pathCoords && isWithinOperatingHours(gameState.gameMinutes, rt.startTime, rt.endTime)) resolve(rt); });
+                    ((gameState.airSea && gameState.airSea.routes) || []).forEach(a => { if ((gameState.airSea.vehicles || []).some(v => v.routeId === a.id) && isWithinOperatingHours(gameState.gameMinutes, a.startTime, a.endTime)) resolve(a); });
                     (gameState.trainLines || []).forEach(l => { if (l.pathCoords && l.pathCoords.length >= 4 && (gameState.trains || []).some(t => t.lineId === l.id) && isWithinOperatingHours(gameState.gameMinutes, l.startTime, l.endTime)) resolve(l); });
                 }
             } catch (e) { console.warn('jadwal slot', e); }
@@ -215,8 +225,9 @@
             return Math.max(0, Math.round(travelMinTo(r, first.idx)));
         } catch (e) { return null; }
     };
+    window.schedAS = { target, mark, ST, hwAt, graceAt, rollStats, grid, hhmm };
     // ---- kereta: slot di stasiun ujung (dipanggil dari trainHeadwayHold). Mengembalikan tick tambahan (selalu 0) atau null ----
-    window.schedTrainSlot = function (tr, line, stObj, isTerm, sts) {
+    window.schedTrainSlot = function (tr, line, stObj, isTerm, sts, noHold) {
         if (!isTerm || !sts || sts.length < 2) return null;
         const term = sts[0].stationId === stObj.id ? 'S' : 'T';
         if (term === 'T' && line.pattern === 'LOOP') return null;
@@ -227,6 +238,7 @@
             tr._depAbsS = null;
         }
         const arr = now + baseDwell, s = target(line, term, arr); if (s === null) return null;
+        if (noHold) { mark(line, term, s, arr); if (term === 'S') tr._depAbsS = arr; tr._slotHold = null; return 0; }
         mark(line, term, s, Math.max(arr, s));
         const hw = hwAt(line, s), w = Math.min(Math.max(0, s - arr), Math.max(12, hw * 1.5 + 10));
         tr._slotHold = w > 0.05 ? arr + w : null; tr._hwHoldUntil = tr._slotHold || 0;
@@ -239,45 +251,5 @@
         const t = r.schedToday; if (!t || (t.late + t.empty) === 0) return '';
         return `<span style="font-size:10px;color:#f59e0b;font-weight:700;">⏱ Jadwal hari ini: ${t.late} telat, ${t.empty} kosong</span><br>`;
     };
-    function card(r) {
-        const anchor = document.getElementById('pp-turn-box') || document.getElementById('edit-route-nodes-list'); if (!anchor) return;
-        let box = document.getElementById('sched-box');
-        if (!box) { box = document.createElement('div'); box.id = 'sched-box'; box.className = 'card'; box.style.cssText = 'background:#0f172a;border-color:#f59e0b;margin:8px 0;'; anchor.parentNode.insertBefore(box, anchor.nextSibling); }
-        const t = r.schedToday || { ok: 0, late: 0, empty: 0, lateMin: 0, rows: [] }, y = r.schedYest;
-        const rows = (t.rows || []).slice(-10).reverse();
-        const label = (x) => `${hhmm(x.t)} ${x.term === 'T' ? '(titik putar)' : '(titik awal)'} ${x.st === 'empty' ? '<b style="color:#f87171">kosong</b>' : `<b style="color:#fbbf24">telat ${x.late} mnt</b>`}`;
-        box.innerHTML = `<strong style="font-size:11.5px;color:#fbbf24;">🕒 Jadwal Hari Ini (slot headway)</strong>
-          <div style="display:flex;gap:6px;margin-top:6px;font-size:11px;">
-            <div class="sb-stat" style="flex:1;background:#131b2e;border:1px solid #334155;border-radius:8px;padding:5px 7px;color:#cbd5e1;">Tepat<b style="display:block;font-size:14px;color:#4ade80;">${t.ok}</b></div>
-            <div style="flex:1;background:#131b2e;border:1px solid #334155;border-radius:8px;padding:5px 7px;color:#cbd5e1;">Telat<b style="display:block;font-size:14px;color:#fbbf24;">${t.late}</b></div>
-            <div style="flex:1;background:#131b2e;border:1px solid #334155;border-radius:8px;padding:5px 7px;color:#cbd5e1;">Kosong<b style="display:block;font-size:14px;color:#f87171;">${t.empty}</b></div>
-          </div>
-          ${rows.length ? `<div style="font-size:10.5px;color:#cbd5e1;margin-top:6px;line-height:1.55;">${rows.map(label).join('<br>')}</div>` : '<div style="font-size:10px;color:#94a3b8;margin-top:6px;">Belum ada jadwal yang telat/kosong hari ini.</div>'}
-          ${y ? `<div style="font-size:10px;color:#94a3b8;margin-top:5px;">Kemarin: ${y.ok} tepat, ${y.late} telat, ${y.empty} kosong.</div>` : ''}
-          <div style="font-size:10px;color:#94a3b8;margin-top:5px;line-height:1.4;">Jadwal kosong/telat berulang berarti armada kurang: tambah bus cadangan di trayek ini. Bus yang tiba lebih awal menunggu slot; yang telat berangkat di slot berikutnya.</div>`;
-    }
-    function trainCard(id) {
-        const line = (gameState.trainLines || []).find(l => l.id === id), body = document.getElementById('lini-modal-body'); if (!line || !body) return;
-        const old = document.getElementById('sched-box'); if (old) old.remove();
-        const box = document.createElement('div'); box.id = 'sched-box'; box.className = 'card'; box.style.cssText = 'background:#0f172a;border-color:#f59e0b;margin:8px 0;';
-        const t = line.schedToday || { ok: 0, late: 0, empty: 0, rows: [] }, y = line.schedYest;
-        const rows = (t.rows || []).slice(-10).reverse();
-        const lab = (x) => `${hhmm(x.t)} ${line.pattern === 'LOOP' ? '' : (x.term === 'T' ? '(stasiun ujung)' : '(stasiun awal)')} ${x.st === 'empty' ? '<b style="color:#f87171">kosong</b>' : `<b style="color:#fbbf24">telat ${x.late} mnt</b>`}`;
-        const cell = (l, v, c) => `<div style="flex:1;background:#131b2e;border:1px solid #334155;border-radius:8px;padding:5px 7px;color:#cbd5e1;font-size:11px;">${l}<b style="display:block;font-size:14px;color:${c};">${v}</b></div>`;
-        box.innerHTML = `<strong style="font-size:11.5px;color:#fbbf24;">🕒 Jadwal Hari Ini (slot headway)</strong>
-          <div style="display:flex;gap:6px;margin-top:6px;">${cell('Tepat', t.ok, '#4ade80')}${cell('Telat', t.late, '#fbbf24')}${cell('Kosong', t.empty, '#f87171')}</div>
-          ${rows.length ? `<div style="font-size:10.5px;color:#cbd5e1;margin-top:6px;line-height:1.55;">${rows.map(lab).join('<br>')}</div>` : '<div style="font-size:10px;color:#94a3b8;margin-top:6px;">Belum ada jadwal yang telat/kosong hari ini.</div>'}
-          ${y ? `<div style="font-size:10px;color:#94a3b8;margin-top:5px;">Kemarin: ${y.ok} tepat, ${y.late} telat, ${y.empty} kosong.</div>` : ''}
-          <div style="font-size:10px;color:#94a3b8;margin-top:5px;line-height:1.4;">Kereta menunggu jam berangkat di stasiun ujung; yang telat berangkat di slot berikutnya. Jadwal kosong/telat berulang = rangkaian kurang: tambah rangkaian cadangan. Sinyal & petak tetap berjalan seperti biasa.</div>`;
-        const save = body.querySelector('button[onclick^="saveTrainLineEditsFromInfoRute("]');
-        if (save && save.parentNode) save.parentNode.insertBefore(box, save); else body.appendChild(box);
-    }
-    if (typeof openTrainLineDetailModal === 'function') {
-        const _t = openTrainLineDetailModal;
-        openTrainLineDetailModal = function (id) { const r = _t.apply(this, arguments); try { trainCard(id); } catch (e) { console.warn('kartu jadwal kereta', e); } return r; };
-    }
-    if (typeof openRouteEditor === 'function') {
-        const _o = openRouteEditor;
-        openRouteEditor = function (id) { const r = _o.apply(this, arguments); try { const rt = (gameState.routes || []).find(x => x.id === id); if (rt) card(rt); } catch (e) { console.warn('kartu jadwal', e); } return r; };
-    }
+    window.schedHhmm = hhmm;
 })();

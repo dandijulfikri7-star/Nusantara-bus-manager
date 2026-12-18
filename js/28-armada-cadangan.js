@@ -112,17 +112,4 @@
         const loans = (r.assignedBuses || []).filter(b => b.loan).length;
         return { same, cls, loans };
     };
-    if (typeof openRouteEditor === 'function') {
-        const _o = openRouteEditor;
-        openRouteEditor = function (id) {
-            const res = _o.apply(this, arguments);
-            try {
-                const r = (gameState.routes || []).find(x => x.id === id), box = document.getElementById('sched-box'); if (!r || !box) return res;
-                const i = reservePoolInfo(r);
-                box.insertAdjacentHTML('beforeend', `<div style="font-size:10.5px;color:#a5b4fc;margin-top:6px;">📦 Pool cadangan: <b>${i.same}</b> bus model sama, <b>${i.cls}</b> bus kelas ${esc2(r.type)} • sedang dipinjam: <b>${i.loans}</b></div>`);
-            } catch (e) { }
-            return res;
-        };
-    }
-    const esc2 = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 })();

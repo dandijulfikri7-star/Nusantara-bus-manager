@@ -3758,7 +3758,8 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
                     condition: tr.condition !== undefined ? tr.condition : 100,
                     onboardPax: tr.onboardPax || 0,
                     paxByDest: tr.paxByDest || {},
-                    seqPtr: (tr.seqPtr === undefined ? null : tr.seqPtr)
+                    seqPtr: (tr.seqPtr === undefined ? null : tr.seqPtr),
+                    loan: tr.loan || null
                 }))),
             };
             const out = {};
@@ -7872,9 +7873,10 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                         <p style="font-size:10px; color:#94a3b8; margin-bottom:6px;">${model.desc}</p>
                         ${targetLinesList.length > 0 ? `
                             <select id="select-route-${model.id}" style="margin-bottom:6px;" onchange="updateCatalogBuyTotal('${model.id}')">
+                                <option value="__POOL__">📦 Pool Cadangan (tanpa lini)</option>
                                 ${routeOptions}
                             </select>
-                        ` : `<p style="font-size:9.5px; color:#facc15; margin-bottom:5px;">⚠️ Buat Lini Kereta Api dahulu di tab Lini Kereta</p>`}
+                        ` : `<select id="select-route-${model.id}" style="margin-bottom:6px;"><option value="__POOL__">📦 Pool Cadangan (tanpa lini)</option></select><p style="font-size:9.5px; color:#facc15; margin-bottom:5px;">Belum ada lini: rangkaian bisa dibeli ke pool cadangan dulu.</p>`}
                         <div style="display:flex; gap:6px; align-items:center; margin-bottom:6px;">
                             <div style="width:82px;">
                                 <input type="number" id="buy-qty-${model.id}" value="1" min="1" max="30" style="margin-top:0; text-align:center; font-weight:700;" oninput="updateCatalogBuyTotal('${model.id}')">
@@ -10733,7 +10735,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
             const clean = (h) => { const c = Object.assign({}, h); Object.keys(c).forEach(k => { if (k.charAt(0) === '_') delete c[k]; }); delete c.rwyOwner; delete c.gateOwners; delete c.dockOwners; return c; };
             return {
                 ports: st.ports.map(clean), airports: st.airports.map(clean), routes: st.routes.map(clean),
-                vehicles: st.vehicles.map(v => ({ id: v.id, modelId: v.modelId, routeId: v.routeId, code: v.code, curHubId: v.state === 'MOVING' ? (v.destHubId || v.curHubId) : v.curHubId, revToday: v.revToday || 0 }))
+                vehicles: st.vehicles.map(v => ({ id: v.id, modelId: v.modelId, routeId: v.routeId, code: v.code, curHubId: v.state === 'MOVING' ? (v.destHubId || v.curHubId) : v.curHubId, revToday: v.revToday || 0, loan: v.loan || null }))
             };
         }
         function restoreAirSea(data) {
@@ -10940,7 +10942,8 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                     AIR_MODELS.filter(m => m.kind === kind).forEach(m => {
                         h += `<div class="card" style="margin-top:5px;display:flex;justify-content:space-between;gap:6px;align-items:center;">
                             <div style="font-size:11px;"><b>${m.op}</b> — ${m.name}<br><span style="color:#94a3b8;">${m.cap} penumpang • ${m.speed} km/j • ${formatJtOrM(m.price)}</span><br><span style="color:#64748b;font-size:9.5px;">${m.desc}</span></div>
-                            <button class="success" style="padding:5px 8px;font-size:10px;" ${ro.length ? '' : 'disabled'} onclick="buyAirSeaVehicle('${m.id}', (document.getElementById('asf-route-${kind}')||{}).value)">Beli</button></div>`;
+                            <button class="success" style="padding:5px 8px;font-size:10px;" ${ro.length ? '' : 'disabled'} onclick="buyAirSeaVehicle('${m.id}', (document.getElementById('asf-route-${kind}')||{}).value)">Beli</button>
+                            <button class="secondary" style="padding:5px 8px;font-size:10px;" title="Beli ke Pool Cadangan (tanpa rute)" onclick="buyAirSeaToPool('${m.id}')">📦 Pool</button></div>`;
                     });
                 });
             } else if (airSeaTab === 'VEH') {
@@ -15884,6 +15887,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
         }
 
         function buyAndDeployTrain(model, customCoaches = null) {
+            { const _sp = document.getElementById(`select-route-${model.id}`); if (_sp && _sp.value === '__POOL__' && typeof buyTrainToPool === 'function') { buyTrainToPool(model, customCoaches || selectedTrainCoachesMap[model.id] || model.defaultCoaches || 8); return; } }
             if (!gameState.trainLines || gameState.trainLines.length === 0) {
                 showToast('Buat minimal 1 Lini Kereta Api terlebih dahulu di tab Lini Kereta!');
                 switchTab('trains');
@@ -17477,6 +17481,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                     overtakeOffsetPx: 0,
                     paxByDest: tr.paxByDest || {},
                     seqPtr: (tr.seqPtr === undefined ? null : tr.seqPtr),
+                    loan: tr.loan || null,
                     marker: null
                 };
                 trainObj.onboardPax = trainPaxTotal(trainObj);

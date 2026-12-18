@@ -41,8 +41,9 @@
   const requiredActive = (line, sample) => {
     const hw = effHw(line);
     if (!(hw >= 2) || hw >= 999) return Infinity;
-    return Math.max(1, Math.ceil(cycleMin(line, sample) * 1.05 / hw));
+    return Math.max(1, Math.ceil((cycleMin(line, sample) * 1.05 + (window.schedTrainSlot ? hw : 0)) / hw));   // + tunggu slot di ujung
   };
+  window.trainRequiredActive = (line) => requiredActive(line, (gameState.trains || []).find(t => t.lineId === line.id));
   const activeCount = (line) => (gameState.trains || []).filter(t => t.lineId === line.id && t.opState === 'OPERATING' && !t._goStandby).length;
 
   // apakah ada lini lain yang berhenti ATAU hanya melintas (jalur ≤ 60 m) di stasiun ini? hasil di-cache per lini/stasiun
@@ -65,19 +66,38 @@
     const hw = effHw(line);
     if (!(hw >= 2) || hw >= 999) return 0;
     const ops = opTrains(line);
-    if (ops.length < 2) return 0;
+    if (ops.length < 2 && !window.schedTrainSlot) return 0;
     // kelebihan armada (lebih banyak dari kebutuhan headway) -> kereta ini standby di depo setelah menurunkan penumpang di ujung lini
     if (standbyOn() && line.pattern !== 'LOOP' && !tr._goStandby) {
       const stsN = (line.nodes || []).filter(n => n.type === 'STATION');
       const atEnd = stsN.length >= 2 && (stsN[0].stationId === stObj.id || stsN[stsN.length - 1].stationId === stObj.id);
-      if (atEnd && activeCount(line) > requiredActive(line, tr)) { tr._goStandby = true; return 0; }
+      if (atEnd && activeCount(line) > requiredActive(line, tr)) {
+        // rotasi: yang paling lama bertugas pulang dulu
+        const n = activeCount(line) - requiredActive(line, tr);
+        const old = opTrains(line).filter(t => !t._goStandby).sort((a, b) => ((a.loan ? -1e12 : 0) + (a._workSince || 0)) - ((b.loan ? -1e12 : 0) + (b._workSince || 0))).slice(0, n);   // pinjaman pool pulang duluan
+        if (old.includes(tr)) { tr._goStandby = true; return 0; }
+      }
     }
     // Penahanan di peron tidak boleh menutup rel untuk kereta lain: lewati bila (a) rel jalur tunggal (menutup arah berlawanan)
     // atau (b) stasiun dipakai lini lain dan peronnya < 3 (menutup rel lini lain).
     try {
-      if (getRailLanesAt(line.pathCoords[tr.pathIdx] || line.pathCoords[0]) <= 1) return 0;
-      if ((stObj.platforms || 2) < 3 && stationSharedByOthers(stObj, line)) return 0;
+      if (getRailLanesAt(line.pathCoords[tr.pathIdx] || line.pathCoords[0]) <= 1 || ((stObj.platforms || 2) < 3 && stationSharedByOthers(stObj, line))) {
+        // tidak boleh menahan di peron (menutup rel): jadwal tetap dicatat (tepat/telat) tanpa menunggu
+        if (window.schedTrainSlot) {
+          const sN = (line.nodes || []).filter(n => n.type === 'STATION');
+          const tN = sN.length >= 2 && (line.pattern === 'LOOP' ? sN[0].stationId === stObj.id : (sN[0].stationId === stObj.id || sN[sN.length - 1].stationId === stObj.id));
+          window.schedTrainSlot(tr, line, stObj, tN, sN, true);
+        }
+        return 0;
+      }
     } catch (e) {}
+    // jadwal slot di stasiun ujung (awal / putar): menunggu jam berangkat; sinyal & petak tetap berlaku
+    if (window.schedTrainSlot) {
+      const sts0 = (line.nodes || []).filter(n => n.type === 'STATION');
+      const isTerm0 = sts0.length >= 2 && (line.pattern === 'LOOP' ? sts0[0].stationId === stObj.id : (sts0[0].stationId === stObj.id || sts0[sts0.length - 1].stationId === stObj.id));
+      const r0 = window.schedTrainSlot(tr, line, stObj, isTerm0, sts0);
+      if (r0 !== null) return r0;
+    }
     const hwT = Math.max(1, Math.min(hw, cycleMin(line, tr) / Math.max(1, Math.min(ops.length, requiredActive(line, tr))))) * 0.95;
 
     const sts = (line.nodes || []).filter(n => n.type === 'STATION');
@@ -102,6 +122,7 @@
   // masuk standby: kereta parkir di depo (bukan hilang), keluar lagi bila kebutuhan headway naik
   window.trainGoStandby = function (tr, line) {
     tr._goStandby = false; tr._standby = true;
+    tr._restSince = nowMin(); tr._workSince = null;
     tr.opState = 'AT_DEPOT'; tr.onboardPax = 0; tr.paxByDest = {}; tr.seqPtr = null;
     tr.dwellTicks = 0; tr.dockedStationId = null; tr.isOvertaking = false; tr.overtakeOffsetPx = 0; tr._parked = false;
     try { if (tr.marker && map.hasLayer(tr.marker)) map.removeLayer(tr.marker); } catch (e) {}
@@ -113,9 +134,13 @@
     const w = function (tr, line) {
       if (tr._standby) {
         if (line && standbyOn() && activeCount(line) >= requiredActive(line, tr)) return false;   // masih cukup: tetap standby
+        // rotasi: yang paling lama istirahat berangkat dulu
+        if (line) { const sb = (gameState.trains || []).filter(t => t.lineId === line.id && t._standby).sort((a, b) => (a._restSince || 0) - (b._restSince || 0)); if (sb[0] && sb[0] !== tr) return false; }
         tr._standby = false;
       }
-      return f.apply(this, arguments);
+      const ok = f.apply(this, arguments);
+      if (ok && !tr._workSince) tr._workSince = nowMin();
+      return ok;
     };
     w.__hw = 1;
     try { trainReadyToLeaveDepot = w; } catch (e) {}
