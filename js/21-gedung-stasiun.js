@@ -298,7 +298,7 @@
     function paintCover(b, force) {
         try {
             const gl = map && map._gl; if (!gl || !gl.getStyle()) return;
-            const key = [b.reveal ? 1 : 0, Math.floor((gameState.gameMinutes || 0) / 30), members(b).map(m => m.id).join(), b.total ? Math.floor(Math.sqrt(b.total / 30)) : 0, Math.floor(Date.now() / (lite() ? 20000 : 8000))].join('|');
+            const key = [b.reveal ? 1 : 0, Math.floor((gameState.gameMinutes || 0) / 30), members(b).map(m => m.id).join(), b.total ? Math.floor(Math.sqrt(b.total / 30)) : 0, Math.floor(Date.now() / (lite() ? 45000 : 15000))].join('|');
             const st = IMG[b.id];
             if (!force && st && st.key === key && gl.getSource(sid(b))) return;
             const out = render(b); if (!out) return;
@@ -319,7 +319,7 @@
     function visibleNow(b) {
         try { if (map.getZoom() < 14.5) return false; const fp = footprint(b); return !!fp && map.getBounds().intersects([[fp.s, fp.w], [fp.n, fp.e]]); } catch (e) { return false; }
     }
-    setInterval(() => { try { if (!map || !blds().length || document.hidden) return; blds().forEach(b => { if (visibleNow(b)) paintCover(b, false); }); } catch (e) { } }, 3000);
+    setInterval(() => { try { if (!map || !blds().length || document.hidden || (map._gl && map._gl.isMoving && map._gl.isMoving())) return; blds().forEach(b => { if (visibleNow(b)) paintCover(b, false); }); } catch (e) { } }, 3000);
 
     // ---------- gambar di peta ----------
     function drawBuilding(b) {

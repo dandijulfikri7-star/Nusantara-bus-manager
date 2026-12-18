@@ -3597,6 +3597,8 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
                 regionStats: () => (gameState.regionStats || {}),
                 customTrainGroups: () => (gameState.customTrainGroups || []),
                 integrasi: () => (gameState.integrasi || null),
+                kartu: () => (gameState.kartu || null),
+                events: () => (gameState.events || null),
                 subsidyStats: () => (gameState.subsidyStats),
                 interRegion: () => (gameState.interRegion || null),
                 photoPicks: () => (gameState.photoPicks || {}),
@@ -3637,6 +3639,7 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
                     type: r.type,
                     pattern: r.pattern || 'PP',
                     turnStopId: r.turnStopId || null,
+                    fareKm: r.fareKm || null,
                     signageText: r.signageText,
                     signageColor: r.signageColor,
                     signageTextColor: r.signageTextColor,
@@ -3918,6 +3921,8 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
             gameState.regionStats = (data.regionStats && typeof data.regionStats === 'object') ? data.regionStats : {};
             gameState.customTrainGroups = Array.isArray(data.customTrainGroups) ? data.customTrainGroups : [];
             gameState.integrasi = (data.integrasi && typeof data.integrasi === 'object') ? data.integrasi : null;
+            gameState.kartu = (data.kartu && typeof data.kartu === 'object') ? data.kartu : null;
+            gameState.events = (data.events && typeof data.events === 'object') ? data.events : null;
             gameState.subsidyStats = data.subsidyStats && data.subsidyStats.tierId !== undefined
                 ? data.subsidyStats
                 : { modalSharePct: 0, ticketSubsidyPct: 0, fuelDiscountPct: 0, dailyGrantRp: 0, tierId: null, tierName: 'Belum Ada Subsidi' };
@@ -8702,10 +8707,10 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                 for (let step = 0; step < gameState.speed; step++) {
                     simulateTick();
                 }
-                updateHUD();
+                uiRefreshCounter++;
+                if ((uiRefreshCounter & 1) === 0 || gameState.speed > 1) updateHUD();   // HUD tiap 200 ms (tick sim tetap tiap 100 ms)
 
-                animateWalkingTransitPassengers();
-                animateConnectors();
+                if ((uiRefreshCounter & 1) === 0) animateWalkingTransitPassengers(); else animateConnectors();   // bergantian
 
                 if (gameState.followingBusId) {
                     const followedBus = gameState.buses.find(b => b.id === gameState.followingBusId);
@@ -8716,7 +8721,6 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                     if (ft && ft.marker) map.panTo(ft.marker.getLatLng(), { animate: false });
                 }
 
-                uiRefreshCounter++;
                 if (uiRefreshCounter % 12 === 0) {
                     maybeUpdateRouteLanes();
                     evaluateCitySubsidy();
@@ -9420,10 +9424,11 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                 const currentPos = interpAlongPath(path, bus.pathIdx, bus._carryKm, bus.direction);
                 const nextLookIdx = Math.min(path.length - 1, bus.pathIdx + 1);
                 const newHeading = computeSegmentBearingDeg(path[prevIdx], path[nextLookIdx]);
-                const headingChanged = Math.abs((bus.headingDeg || 0) - newHeading) > 8;
                 bus.headingDeg = newHeading;
                 bus.marker.setLatLng(currentPos);
-                if (headingChanged && map && map.getZoom() >= 11) {
+                // LOD: bus di luar layar tidak menyusun ikon; ikon diperbarui begitu terlihat dan arahnya sudah beda > 8°
+                if (!bus.marker._off && map && map.getZoom() >= 11 && Math.abs((bus._icHdg === undefined ? 1e3 : bus._icHdg) - newHeading) > 8) {
+                    bus._icHdg = newHeading;
                     bus.marker.setIcon(buildBusLeafletDivIcon(bus, true));
                 }
                 if (crossedStops.length) {
@@ -11051,8 +11056,9 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                         if (existingGroup) existingGroup.count += boardingCount;
                         else bus.onboardPax.push({ destStopId: entry.destStopId, destStopName: entry.destStopName, count: boardingCount, h: _hh });
 
-                        const _ig = (entry.xf && typeof integFare === 'function') ? integFare(bus.route.fare, entry.xf, integRouteCls(bus.route)) : null;
-                        const baseTicketRev = Math.round(boardingCount * (_ig ? _ig.fare : bus.route.fare));
+                        const _fb = window.busFareFor ? busFareFor(bus.route, stopObj.id, entry.destStopId) : bus.route.fare;   // tarif flat atau per jarak
+                        const _ig = (entry.xf && typeof integFare === 'function') ? integFare(_fb, entry.xf, integRouteCls(bus.route)) : null;
+                        const baseTicketRev = Math.round(boardingCount * (_ig ? _ig.fare : _fb));
                         if (_ig && _ig.disc > 0) integNote(boardingCount, _ig.disc, 'BUS', bus.route);
                         const subsidyAddRev = Math.round(baseTicketRev * ((gameState.subsidyStats.ticketSubsidyPct || 0) / 100));
                         const ticketRev = baseTicketRev + subsidyAddRev;
@@ -14188,7 +14194,17 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
             return Math.hypot(dx, dy);
         }
         // Rentang indeks titik jalur [i0, i1] dari idx: backM meter ke belakang sampai aheadM meter ke depan (memutar bila perlu)
+        const _tpwMemo = new WeakMap();
         function trainPathWindow(line, idx, backM, aheadM) {
+            const p = line.pathCoords || [];
+            let M = _tpwMemo.get(p); if (!M) { M = new Map(); _tpwMemo.set(p, M); }
+            const mk = idx * 1e6 + backM * 1000 + aheadM, hit = M.get(mk);
+            if (hit) return hit;
+            const r = _trainPathWindowRaw(line, idx, backM, aheadM);
+            if (M.size > 4000) M.clear();
+            M.set(mk, r); return r;
+        }
+        function _trainPathWindowRaw(line, idx, backM, aheadM) {
             const p = line.pathCoords || [], n = p.length;
             if (n < 2) return { i0: 0, i1: 0 };
             let i0 = idx, i1 = idx, acc = 0;
@@ -16076,8 +16092,18 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
             });
             return g;
         }
+        let _xingMemo = new Map();
         function _railPointNear(pos) {
-            if (!_xingGrid || _xingGridSig !== _elevSig) { _xingGrid = _buildXingGrid(); _xingGridSig = _elevSig; }
+            if (!_xingGrid || _xingGridSig !== _elevSig) { _xingGrid = _buildXingGrid(); _xingGridSig = _elevSig; _xingMemo = new Map(); }
+            const mk = Math.round(pos[0] * 2e4) * 8000000 + Math.round(pos[1] * 2e4);   // sel ~5 m: hasil cukup stabil, hemat ribuan perbandingan per tick
+            const hit = _xingMemo.get(mk);
+            if (hit !== undefined) return hit;
+            const r = _railPointNearRaw(pos);
+            if (_xingMemo.size > 60000) _xingMemo.clear();
+            _xingMemo.set(mk, r);
+            return r;
+        }
+        function _railPointNearRaw(pos) {
             const gx = Math.floor(pos[0] / XING_CELL), gy = Math.floor(pos[1] / XING_CELL);
             for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
                 const a = _xingGrid.get((gx + dx) + '_' + (gy + dy)); if (!a) continue;
@@ -16720,8 +16746,10 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                     const laneOffM = laneHere >= 4 ? (trainTier(tr) ? 9 : 3) : (laneHere === 2 ? 3 : 0);
                     const dispPos = interpAlongPath(line.pathCoords, tr.pathIdx, tr._carryKm, 1);
                     tr.marker.setLatLng(laneOffM ? offsetLeftOfHeading(dispPos, tr.headingDeg, laneOffM) : dispPos);
+                    if (!tr.marker._off) {   // LOD: kereta di luar layar tidak menyusun ikon/tooltip (digambar lagi saat masuk layar)
                     tr.marker.setIcon(buildTrainDivIcon(tr, line));
                     tr.marker.setTooltipContent(`<b>🚆 ${tr.code} • ${tr.model.name} (${tr.coachCount || 8} Grb)</b><br>${statusBadgeText} • Pnp: ${tr.onboardPax}/${tr.capacity || tr.model.capacity}`);
+                    }
                 }
 
                 // 3. Cek kedatangan di stasiun yang termasuk jadwal berhenti lini ini
