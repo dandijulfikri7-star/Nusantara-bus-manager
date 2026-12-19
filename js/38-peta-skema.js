@@ -387,7 +387,10 @@
     try { if (typeof POI_GLYPHS !== 'undefined' && POI_GLYPHS[name] && typeof Path2D !== 'undefined') p = new Path2D(POI_GLYPHS[name]); } catch (e) { p = null; }
     return (GL[name] = p);
   }
-  function modeInfo(code) { const M = window.ntTransitModes || {}; return M[code] || { chip: String(code), col: '#475569', name: String(code) }; }
+  function modeInfo(code) {
+    if (typeof code === 'string' && code.charAt(0) === 'S' && code.charAt(1) === '|') { const q = code.split('|'); return { chip: q[1] || '•', col: q[2] || '#475569', fg: q[3] || '#ffffff', name: q[1] || '' }; }   // simbol lini
+    const M = window.ntTransitModes || {}; return M[code] || { chip: String(code), col: '#475569', name: String(code) };
+  }
   function chipW(ctx, code, h) {
     const M = modeInfo(code);
     if (M.glyph && (M.glyph === 'boat' || glyphPath(M.glyph))) return h * 1.35;
@@ -397,7 +400,7 @@
     const M = modeInfo(code), w = chipW(ctx, code, h);
     rrect(ctx, x, cy - h / 2, w, h, h * 0.32); ctx.fillStyle = M.col; ctx.fill();
     ctx.lineWidth = 1.6 * k; ctx.strokeStyle = '#ffffff'; ctx.stroke();
-    ctx.fillStyle = '#ffffff';
+    ctx.fillStyle = M.fg || '#ffffff';
     const gp = M.glyph && M.glyph !== 'boat' ? glyphPath(M.glyph) : null;
     if (gp) { ctx.save(); const sc = h * 0.72 / 24; ctx.translate(x + w / 2 - 12 * sc, cy - 12 * sc); ctx.scale(sc, sc); ctx.fill(gp); ctx.restore(); }
     else if (M.glyph === 'boat') {
@@ -406,6 +409,13 @@
       ctx.fillRect(bx - 2.6 * u, by - 2.6 * u, 5.2 * u, 2.4 * u); ctx.fillRect(bx - 0.5 * u, by - 5 * u, 1.0 * u, 2.6 * u);
     } else { ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = `800 ${h * 0.55}px ${FONT}`; ctx.fillText(M.chip, x + w / 2, cy + 0.5 * k); ctx.textAlign = 'left'; }
     return w;
+  }
+  // pilihan simbol: 'lini' = simbol lini (game + dunia nyata), 'pemain' = hanya simbol buatan pemain, 'moda' = lencana moda saja
+  function tokOf(it, o) {
+    const m = o && o.sym || 'lini';
+    if (!it.tok || m === 'moda') return it.m;
+    if (m === 'pemain' && it.src !== 'game') return it.m;
+    return it.tok;
   }
   function trDetailText(it) {
     const far = (it.src !== 'game' || it.m === 'A' || it.m === 'P') && it.d >= 120 ? `  (±${Math.round(it.d / 50) * 50} m)` : '';
@@ -460,17 +470,18 @@
     const tEnt = [], pEnt = [];
     order.forEach(key => {
       const v = TR.byKey.get(key); if (!v) return; const st = model.stations.get(key);
-      if (v.items.length) tEnt.push({ title: cleanName(st.name), rows: v.items.slice(0, 5).map(it => ({ code: it.m, text: trDetailText(it) })) });
+      if (v.items.length) tEnt.push({ title: cleanName(st.name), rows: v.items.slice(0, 8).map(it => ({ code: tokOf(it, opts), text: trDetailText(it) })) });
       if (opts.poi !== 'off' && v.pois.length) pEnt.push({ title: cleanName(st.name), rows: v.pois.slice(0, 3).map(p => { const M = (window.ntTransitPoiMeta || {})[p.cat] || {}; return { dot: M.col || '#64748b', text: `${M.tag ? M.tag + ' · ' : ''}${p.name}  (±${Math.max(50, Math.round(p.d / 50) * 50)} m)` }; }) });
     });
     if (tEnt.length) {
       // kunci lencana
-      const modes = Array.from(TR.modes).sort((a, b) => ((modeInfo(a).order || 99) - (modeInfo(b).order || 99)));
-      let kx = pad, ky = 0; const keyRows = [[]]; ctx.font = `600 ${11.5 * k}px ${FONT}`;
+      const mset = new Set(); TR.byKey.forEach(v => v.items.forEach(it => { if (tokOf(it, opts) === it.m) mset.add(it.m); }));
+      const modes = Array.from(mset).sort((a, b) => ((modeInfo(a).order || 99) - (modeInfo(b).order || 99)));
+      let kx = pad, ky = 0; const keyRows = modes.length ? [[]] : []; ctx.font = `600 ${11.5 * k}px ${FONT}`;
       modes.forEach(m => { const cw = chipW(ctx, m, 15 * k); ctx.font = `600 ${11.5 * k}px ${FONT}`; const w = cw + 6 * k + ctx.measureText(modeInfo(m).name).width + 18 * k; if (kx + w > W - pad && kx > pad) { keyRows.push([]); kx = pad; } keyRows[keyRows.length - 1].push({ m, w }); kx += w; });
-      const kh = keyRows.length * 21 * k + 6 * k;
-      const b = listBlock(ctx, k, W, pad, 'Titik Transit Antarmoda', 'Halte yang bisa pindah ke moda / layanan lain. Jarak ± = perkiraan jalan kaki dari halte.', tEnt, cols);
-      b.keyRows = keyRows; b.kh = kh; b.h += kh; out.push(b);
+      const kh = keyRows.length ? keyRows.length * 21 * k + 6 * k : 0;
+      const b = listBlock(ctx, k, W, pad, 'Titik Transit Antarmoda', 'Halte yang bisa pindah ke lini / moda lain. Lini komuter, Transum, Mikrotrans & Whoosh memakai simbol lininya sendiri. Jarak ± = perkiraan jalan kaki.', tEnt, cols);
+      b.keyRows = keyRows.length ? keyRows : null; b.kh = kh; b.h += kh; out.push(b);
     }
     if (pEnt.length) out.push(listBlock(ctx, k, W, pad, 'POI di Sekitar Halte', 'Tempat penting dalam jarak jalan kaki (± 300 m).', pEnt, cols));
     return out;
@@ -597,7 +608,7 @@
       const CH = 14 * k, GAP = 2.5 * k;
       stList.slice().sort((a, b) => a.prio - b.prio).forEach(s => {
         const v = TR.byKey.get(s.key); if (!v || !v.items.length) return;
-        const codes = []; v.items.forEach(i => { if (!codes.includes(i.m)) codes.push(i.m); });
+        const codes = []; v.items.forEach(i => { const c0 = tokOf(i, opts); if (!codes.includes(c0)) codes.push(c0); });
         const shown = codes.slice(0, 4), extra = codes.length - shown.length, ws = shown.map(c => chipW(m0, c, CH));
         const total = ws.reduce((a, b) => a + b, 0) + GAP * (ws.length - 1) + (extra > 0 ? 17 * k : 0);
         const R = s.R + 4 * k, d = 0.72 * s.R + 2 * k;
@@ -861,6 +872,7 @@
       `<span style="color:#94a3b8;font:600 10.5px system-ui;margin-left:6px;">Nama</span>` + pill('detail', 'all', 'Semua', o.detail === 'all') + pill('detail', 'ends', 'Ujung &amp; transit', o.detail === 'ends') +
       (o.layout === 'skema' ? '' : `<span style="color:#94a3b8;font:600 10.5px system-ui;margin-left:6px;">Latar</span>` + pill('bg', 'clean', 'Daratan bersih', o.bg === 'clean') + pill('bg', 'samar', 'Peta samar', o.bg === 'samar') + pill('bg', 'none', 'Polos', o.bg === 'none')) +
       `<span style="color:#94a3b8;font:600 10.5px system-ui;margin-left:6px;">Transit</span>` + pill('transit', 'all', 'Game + nyata', o.transit === 'all') + pill('transit', 'game', 'Game saja', o.transit === 'game') + pill('transit', 'off', 'Mati', o.transit === 'off') +
+      (o.transit === 'off' ? '' : `<span style="color:#94a3b8;font:600 10.5px system-ui;margin-left:6px;">Simbol</span>` + pill('sym', 'lini', 'Lini (game + nyata)', o.sym === 'lini') + pill('sym', 'pemain', 'Buatan pemain', o.sym === 'pemain') + pill('sym', 'moda', 'Lencana moda', o.sym === 'moda')) +
       `<span style="color:#94a3b8;font:600 10.5px system-ui;margin-left:6px;">POI</span>` + pill('poi', 'legend', 'Legenda', o.poi === 'legend') + pill('poi', 'map', 'Peta + legenda', o.poi === 'map') + pill('poi', 'off', 'Mati', o.poi === 'off') +
       `<span style="color:#94a3b8;font:600 10.5px system-ui;margin-left:6px;">Ukuran</span>` + pill('size', '1600', 'Standar', o.size === 1600) + pill('size', '2400', 'Tajam', o.size === 2400);
     tb.querySelectorAll('button[data-g]').forEach(b => b.onclick = () => {
@@ -989,7 +1001,7 @@
     const model = buildModel(lines || []);
     if (!model.lines.length || !model.stations.size) { toast('Belum ada halte/stasiun bertitik koordinat di kelompok ini.'); return; }
     ST = { title: String(title || 'Kelompok').replace(/^[^\p{L}\p{N}]+/u, '').trim() || 'Kelompok', kind: kind === 'train' ? 'train' : 'bus', model,
-      info: null, opts: { layout: 'geo', detail: 'all', bg: 'clean', size: 1600, transit: 'all', poi: 'legend' }, token: 0, zoom: 1, geoCache: {}, bgCache: {}, tileCache: {}, trCache: {}, url: null, blob: null };
+      info: null, opts: { sym: 'lini', layout: 'geo', detail: 'all', bg: 'clean', size: 1600, transit: 'all', poi: 'legend' }, token: 0, zoom: 1, geoCache: {}, bgCache: {}, tileCache: {}, trCache: {}, url: null, blob: null };
     ST.info = buildInfo(model);
     buildOverlay(); render();
   }

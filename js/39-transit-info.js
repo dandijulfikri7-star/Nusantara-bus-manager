@@ -13,6 +13,9 @@
         Moda yang sudah ada di data game tidak digandakan.
      3) POI: tempat penting di sekitar halte (RS, mal, kampus, pasar, kantor pemerintah, dst.)
         dari POI game (OSM yang termuat + daftar bawaan), radius jalan kaki.
+   (Fase 2ah) Untuk lini KOMUTER/LOKAL (KRL, MRT/LRT, KA Lokal/Trem), Transum, Mikrotrans & Whoosh, titik transit
+   memakai SIMBOL LINI-nya sendiri (teks + warna lini, mis. "Bk4"), bukan lencana moda/kelompok ("TRS"/"KRL").
+   AKAP/AKDP/KAJJ/bandara/pelabuhan/terminal tetap memakai lencana moda.
    Hanya tampilan: tidak mengubah simulasi / data save.
    API: window.ntTransitCollect(model, opts) -> { byKey: Map, modes: Set, nPoi, nTransit }
         window.ntTransitModes  (metadata lencana & nama moda)
@@ -46,6 +49,22 @@
     OFFICE: { tag: 'Kantor', col: '#78716c', w: 4 }, SCHOOL: { tag: 'Sekolah', col: '#7c3aed', w: 3 }, PARK: { tag: 'Taman', col: '#16a34a', w: 3 }
   };
   window.ntTransitPoiMeta = POI_META;
+
+  /* ---------- simbol lini ----------
+     token = 'S|teks|warna|warnaTeks' -> dipakai Peta Grafis sebagai lencana lini (bukan lencana moda) */
+  const mkTok = (text, col, fg) => 'S|' + String(text || '•').replace(/[|]/g, '').trim().slice(0, 5) + '|' + (col || '#475569') + '|' + (fg || '#ffffff');
+  // lini dunia nyata (warna perkiraan mengikuti peta jaringan resmi): [mode, pola nama, teks, warna]
+  const REAL_SYM = [
+    ['K', /cikarang/i, 'CK', '#1d4ed8'], ['K', /bogor/i, 'BGR', '#dc2626'], ['K', /rangkasbitung/i, 'RB', '#16a34a'],
+    ['K', /tangerang/i, 'TNG', '#92400e'], ['K', /tanjung\s*priok/i, 'TPK', '#db2777'], ['K', /jogja|yogya|solo/i, 'YK-SL', '#ea580c'],
+    ['L', /bekasi/i, 'Bks', '#dc2626'], ['L', /cibubur/i, 'Cbb', '#16a34a'],
+    ['M', /utara|selatan/i, 'NS', '#1e40af'], ['O', /bandara/i, 'KAB', '#c2410c']
+  ];
+  function realTok(m, label) {
+    for (let i = 0; i < REAL_SYM.length; i++) if (REAL_SYM[i][0] === m && REAL_SYM[i][1].test(label)) return mkTok(REAL_SYM[i][2], REAL_SYM[i][3], '#ffffff');
+    return null;
+  }
+  const SYM_MODES = { K: 1, L: 1, M: 1, O: 1, W: 1 };   // komuter / lokal / Whoosh -> simbol lini
 
   /* ---------- util ---------- */
   const RAD = Math.PI / 180;
@@ -242,7 +261,7 @@
 
     stations.forEach(s => {
       const hn = norm(s.name), items = [], have = new Set();
-      const push = it => { if (!items.some(x => x.m === it.m && x.title === it.title)) { items.push(it); have.add(it.m); } };
+      const push = it => { if (!items.some(x => x.m === it.m && x.title === it.title && (x.tok || '') === (it.tok || '') && (x.tok ? x.detail === it.detail : true))) { items.push(it); have.add(it.m); } };
 
       if (mode !== 'off') {
         /* 1) game: stasiun + lini lain */
@@ -252,6 +271,10 @@
           const by = {}; st.lines.forEach(l => { const m = svcToMode(l); (by[m] = by[m] || []).push(l); });
           Object.keys(by).forEach(m => {
             const ls = by[m], names = ls.map(lineLabel);
+            if (SYM_MODES[m]) {                                       // simbol lini sendiri (teks + warna lini)
+              ls.forEach(l => push({ m, tok: mkTok(l.signageText || lineLabel(l), l.signageColor || (MODES[m] || {}).col, l.signageTextColor), title: st.name, detail: lineLabel(l), d, src: 'game' }));
+              return;
+            }
             const detail = m === 'J' ? 'KAJJ' : (names.slice(0, 3).join(', ') + (names.length > 3 ? ' +' + (names.length - 3) : ''));
             push({ m, title: st.name, detail, d, src: 'game' });
           });
@@ -272,6 +295,12 @@
         });
         Object.keys(by).forEach(m => {
           const rs = by[m], grp = {};
+          if (m === 'TRS' || m === 'MKT') {                               // Transum / Mikrotrans: simbol rute-nya sendiri
+            const seenR = new Set();
+            rs.forEach(r => { if (seenR.has(r.id)) return; seenR.add(r.id);
+              push({ m, tok: mkTok(r.signageText || r.name, r.signageColor || (MODES[m] || {}).col, r.signageTextColor), title: 'Terminal bersama', detail: String(r.name || r.signageText || 'Rute'), d: 0, src: 'game', bus: true }); });
+            return;
+          }
           rs.forEach(r => { const g = (r.customGroup || '').trim(); (grp[g] = grp[g] || []).push(String(r.name || r.signageText || 'Rute')); });
           const parts = Object.keys(grp).slice(0, 3).map(g => { const nm = `${grp[g].slice(0, 2).join(', ')}${grp[g].length > 2 ? ' +' + (grp[g].length - 2) : ''}`; return g ? `“${g}”: ${nm}` : nm; });
           const more = Object.keys(grp).length - 3;
@@ -290,7 +319,16 @@
         const nameHits = cand.filter(c => c.byName);
         const final = cand.filter(c => !nameHits.some(o => o !== c && o.h.nn.length > c.h.nn.length && o.h.nn.includes(c.h.nn)));
         final.sort((a, b) => a.d - b.d).slice(0, 3).forEach(c => {
-          c.h.modes.forEach(t => { if (!gameHave.has(t.m)) push({ m: t.m, title: c.h.name, detail: t.m === 'J' ? 'KAJJ' : (t.m === 'A' || t.m === 'P' ? '' : t.l), d: c.byName ? 0 : c.d, src: 'nyata' }); });
+          c.h.modes.forEach(t => {
+            if (gameHave.has(t.m)) return;
+            const dd = c.byName ? 0 : c.d;
+            if (SYM_MODES[t.m] && t.m !== 'W' && t.l) {                 // satu simbol per lini (Lin Bogor, Lin Cikarang, ...)
+              const labs = t.l.replace(/\([^)]*\)/g, '').split(',').map(x => x.trim()).filter(Boolean); let any = false;
+              labs.forEach(lb => { const tk = realTok(t.m, lb); if (tk) { any = true; push({ m: t.m, tok: tk, title: c.h.name, detail: lb, d: dd, src: 'nyata' }); } });
+              if (any) return;
+            }
+            push({ m: t.m, title: c.h.name, detail: t.m === 'J' ? 'KAJJ' : (t.m === 'A' || t.m === 'P' ? '' : t.l), d: dd, src: 'nyata' });
+          });
         });
         // terminal / bandara / pelabuhan dari POI game yang belum tercakup
         poiTransit.forEach(p => {
@@ -315,7 +353,7 @@
       }
       if (items.length || pois.length) {
         byKey.set(s.key, { items, pois });
-        items.forEach(i => usedModes.add(i.m)); nPoi += pois.length; if (items.length) nTransit++;
+        items.forEach(i => { if (!i.tok) usedModes.add(i.m); }); nPoi += pois.length; if (items.length) nTransit++;
       }
     });
     return { byKey, modes: usedModes, nPoi, nTransit };
