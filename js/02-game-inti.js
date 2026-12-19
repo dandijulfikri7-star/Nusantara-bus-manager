@@ -16013,12 +16013,16 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
             if (sig !== _elevSig) { _elevSig = sig; _elevCache = new Map(); }
         }
         function getTrainCurrentElevation(tr) {
+            // memo per kereta: posisi indeks yang sama (kereta diam/dwell/antre) tidak perlu cari lagi; sah selama tanda tangan jaringan rel sama
+            if (tr._elvP === tr.pathIdx && tr._elvL === tr.lineId && tr._elvS === _elevSig) return tr._elvV;
             const key = tr.lineId + '|' + tr.pathIdx;
-            const hit = _elevCache.get(key);
-            if (hit !== undefined) return hit;
-            const v = _getTrainCurrentElevationRaw(tr);
-            if (_elevCache.size > 30000) _elevCache.clear();
-            _elevCache.set(key, v);
+            let v = _elevCache.get(key);
+            if (v === undefined) {
+                v = _getTrainCurrentElevationRaw(tr);
+                if (_elevCache.size > 30000) _elevCache.clear();
+                _elevCache.set(key, v);
+            }
+            tr._elvP = tr.pathIdx; tr._elvL = tr.lineId; tr._elvS = _elevSig; tr._elvV = v;
             return v;
         }
         let _elevGrid = null, _elevGridSig = null;
