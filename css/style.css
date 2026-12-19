@@ -1722,3 +1722,51 @@
 .grp-chips:empty{display:none}
 .grp-chip{font-size:10.5px;padding:3px 9px;border-radius:999px;background:#1e293b;border:1px solid #334155;color:#cbd5e1;cursor:pointer;user-select:none}
 .grp-chip.active{background:#0284c7;border-color:#38bdf8;color:#fff}
+
+/* ===== Fase 2ac: palet bangun + lembar info di bawah tab ===== */
+#sub-bar .sb-pal{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
+#sub-bar .sb-pal::-webkit-scrollbar{display:none}
+#sub-bar .sb-pal .sb-chip{white-space:nowrap;flex:0 0 auto}
+.modal-overlay.dock-sheet{position:fixed;inset:auto;background:transparent;pointer-events:none;padding:0;align-items:stretch;justify-content:stretch;z-index:1200}
+.modal-overlay.dock-sheet .modal-box{pointer-events:auto;max-width:none;width:100%;max-height:none;height:100%;border-radius:0;box-shadow:none;margin:0;overflow-y:auto;border-left:0;border-right:0}
+.dock-back{background:#1e293b;color:#e2e8f0;border:1px solid #334155;border-radius:8px;padding:5px 10px;font-size:12px;font-weight:700;cursor:pointer}
+.dock-back.dock-auto{position:sticky;top:0;z-index:2;margin:0 0 6px;display:block}
+@media (max-width:768px){body.dock-sheet-open #sidebar:not(.mode-expanded){height:60dvh}}
+
+/* ===== Fase 2ad: rel tab kiri + strip jenis halte ===== */
+#stop-tier-strip{position:fixed;left:6px;right:6px;bottom:12px;z-index:1150;display:none;flex-direction:column;gap:4px;background:rgba(15,23,42,.92);border:1px solid #334155;border-radius:12px;padding:6px 8px;backdrop-filter:blur(4px)}
+#stop-tier-strip .sts-title{font-size:10.5px;color:#cbd5e1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#stop-tier-strip .sts-row{display:flex;gap:5px;overflow-x:auto;scrollbar-width:none}
+#stop-tier-strip .sts-row::-webkit-scrollbar{display:none}
+#stop-tier-strip .sts-chip{flex:0 0 auto;min-width:46px;padding:4px 5px;border-radius:9px;border:1px solid #334155;background:#1e293b;color:#e2e8f0;display:flex;flex-direction:column;align-items:center;gap:0;line-height:1.15}
+#stop-tier-strip .sts-chip span{font-size:15px}
+#stop-tier-strip .sts-chip small{font-size:8.5px;color:#94a3b8}
+#stop-tier-strip .sts-chip small.c{color:#fbbf24}
+#stop-tier-strip .sts-chip.on{background:#0369a1;border-color:#38bdf8}
+@media (max-width:768px){
+ body.dock-rail #sidebar.mode-split,body.dock-rail #sidebar.mode-expanded{display:grid;grid-template-columns:58px minmax(0,1fr);grid-template-rows:auto auto minmax(0,1fr);grid-template-areas:"head head" "tabs sub" "tabs body"}
+ body.dock-rail #sidebar.mode-split{height:42dvh}
+ body.dock-rail.dock-sheet-open #sidebar.mode-split{height:58dvh}
+ body.dock-rail #sidebar.mode-split .sidebar-header,body.dock-rail #sidebar.mode-expanded .sidebar-header{grid-area:head}
+ body.dock-rail #sidebar.mode-split #po-tabs-bar,body.dock-rail #sidebar.mode-expanded #po-tabs-bar{grid-area:tabs;flex-direction:column;overflow-y:auto;border-bottom:0;border-right:1px solid #334155}
+ body.dock-rail #sidebar.mode-split #sub-bar,body.dock-rail #sidebar.mode-expanded #sub-bar{grid-area:sub;min-width:0}
+ body.dock-rail #sidebar.mode-split #sidebar-body,body.dock-rail #sidebar.mode-expanded #sidebar-body{grid-area:body;min-width:0}
+ body.dock-rail #sidebar.mode-split .tab,body.dock-rail #sidebar.mode-expanded .tab{flex:1 1 0;flex-direction:column;gap:1px;padding:6px 2px;position:relative;border-bottom:0!important;border-left:3px solid transparent;white-space:normal;line-height:1.1}
+ body.dock-rail #sidebar .tab.active{border-left-color:#38bdf8;border-bottom:0!important}
+ body.dock-rail #sidebar.mode-split .tab-icon,body.dock-rail #sidebar.mode-expanded .tab-icon{font-size:18px}
+ body.dock-rail #sidebar.mode-split .tab-label,body.dock-rail #sidebar.mode-expanded .tab-label{font-size:8.5px;max-width:54px;overflow:hidden;text-overflow:ellipsis}
+ body.dock-rail #sidebar.mode-split .tab-badge,body.dock-rail #sidebar.mode-expanded .tab-badge{position:absolute;top:2px;right:2px;font-size:8px;padding:0 4px}
+}
+@media (max-width:768px){
+ body.dock-rail #sidebar.mode-split .sidebar-header-title,body.dock-rail #sidebar.mode-expanded .sidebar-header-title{display:none}
+ body.dock-rail #sidebar .sidebar-header{justify-content:flex-end}
+ body.dock-rail #sidebar .build-card b{font-size:11.5px;overflow-wrap:anywhere}
+ body.dock-rail #sidebar .build-card small{font-size:9.5px}
+}
+
+
+/* ===== Fase 2ah: baris tab bawah selalu bisa disentuh & digeser; menu lain = pop up biasa ===== */
+#po-tabs-bar{touch-action:pan-x pan-y;-webkit-overflow-scrolling:touch;pointer-events:auto;position:relative;z-index:2}
+#po-tabs-bar .tab{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+#sidebar.mode-dock #po-tabs-bar,#sidebar.mode-split #po-tabs-bar{overflow-x:auto;overflow-y:auto}
+.modal-overlay.dock-sheet{position:fixed!important;inset:0!important;left:0!important;top:0!important;width:auto!important;height:auto!important;background:rgba(2,6,23,.62)!important;pointer-events:auto!important;padding:12px!important;align-items:center!important;justify-content:center!important}
