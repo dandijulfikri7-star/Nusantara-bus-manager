@@ -11210,7 +11210,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
             trayek: { type: 'bus', busType: 'ALL', trainSvc: 'ALL' },
             armada: { type: 'bus', view: 'buy', group: 'ALL' }
         };
-        const HUB_TYPES = [['bus', '🚌 Bus'], ['train', '🚆 Kereta'], ['plane', '✈️ Pesawat'], ['ship', '🚢 Kapal']];
+        const HUB_TYPES = [['bus', '🚌 Bus'], ['train', '🚆 Kereta'], ['plane', '✈️🚢 Udara & Laut']];
         const BUS_GROUPS = [['ALL', 'Semua'], ['MIKROTRANS', 'Mikrotrans'], ['TRANSUM', 'Transum'], ['AKDP', 'AKDP'], ['AKAP', 'AKAP']];
         const TRAIN_GROUPS = [['ALL', 'Semua'], ['KRL', 'KRL / Komuter'], ['MRT_LRT', 'MRT / LRT'], ['TREM', 'Trem'], ['KA_LOKAL', 'KA Lokal'], ['KA_JARAK_JAUH', 'KA Jarak Jauh'], ['HSR', 'Whoosh (HSR)']];
         const TRAIN_SVC_LABEL = { KRL: 'KRL / Komuter', MRT_LRT: 'MRT / LRT', TREM: 'Trem', KA_LOKAL: 'KA Lokal', KA_JARAK_JAUH: 'KA Jarak Jauh', HSR: 'Whoosh (HSR)' };
@@ -11240,7 +11240,10 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
             if (!el) return;
             const h = hubCur.hub; let html = sectionRowHtml(h);
             if (h === 'build') {
-                if (hubCur.panel !== 'build') html = `<div class="sb-row">${sbChip('← Bangun Infrastruktur', false, "openHub('build')")}<span class="sb-title">${hubCur.title || ''}</span></div>`;
+                const bk = hubState.buildKind || '';
+                const pal = [['stop', '🚏 Halte'], ['track', '🛤️ Rel'], ['station', '🚉 Stasiun'], ['airsea', '✈️⚓ Bandara/Pelabuhan'], ['depot', '🏢 Depo'], ['bulldoze', '🚜 Hapus']];
+                html += `<div class="sb-row sb-pal">${pal.map(t => sbChip(t[1], bk === t[0] && (t[0] !== 'bulldoze' || gameState.isBulldozeMode), `buildAction('${t[0]}')`)).join('')}</div>`;
+                if (hubCur.panel !== 'build') html += `<div class="sb-row"><span class="sb-title">${hubCur.title || ''}</span></div>`;
             } else if (h === 'mkline') {
                 html += typeChipsHtml(hubState.mkline.type, 'openMkline');
             } else if (h === 'trayek') {
@@ -11270,6 +11273,20 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
             renderSubBar();
         }
         function buildAction(kind) {
+            // ganti alat tanpa kembali ke menu: bersihkan mode alat sebelumnya
+            const prev = hubState.buildKind;
+            hubState.buildKind = kind;
+            try {
+                if (kind !== 'bulldoze' && gameState.isBulldozeMode) toggleBulldozeMode(false);
+                if (kind !== 'stop' && gameState.isBuildingRoute && !(gameState.draftNodes || []).length) cancelRouteDraft();
+                if (kind !== 'track' && kind !== 'station' && gameState.isRailBuilderActive) toggleRailBuilderMode(false);
+            } catch (e) { }
+            if (kind === 'bulldoze') {
+                showHubPanel('build', 'build', { title: '' }, false);
+                toggleBulldozeMode(!(prev === 'bulldoze' && gameState.isBulldozeMode));
+                renderSubBar();
+                return;
+            }
             if (kind === 'stop') {
                 hubState.routesCtx = 'create'; setPanelMode('routes', 'create');
                 showHubPanel('routes', 'build', { title: '🚏 Bangun Halte Bus' });
@@ -11317,23 +11334,23 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
         // Info pesawat / kapal (memakai jendela Udara/Laut yang sudah ada untuk aksi detail)
         function renderAsInfo(ctx, type) {
             const body = document.getElementById('asinfo-body'); if (!body) return;
-            const kind = type === 'plane' ? 'AIR' : 'SEA';
-            const name = kind === 'AIR' ? 'Pesawat' : 'Kapal';
-            const icon = kind === 'AIR' ? '✈️' : '🚢';
+            const name = 'Pesawat & Kapal';
+            const icon = '✈️🚢';
+            const ricon = r => r.kind === 'AIR' ? '✈️' : '🚢';
             const st = airSeaState();
-            const routes = (st.routes || []).filter(r => r.kind === kind);
+            const routes = (st.routes || []);
             const vehs = (st.vehicles || []).filter(v => routes.some(r => r.id === v.routeId));
             let h = '';
             if (ctx === 'mkline') {
                 h = `<div class="card"><h3 style="font-size:12.5px;color:#38bdf8;">${icon} Buat Lini ${name}</h3>
-                    <p style="font-size:10.5px;color:#94a3b8;line-height:1.4;margin:4px 0 8px;">Pilih ${kind === 'AIR' ? 'bandara' : 'pelabuhan'} asal & tujuan, tarif, interval dan jam layanan di jendela rute.</p>
-                    <button class="success" style="width:100%;" onclick="openAirSeaModal('ROUTE')">🧭 Buka Pembuat Rute ${name}</button></div>`;
+                    <p style="font-size:10.5px;color:#94a3b8;line-height:1.4;margin:4px 0 8px;">Pilih bandara / pelabuhan asal & tujuan, tarif, interval dan jam layanan di jendela rute (jenis pesawat atau kapal dipilih di dalamnya).</p>
+                    <button class="success" style="width:100%;" onclick="openAirSeaModal('ROUTE')">🧭 Buka Pembuat Rute</button></div>`;
             } else if (ctx === 'trayek') {
                 h = `<div class="card"><div class="card-header"><h3 style="font-size:12.5px;color:#38bdf8;">${icon} Trayek ${name}</h3><span class="badge badge-transum">${routes.length} rute</span></div></div>`;
-                if (!routes.length) h += `<p style="font-size:11px;color:#64748b;text-align:center;padding:14px;">Belum ada rute ${name.toLowerCase()}. Buat lewat tab <b>Buat Lini</b>.</p>`;
+                if (!routes.length) h += `<p style="font-size:11px;color:#64748b;text-align:center;padding:14px;">Belum ada rute pesawat / kapal. Buat lewat tab <b>Buat Lini</b>.</p>`;
                 routes.forEach(r => {
                     const vs = st.vehicles.filter(v => v.routeId === r.id);
-                    h += `<div class="card" style="font-size:11px;"><div class="card-header"><strong>${icon} ${r.name}</strong><span style="font-size:10px;color:#94a3b8;">${vs.length} unit</span></div>
+                    h += `<div class="card" style="font-size:11px;"><div class="card-header"><strong>${ricon(r)} ${r.name}</strong><span style="font-size:10px;color:#94a3b8;">${vs.length} unit</span></div>
                         <div style="font-size:10px;color:#94a3b8;">${r.distanceKm.toFixed(0)} km • Rp ${r.fare.toLocaleString('id-ID')} • ${r.startTime}-${r.endTime}</div>
                         ${typeof airSeaFleetCardHtml === 'function' ? airSeaFleetCardHtml(r, vs.length) : ''}
                         <div style="display:flex;justify-content:space-between;font-size:10px;background:#131b2e;padding:5px 7px;border-radius:6px;margin-top:4px;"><span>👥 Hari ini: <b style="color:#38bdf8;">${(r.paxToday || 0).toLocaleString('id-ID')}</b></span><span>Pendapatan: <b style="color:#4ade80;">+Rp ${Math.round(r.revToday || 0).toLocaleString('id-ID')}</b></span></div>
@@ -11342,9 +11359,9 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
             } else {
                 const buy = hubState.armada.view === 'buy';
                 h = `<div class="card"><div class="card-header"><h3 style="font-size:12.5px;color:#38bdf8;">${icon} ${buy ? 'Dealer' : 'Armada'} ${name}</h3><span class="badge badge-transum">${vehs.length} unit</span></div>
-                    <button class="success" style="width:100%;margin-top:6px;" onclick="openAirSeaModal('${buy ? 'FLEET' : 'LIST'}')">${buy ? '🛒 Buka Dealer ' + name : '📋 Buka Daftar Rute & Armada'}</button></div>`;
+                    <button class="success" style="width:100%;margin-top:6px;" onclick="openAirSeaModal('${buy ? 'FLEET' : 'LIST'}')">${buy ? '🛒 Buka Dealer Pesawat & Kapal' : '📋 Buka Daftar Rute & Armada'}</button></div>`;
                 if (!buy) {
-                    if (!vehs.length) h += `<p style="font-size:11px;color:#64748b;text-align:center;padding:14px;">Belum ada ${name.toLowerCase()}.</p>`;
+                    if (!vehs.length) h += `<p style="font-size:11px;color:#64748b;text-align:center;padding:14px;">Belum ada pesawat / kapal.</p>`;
                     vehs.forEach(v => {
                         const m = getAirSeaModel(v.modelId), r = routes.find(x => x.id === v.routeId);
                         h += `<div class="card" style="font-size:11px;"><b>${v.code} • ${m.op} ${m.name}</b><div style="font-size:10px;color:#94a3b8;">Rute: ${r ? r.name : '-'} • ${m.cap} pnp</div>${getPhotoPick('airsea', m) ? photoOrSvgHTML('airsea', m, '').replace(/<div data-svg="[^"]*">/, '<div>') : ''}${photoBtnHTML('airsea', m)}

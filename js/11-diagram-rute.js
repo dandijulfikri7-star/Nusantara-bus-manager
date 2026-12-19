@@ -184,7 +184,7 @@
      --------------------------------------------------------- */
   function busLineData(r) {
     return {
-      id: r.id, kind: 'bus', name: r.name, text: r.signageText || 'R', color: r.signageColor || '#0284c7', fg: r.signageTextColor || '#fff',
+      id: r.id, kind: 'bus', pattern: r.pattern || 'PP', name: r.name, text: r.signageText || 'R', color: r.signageColor || '#0284c7', fg: r.signageTextColor || '#fff',
       seq: (r.nodes || []).filter(n => n.type === 'STOP' && (n.stopId || n.name)).map(n => ({ key: n.stopId || ('n:' + n.name), name: n.name, coords: n.coords, kind: 'bus' })),
       pax: r.paxToday || 0,
       net: (typeof getRouteFinancialMetrics === 'function') ? getRouteFinancialMetrics(r).netProfit : (r.revToday || 0),
@@ -193,7 +193,7 @@
   }
   function trainLineData(l) {
     return {
-      id: l.id, kind: 'train', name: l.name, text: l.signageText || 'KA', color: l.signageColor || '#0ea5e9', fg: '#fff',
+      id: l.id, kind: 'train', pattern: l.pattern || 'PP', name: l.name, text: l.signageText || 'KA', color: l.signageColor || '#0ea5e9', fg: '#fff',
       seq: (l.nodes || []).filter(n => n.type === 'STATION' && (n.stationId || n.name)).map(n => ({ key: n.stationId || ('n:' + n.name), name: n.name, coords: n.coords, kind: 'train' })),
       pax: l.paxToday || 0, net: l.revToday || 0, netLabel: 'Pendapatan'
     };
@@ -206,7 +206,20 @@
   window.ntGroupDiagReset = function () { REG = []; };
   window.ntGroupDiagBtn = function (kind, ids, title) {
     REG.push({ kind: kind, ids: ids.slice(), title: title });
-    return `<button type="button" class="secondary ntd-open-btn" title="Lihat diagram jaringan kelompok ini" onclick="event.stopPropagation(); ntOpenGroupDiagram(${REG.length - 1})">🗺️ Diagram</button>`;
+    const i = REG.length - 1;
+    return `<span style="margin-left:auto;display:inline-flex;gap:5px;flex-wrap:wrap;justify-content:flex-end;">` +
+      `<button type="button" class="secondary ntd-open-btn" style="margin-left:0" title="Lihat diagram jaringan kelompok ini" onclick="event.stopPropagation(); ntOpenGroupDiagram(${i})">🗺️ Diagram</button>` +
+      `<button type="button" class="secondary ntd-open-btn" style="margin-left:0" title="Buat gambar peta jaringan (garis rute, nama halte, wilayah, daratan) yang bisa disimpan" onclick="event.stopPropagation(); ntOpenSchemeMap(${i})">🖼️ Peta Grafis</button></span>`;
+  };
+  // data lini satu kelompok (dipakai Peta Grafis, js/38-peta-skema.js)
+  window.ntGroupDiagData = function (idx) {
+    const g = REG[idx]; if (!g) return null;
+    const lines = [];
+    g.ids.forEach(id => {
+      if (g.kind === 'train') { const l = (gameState.trainLines || []).find(x => x.id === id); if (l) lines.push(trainLineData(l)); }
+      else { const r = (gameState.routes || []).find(x => x.id === id); if (r) lines.push(busLineData(r)); }
+    });
+    return { kind: g.kind, title: g.title, lines };
   };
 
   window.ntOpenGroupDiagram = function (idx) {
@@ -233,7 +246,10 @@
             <strong style="font-size:14px;color:#f8fafc;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(title)}</strong>
             <span style="font-size:10px;color:#94a3b8;">${data.length} ${g.kind === 'train' ? 'lini kereta' : 'rute'} • 👥 ${fmtNum(totPax)} pnp/hari</span>
           </div>
-          <button class="secondary" style="padding:5px 8px;font-size:11px;" title="Fokus peta ke semua jalur kelompok ini" id="ntd-fit">🎯</button>
+          <span style="display:inline-flex;gap:5px;flex:none;">
+            <button class="secondary" style="padding:5px 8px;font-size:11px;" title="Buat gambar peta jaringan yang bisa disimpan" onclick="ntOpenSchemeMap(${idx})">🖼️ Peta Grafis</button>
+            <button class="secondary" style="padding:5px 8px;font-size:11px;" title="Fokus peta ke semua jalur kelompok ini" id="ntd-fit">🎯</button>
+          </span>
         </div>
         <div class="lini-stat-row"><span>${esc(netLabel)} Hari Ini (kelompok)</span><strong style="color:${totNet >= 0 ? '#4ade80' : '#f87171'};">${fmtRp(totNet)}</strong></div>
         <div class="ntd-scroll">${renderDiagram(data)}</div>
