@@ -368,7 +368,7 @@
     return best;
   }
 
-  const MIN_R = { KA: 110, HSR: 300, MRT: 80, TREM: 25 };
+  const MIN_R = { KA: 110, HSR: 300, MRT: 80, LRT: 60, TREM: 25 };
   function bezier(P, n) {
     const out = [];
     for (let k = 1; k <= n; k++) {

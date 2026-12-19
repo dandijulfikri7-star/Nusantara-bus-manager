@@ -12,17 +12,28 @@
         m.querySelectorAll('.dock-back.dock-auto').forEach(x => x.remove());
         m.querySelectorAll('.dock-back').forEach(x => { x.classList.remove('dock-back'); x.textContent = '✕'; });
     }
-    /* Penting: classList.remove() pada kelas yang TIDAK ada tetap dihitung sebagai mutasi atribut 'class',
-       sehingga memicu MutationObserver lagi -> loop tak berujung (halaman membeku). Hanya ubah bila perlu. */
+    // PENTING: jangan menyentuh DOM kalau tidak ada yang perlu dibersihkan. classList.remove() pada kelas yang tidak ada
+    // tetap menulis ulang atribut class -> memicu MutationObserver lagi -> loop tanpa akhir (game freeze di menu utama).
+    let sweeping = false;
     function sweep() {
-        const sheets = document.querySelectorAll('.modal-overlay.dock-sheet');
-        if (sheets.length) sheets.forEach(undock);
-        if (document.body.classList.contains('dock-sheet-open')) document.body.classList.remove('dock-sheet-open');
+        if (sweeping) return;
+        sweeping = true;
+        try {
+            const sheets = document.querySelectorAll('.modal-overlay.dock-sheet');
+            if (sheets.length) sheets.forEach(undock);
+            if (document.body.classList.contains('dock-sheet-open')) document.body.classList.remove('dock-sheet-open');
+        } finally {
+            // lepas kunci setelah mutasi akibat sweep ini selesai diproses observer
+            if (window.MutationObserver) { try { obs && obs.takeRecords(); } catch (e) {} }
+            sweeping = false;
+        }
     }
+    let obs = null;
     function init() {
         if (NT_DOCK_SHEETS) return;
         sweep();
-        new MutationObserver(sweep).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
+        obs = new MutationObserver(sweep);
+        obs.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
     }
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 })();

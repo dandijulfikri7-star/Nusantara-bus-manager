@@ -22,7 +22,8 @@ function busLengthM(model) {
     return { mikro: 4.5, medium: 9, artic: 18, dd: 13.5, akap: 12, std: 12 }[k] || 12;
 }
 function trainCarLengthM(model) {
-    return { KRL: 20, MRT_LRT: 18, TREM: 15, KA_LOKAL: 20, KA_JARAK_JAUH: 20, HSR: 25 }[model && model.trainService] || 20;
+    if (model && model.carLengthM) return model.carLengthM;
+    return { KRL: 20, MRT: 20, LRT: 18, MRT_LRT: 18, TREM: 15, KA_LOKAL: 20, KA_JARAK_JAUH: 20, HSR: 25 }[model && model.trainService] || 20;
 }
 // [panjang, lebar] meter
 function airSeaDimsM(m) {
@@ -245,6 +246,12 @@ const VEHICLE_LIVERIES = {
     trans_beken:         { body: '#ffffff', s1: '#0ea5e9', s2: '#f59e0b', s3: '#10b981', pat: 'swoosh' },
     trans_wibawa_mukti:  { body: '#f8fafc', s1: '#1e3a8a', s2: '#dc2626', s3: '#eab308', pat: 'stripe' },
     transjakarta:        { body: '#ffffff', s1: '#0ea5e9', s2: '#0369a1', s3: '#0369a1', pat: 'swoosh', roof: '#e0f2fe' },
+    tj_gandeng:          { body: '#ffffff', s1: '#0ea5e9', s2: '#0369a1', s3: '#0369a1', pat: 'swoosh', roof: '#e0f2fe' },
+    tj_listrik:          { body: '#f0fdfa', s1: '#0ea5e9', s2: '#22c55e', s3: '#0369a1', pat: 'swoosh', roof: '#ecfeff' },
+    tj_tingkat:          { body: '#dc2626', s1: '#f8fafc', s2: '#facc15', s3: '#7f1d1d', pat: 'stripe', roof: '#ef4444' },
+    tj_klasik:           { body: '#dc2626', s1: '#facc15', s2: '#f97316', s3: '#7f1d1d', pat: 'stripe', roof: '#b91c1c' },
+    tj_daewoo:           { body: '#94a3b8', s1: '#1d4ed8', s2: '#facc15', s3: '#334155', pat: 'stripe', roof: '#cbd5e1' },
+    tj_royal:            { body: '#1e293b', s1: '#d4a017', s2: '#f5d97a', s3: '#0f172a', pat: 'swoosh', roof: '#334155' },
     budiman:             { body: '#cbd5e1', s1: '#dc2626', s2: '#0284c7', s3: '#1e293b', pat: 'swoosh', roof: '#e2e8f0' },
     primajasa:           { body: '#ffffff', s1: '#dc2626', s2: '#f97316', s3: '#facc15', pat: 'stripe' },
     sinarjaya:           { body: '#ffffff', s1: '#ec4899', s2: '#f97316', s3: '#2563eb', pat: 'rainbow' },
@@ -264,11 +271,19 @@ const VEHICLE_LIVERIES = {
 };
 
 // jenis bentuk: panjang viewBox (tinggi tetap 40) + panjang px dasar saat zoom 14
+const VEH_SHAPES = {
+    mikro:  { kind: 'mikro',  L: 64,  px: 22 },
+    medium: { kind: 'medium', L: 86,  px: 28 },
+    std:    { kind: 'std',    L: 112, px: 34 },
+    akap:   { kind: 'akap',   L: 124, px: 38 },
+    dd:     { kind: 'dd',     L: 128, px: 40 },
+    artic:  { kind: 'artic',  L: 168, px: 52 }
+};
 function vehicleKind(model) {
+    if (model && model.shape && VEH_SHAPES[model.shape]) return VEH_SHAPES[model.shape];
     const id = (model && model.id) || '', cap = (model && model.capacity) || 45, cat = model && model.category;
     if (cat === 'MIKROTRANS' || cap <= 18) return { kind: 'mikro', L: 64, px: 22 };
     if (id === 'akdp_jabar' || cap <= 38) return { kind: 'medium', L: 86, px: 28 };
-    if (id === 'tj_maxi') return { kind: 'artic', L: 168, px: 52 };
     if (id === 'sinarjaya_dd') return { kind: 'dd', L: 128, px: 40 };
     if (cat === 'AKAP') return { kind: 'akap', L: 124, px: 38 };
     return { kind: 'std', L: 112, px: 34 };
@@ -375,6 +390,9 @@ function buildBusDetailIcon(bus, isOperating, zoom) {
 const TRAIN_LIVERIES = {
     krl_commuter: { body: '#e2e8f0', s1: '#dc2626', s2: '#facc15', cab: '#dc2626' },
     lrt_inka:     { body: '#f8fafc', s1: '#dc2626', s2: '#1e3a8a', cab: '#1e3a8a' },
+    mrt_ratangga: { body: '#e2e8f0', s1: '#1d4ed8', s2: '#dc2626', cab: '#1d4ed8' },
+    lrt_jakarta:  { body: '#f8fafc', s1: '#f97316', s2: '#0f172a', cab: '#f97316' },
+    skytrain_kalayang: { body: '#f8fafc', s1: '#0ea5e9', s2: '#1e3a8a', cab: '#0ea5e9' },
     ka_lokal:     { body: '#e2e8f0', s1: '#f97316', s2: '#1e3a8a', cab: '#f97316' },
     ka_kai_eks:   { body: '#ffffff', s1: '#f97316', s2: '#1e3a8a', cab: '#1e3a8a' },
     whoosh_kcic:  { body: '#ffffff', s1: '#dc2626', s2: '#0f172a', cab: '#dc2626' }
@@ -1839,6 +1857,59 @@ function buildTrainDetailIcon(trainObj, line, zoom) {
                 </svg>`;
             }
 
+            // 7B. TRANSJAKARTA: BUS GANDENG (ARTICULATED)
+            if (livery === 'tj_gandeng') {
+                return `<svg width="${w}" height="${h}" viewBox="0 0 400 96" xmlns="http://www.w3.org/2000/svg">
+                    <rect x="8" y="15" width="164" height="60" rx="7" fill="#ffffff" stroke="#0f172a" stroke-width="2.5"/>
+                    <rect x="188" y="15" width="206" height="60" rx="7" fill="#ffffff" stroke="#0f172a" stroke-width="2.5"/>
+                    <rect x="62" y="9" width="70" height="6" rx="3" fill="#94a3b8"/>
+                    <rect x="250" y="9" width="90" height="6" rx="3" fill="#94a3b8"/>
+                    <!-- Sambungan akordeon -->
+                    <rect x="168" y="18" width="24" height="54" rx="4" fill="#1e293b" stroke="#475569" stroke-width="1.5"/>
+                    <g stroke="#64748b" stroke-width="1.2"><line x1="173" y1="19" x2="173" y2="71"/><line x1="178" y1="19" x2="178" y2="71"/><line x1="183" y1="19" x2="183" y2="71"/><line x1="188" y1="19" x2="188" y2="71"/></g>
+                    <!-- Livery biru Transjakarta -->
+                    <path d="M9 50 L171 50 L171 73 L9 73 Z" fill="#0369a1"/>
+                    <path d="M9 45 L120 45 L171 40 L171 52 L9 52 Z" fill="#0ea5e9"/>
+                    <path d="M189 50 L393 50 L393 73 L189 73 Z" fill="#0369a1"/>
+                    <path d="M189 45 L330 45 L393 38 L393 52 L189 52 Z" fill="#0ea5e9"/>
+                    <!-- Kaca & pintu BRT -->
+                    <rect x="18" y="20" width="62" height="22" rx="2" fill="#0f172a"/>
+                    <rect x="88" y="20" width="24" height="36" rx="2" fill="#1e293b" stroke="#38bdf8" stroke-width="1.5"/>
+                    <line x1="100" y1="20" x2="100" y2="56" stroke="#38bdf8" stroke-width="1"/>
+                    <rect x="118" y="20" width="46" height="22" rx="2" fill="#0f172a"/>
+                    <rect x="198" y="20" width="34" height="22" rx="2" fill="#0f172a"/>
+                    <rect x="238" y="20" width="24" height="36" rx="2" fill="#1e293b" stroke="#38bdf8" stroke-width="1.5"/>
+                    <line x1="250" y1="20" x2="250" y2="56" stroke="#38bdf8" stroke-width="1"/>
+                    <rect x="268" y="20" width="62" height="22" rx="2" fill="#0f172a"/>
+                    <path d="M338 19 L384 19 Q390 19 391 28 L391 44 L338 44 Z" fill="#0f172a"/>
+                    <text x="344" y="25" fill="#f97316" font-size="4.8" font-weight="bold">BUS GANDENG</text>
+                    <text x="100" y="61" fill="#ffffff" font-size="10.5" font-weight="900" font-family="Arial">transjakarta</text>
+                    <text x="262" y="61" fill="#ffffff" font-size="10.5" font-weight="900" font-family="Arial">transjakarta</text>
+                    <circle cx="48" cy="76" r="13.5" fill="#0f172a" stroke="#94a3b8" stroke-width="2"/><circle cx="48" cy="76" r="5.5" fill="#e2e8f0"/>
+                    <circle cx="78" cy="76" r="13.5" fill="#0f172a" stroke="#94a3b8" stroke-width="2"/><circle cx="78" cy="76" r="5.5" fill="#e2e8f0"/>
+                    <circle cx="228" cy="76" r="13.5" fill="#0f172a" stroke="#94a3b8" stroke-width="2"/><circle cx="228" cy="76" r="5.5" fill="#e2e8f0"/>
+                    <circle cx="360" cy="76" r="13.5" fill="#0f172a" stroke="#94a3b8" stroke-width="2"/><circle cx="360" cy="76" r="5.5" fill="#e2e8f0"/>
+                </svg>`;
+            }
+            // 7C. TRANSJAKARTA: BUS TINGKAT WISATA
+            if (livery === 'tj_tingkat') {
+                return `<svg width="${w}" height="${h}" viewBox="0 0 270 102" xmlns="http://www.w3.org/2000/svg">
+                    <rect x="8" y="8" width="250" height="72" rx="8" fill="#dc2626" stroke="#0f172a" stroke-width="2.5"/>
+                    <rect x="20" y="13" width="228" height="17" rx="3" fill="#0f172a"/>
+                    <line x1="75" y1="13" x2="75" y2="30" stroke="#334155" stroke-width="2"/>
+                    <line x1="135" y1="13" x2="135" y2="30" stroke="#334155" stroke-width="2"/>
+                    <line x1="195" y1="13" x2="195" y2="30" stroke="#334155" stroke-width="2"/>
+                    <rect x="20" y="35" width="160" height="16" rx="2" fill="#0f172a"/>
+                    <path d="M222 33 L250 33 Q255 33 256 42 L256 54 L222 54 Z" fill="#0f172a"/>
+                    <path d="M9 56 L257 52 L257 63 L9 65 Z" fill="#f8fafc"/>
+                    <path d="M9 64 L257 61 L257 72 L9 73 Z" fill="#facc15"/>
+                    <text x="22" y="63" fill="#7f1d1d" font-size="10.5" font-weight="900" font-family="Arial">transjakarta</text>
+                    <text x="112" y="63" fill="#7f1d1d" font-size="7.5" font-weight="800">BUS TINGKAT WISATA</text>
+                    <circle cx="62" cy="82" r="13" fill="#0f172a" stroke="#94a3b8" stroke-width="2"/><circle cx="62" cy="82" r="5" fill="#e2e8f0"/>
+                    <circle cx="206" cy="82" r="13" fill="#0f172a" stroke="#94a3b8" stroke-width="2"/><circle cx="206" cy="82" r="5" fill="#e2e8f0"/>
+                </svg>`;
+            }
+
             // 8. PO ROSALIA INDAH / HARYANTO / DAMRI / SUGENG RAHAYU / EKA / HARAPAN JAYA / TRANS JOGJA / TEMAN BUS
             const presets = {
                 metro_jabar:      { body: '#1d4ed8', s1: '#facc15', s2: '#16a34a', label: 'METRO JABAR TRANS', sub: 'BANDUNG RAYA', textCol: '#ffffff' },
@@ -1853,7 +1924,11 @@ function buildTrainDetailIcon(trainObj, line, zoom) {
                 po_haryanto:      { body: '#0f172a', s1: '#f59e0b', s2: '#38bdf8', label: 'PO HARYANTO', sub: 'KUDUS - PANTURA', textCol: '#fef08a' },
                 sugeng_rahayu:    { body: '#ffffff', s1: '#dc2626', s2: '#2563eb', label: 'SUGENG RAHAYU', sub: 'CEPAT SURABAYA-JOGJA', textCol: '#ffffff' },
                 harapan_jaya:     { body: '#ffffff', s1: '#ea580c', s2: '#0284c7', label: 'HARAPAN JAYA', sub: 'TULUNGAGUNG - JKT', textCol: '#ffffff' },
-                medium_jabar:     { body: '#16a34a', s1: '#facc15', s2: '#14532d', label: 'ANGKUTAN AKDP', sub: 'ANTAR KABUPATEN', textCol: '#ffffff' }
+                medium_jabar:     { body: '#16a34a', s1: '#facc15', s2: '#14532d', label: 'ANGKUTAN AKDP', sub: 'ANTAR KABUPATEN', textCol: '#ffffff' },
+                tj_listrik:       { body: '#f0fdfa', s1: '#0ea5e9', s2: '#22c55e', label: 'transjakarta EV', sub: 'BUS LISTRIK', textCol: '#ffffff' },
+                tj_klasik:        { body: '#dc2626', s1: '#facc15', s2: '#7f1d1d', label: 'transjakarta', sub: 'KLASIK 2004', textCol: '#ffffff' },
+                tj_daewoo:        { body: '#94a3b8', s1: '#1d4ed8', s2: '#facc15', label: 'TRANS BATAVIA', sub: 'DAEWOO', textCol: '#ffffff' },
+                tj_royal:         { body: '#1e293b', s1: '#d4a017', s2: '#f5d97a', label: 'ROYALTRANS', sub: 'PREMIUM', textCol: '#0f172a' }
             };
             // 8A. KERETA API INDONESIA SVGs
             if (livery === 'krl_commuter') {
@@ -1886,6 +1961,48 @@ function buildTrainDetailIcon(trainObj, line, zoom) {
                     <text x="24" y="59" fill="#ffffff" font-size="10" font-weight="900" font-family="Arial">LRT JABODEBEK • PT INKA</text>
                     <circle cx="48" cy="76" r="10" fill="#0f172a" stroke="#94a3b8" stroke-width="2"/>
                     <circle cx="222" cy="76" r="10" fill="#0f172a" stroke="#94a3b8" stroke-width="2"/>
+                </svg>`;
+            }
+            if (livery === 'mrt_ratangga') {
+                return `<svg width="${w}" height="${h}" viewBox="0 0 280 96" xmlns="http://www.w3.org/2000/svg">
+                    <path d="M10 72 L10 24 Q10 18 22 18 L240 18 Q266 18 276 48 L276 72 Z" fill="#e2e8f0" stroke="#0f172a" stroke-width="2.5"/>
+                    <path d="M10 44 L274 44 L276 60 L10 60 Z" fill="#1d4ed8"/>
+                    <path d="M10 60 L276 60 L276 70 L10 70 Z" fill="#dc2626"/>
+                    <rect x="22" y="24" width="48" height="17" rx="3" fill="#0f172a"/>
+                    <rect x="78" y="24" width="48" height="17" rx="3" fill="#0f172a"/>
+                    <rect x="134" y="24" width="48" height="17" rx="3" fill="#0f172a"/>
+                    <path d="M196 23 L246 23 L266 43 L196 43 Z" fill="#0f172a"/>
+                    <text x="22" y="56" fill="#ffffff" font-size="10" font-weight="900" font-family="Arial">MRT JAKARTA • RATANGGA</text>
+                    <circle cx="46" cy="76" r="10" fill="#0f172a" stroke="#94a3b8" stroke-width="2"/>
+                    <circle cx="224" cy="76" r="10" fill="#0f172a" stroke="#94a3b8" stroke-width="2"/>
+                </svg>`;
+            }
+            if (livery === 'lrt_jakarta') {
+                return `<svg width="${w}" height="${h}" viewBox="0 0 280 96" xmlns="http://www.w3.org/2000/svg">
+                    <path d="M12 72 L12 24 Q12 18 22 18 L244 18 Q264 18 274 46 L274 72 Z" fill="#f8fafc" stroke="#0f172a" stroke-width="2.5"/>
+                    <path d="M12 46 L273 46 L273 64 L12 64 Z" fill="#f97316"/>
+                    <path d="M12 62 L273 62 L273 71 L12 71 Z" fill="#0f172a"/>
+                    <rect x="24" y="24" width="54" height="18" rx="3" fill="#0f172a"/>
+                    <rect x="86" y="24" width="54" height="18" rx="3" fill="#0f172a"/>
+                    <rect x="148" y="24" width="54" height="18" rx="3" fill="#0f172a"/>
+                    <path d="M212 23 L252 23 L266 43 L212 43 Z" fill="#0f172a"/>
+                    <text x="24" y="58" fill="#ffffff" font-size="10" font-weight="900" font-family="Arial">LRT JAKARTA • HYUNDAI ROTEM</text>
+                    <circle cx="48" cy="76" r="10" fill="#0f172a" stroke="#94a3b8" stroke-width="2"/>
+                    <circle cx="222" cy="76" r="10" fill="#0f172a" stroke="#94a3b8" stroke-width="2"/>
+                </svg>`;
+            }
+            if (livery === 'skytrain_kalayang') {
+                return `<svg width="${w}" height="${h}" viewBox="0 0 280 96" xmlns="http://www.w3.org/2000/svg">
+                    <rect x="14" y="16" width="252" height="56" rx="20" fill="#f8fafc" stroke="#0f172a" stroke-width="2.5"/>
+                    <path d="M15 46 L265 46 L265 62 Q265 70 255 70 L25 70 Q15 70 15 62 Z" fill="#0ea5e9"/>
+                    <path d="M15 62 L265 62 L265 66 Q265 70 255 70 L25 70 Q15 70 15 66 Z" fill="#1e3a8a"/>
+                    <rect x="30" y="23" width="40" height="19" rx="6" fill="#0f172a"/>
+                    <rect x="78" y="23" width="40" height="19" rx="6" fill="#0f172a"/>
+                    <rect x="126" y="23" width="40" height="19" rx="6" fill="#0f172a"/>
+                    <rect x="174" y="23" width="40" height="19" rx="6" fill="#0f172a"/>
+                    <path d="M222 22 L252 22 Q262 24 262 34 L262 42 L222 42 Z" fill="#0f172a"/>
+                    <text x="32" y="58" fill="#ffffff" font-size="10" font-weight="900" font-family="Arial">SKYTRAIN • KALAYANG SOETTA</text>
+                    <rect x="22" y="74" width="236" height="6" rx="2" fill="#475569"/>
                 </svg>`;
             }
             if (livery === 'ka_lokal' || livery === 'ka_kai_eks') {
@@ -1932,7 +2049,7 @@ function buildTrainDetailIcon(trainObj, line, zoom) {
                 <line x1="168" y1="20" x2="168" y2="42" stroke="#334155" stroke-width="2"/>
                 <path d="M222 19 L249 19 Q255 19 256 28 L256 44 L222 44 Z" fill="#0f172a"/>
                 <text x="24" y="56" fill="${p.textCol}" font-size="11.5" font-weight="900" font-family="Arial">${p.label}</text>
-                <text x="158" y="68" fill="#fef08a" font-size="7.5" font-weight="800">${p.sub}</text>
+                <text x="84" y="68" fill="#fef08a" font-size="7.5" font-weight="800">${p.sub}</text>
                 <rect x="251" y="54" width="6" height="8" rx="1.5" fill="#fef08a"/>
                 <circle cx="62" cy="76" r="14" fill="#0f172a" stroke="#94a3b8" stroke-width="2.5"/>
                 <circle cx="62" cy="76" r="6" fill="#e2e8f0"/>
@@ -1948,7 +2065,14 @@ function buildTrainDetailIcon(trainObj, line, zoom) {
             { id: 'feeder_bekasi', name: 'Angkot Modern Feeder / Wara-Wiri', category: 'MIKROTRANS', livery: 'jaklingko', capacity: 16, speedKmh: 40, fuelCostPerKm: 1050, dailyMaint: 95000, basePrice: 32000000, desc: 'Minibus pengumpan stasiun KRL, LRT & perumahan padat penduduk.' },
 
             // --- TRANSUM / BRT KOTA DI JAWA ---
-            { id: 'tj_maxi', name: 'Transjakarta BRT (Scania / Mercedes)', category: 'TRANSUM', livery: 'transjakarta', capacity: 85, speedKmh: 46, fuelCostPerKm: 2600, dailyMaint: 240000, basePrice: 78000000, desc: 'Bus BRT dek tinggi ikonik Jakarta koridor utama kapasitas besar.' },
+            { id: 'tj_maxi', name: 'Transjakarta BRT Single (Scania / Mercedes)', category: 'TRANSUM', brand: 'TRANSJAKARTA', shape: 'std', livery: 'transjakarta', capacity: 85, speedKmh: 46, fuelCostPerKm: 2600, dailyMaint: 240000, basePrice: 78000000, desc: 'Bus BRT dek tinggi ikonik Jakarta (12 m, bukan gandeng) untuk koridor utama.' },
+            { id: 'tj_gandeng', name: 'Transjakarta Bus Gandeng (Scania / Zhongtong / Mercedes)', category: 'TRANSUM', brand: 'TRANSJAKARTA', shape: 'artic', livery: 'tj_gandeng', capacity: 150, speedKmh: 46, fuelCostPerKm: 4300, dailyMaint: 360000, basePrice: 128000000, desc: 'Bus gandeng (articulated 18 m) dengan sambungan akordeon, kapasitas terbesar untuk koridor BRT tersibuk seperti Blok M - Kota.' },
+            { id: 'tj_listrik', name: 'Transjakarta Bus Listrik (BYD / Skywell / Zhongtong EV)', category: 'TRANSUM', brand: 'TRANSJAKARTA', shape: 'std', livery: 'tj_listrik', capacity: 70, speedKmh: 48, fuelCostPerKm: 950, dailyMaint: 230000, basePrice: 142000000, desc: 'Bus listrik tanpa emisi: harga beli mahal, tetapi biaya energi per km sangat murah dan senyap.' },
+            { id: 'tj_sedang', name: 'Transjakarta Bus Sedang (Hino / Mercedes-Benz)', category: 'TRANSUM', brand: 'TRANSJAKARTA', shape: 'medium', livery: 'transjakarta', capacity: 36, speedKmh: 42, fuelCostPerKm: 1700, dailyMaint: 150000, basePrice: 46000000, desc: 'Bus sedang untuk rute non-BRT, pengumpan & jalan yang tak muat bus besar.' },
+            { id: 'tj_tingkat', name: 'Transjakarta Bus Tingkat Wisata (Double Decker)', category: 'TRANSUM', brand: 'TRANSJAKARTA', shape: 'dd', livery: 'tj_tingkat', capacity: 66, speedKmh: 40, fuelCostPerKm: 3000, dailyMaint: 270000, basePrice: 118000000, desc: 'Bus tingkat atap terbuka/kaca untuk rute wisata kota Jakarta.' },
+            { id: 'tj_royal', name: 'Royaltrans (Premium Jabodetabek)', category: 'TRANSUM', brand: 'TRANSJAKARTA', shape: 'std', livery: 'tj_royal', capacity: 33, speedKmh: 62, fuelCostPerKm: 2300, dailyMaint: 240000, basePrice: 96000000, desc: 'Layanan premium seat-only (tanpa berdiri) lewat tol dari kawasan penyangga ke pusat kota.' },
+            { id: 'tj_klasik', name: 'Transjakarta Klasik Gen-1 (Hino RG / Zhongtong, Merah-Kuning)', category: 'TRANSUM', brand: 'TRANSJAKARTA', shape: 'std', livery: 'tj_klasik', capacity: 70, speedKmh: 42, fuelCostPerKm: 2800, dailyMaint: 210000, basePrice: 34000000, desc: 'Armada vintage generasi awal busway 2004 livery merah-kuning. Murah dibeli, tetapi boros dan mahal dirawat.' },
+            { id: 'tj_daewoo', name: 'Transjakarta Klasik Daewoo BH115E (Trans Batavia)', category: 'TRANSUM', brand: 'TRANSJAKARTA', shape: 'std', livery: 'tj_daewoo', capacity: 75, speedKmh: 40, fuelCostPerKm: 3000, dailyMaint: 220000, basePrice: 40000000, desc: 'Bus klasik Daewoo abu-abu/biru era Trans Batavia di koridor-koridor awal.' },
             { id: 'trans_beken', name: 'Trans Beken (Bus Kota Bekasi)', category: 'TRANSUM', livery: 'trans_beken', capacity: 50, speedKmh: 43, fuelCostPerKm: 1900, dailyMaint: 175000, basePrice: 54000000, desc: 'Layanan bus perkotaan modern kebanggaan Kota Bekasi.' },
             { id: 'trans_wibawa_mukti', name: 'Trans Wibawa Mukti (Kab. Bekasi)', category: 'TRANSUM', livery: 'trans_wibawa_mukti', capacity: 52, speedKmh: 44, fuelCostPerKm: 1950, dailyMaint: 180000, basePrice: 56000000, desc: 'Bus BTS penghubung Cikarang, Tambun & Stasiun KRL Kabupaten Bekasi.' },
             { id: 'metro_jabar', name: 'Metro Jabar Trans / TMP Bandung', category: 'TRANSUM', livery: 'metro_jabar', capacity: 55, speedKmh: 42, fuelCostPerKm: 2000, dailyMaint: 185000, basePrice: 58000000, desc: 'Bus perkotaan modern aglomerasi Bandung Raya.' },
@@ -1973,7 +2097,10 @@ function buildTrainDetailIcon(trainObj, line, zoom) {
 
             // --- KERETA API INDONESIA (PANJANG GERBONG & KAPASITAS DINAMIS) ---
             { id: 'krl_jr205', name: 'KRL Commuter Line JR 205 / CLI-125', category: 'TRAIN', trainService: 'KRL', livery: 'krl_commuter', minCoaches: 4, maxCoaches: 12, defaultCoaches: 8, capPerCoach: 150, capacity: 1200, speedKmh: 85, baseFuelPerKm: 1200, fuelPerCoachKm: 500, baseMaint: 170000, maintPerCoachDay: 60000, baseLocoPrice: 40000000, pricePerCoach: 30000000, basePrice: 280000000, desc: 'Rangkaian KRL Commuter Line merah-putih. Atur jumlah gerbong (4–12 SF) sesuai panjang peron stasiun & kepadatan penumpang.' },
-            { id: 'lrt_jabodebek', name: 'LRT Jabodebek / MRT Ratangga INKA', category: 'TRAIN', trainService: 'MRT_LRT', livery: 'lrt_inka', minCoaches: 2, maxCoaches: 8, defaultCoaches: 6, capPerCoach: 125, capacity: 750, speedKmh: 80, baseFuelPerKm: 1100, fuelPerCoachKm: 500, baseMaint: 160000, maintPerCoachDay: 60000, baseLocoPrice: 48000000, pricePerCoach: 32000000, basePrice: 240000000, desc: 'Kereta ringan otomatis buatan PT INKA Madiun (2–8 gerbong) lincah di jalur layang (+1/+2) & terowongan (-1/-2).' },
+            { id: 'mrt_ratangga', name: 'MRT Jakarta Ratangga (Nippon Sharyo)', category: 'TRAIN', trainService: 'MRT', livery: 'mrt_ratangga', minCoaches: 4, maxCoaches: 8, defaultCoaches: 6, capPerCoach: 325, capacity: 1950, speedKmh: 80, baseFuelPerKm: 1300, fuelPerCoachKm: 600, baseMaint: 200000, maintPerCoachDay: 70000, baseLocoPrice: 60000000, pricePerCoach: 45000000, basePrice: 330000000, desc: 'Rangkaian MRT Jakarta berbadan stainless steel (6 kereta ±1.950 penumpang) berjalan di jalur layang dan terowongan bawah tanah. Atur 4–8 kereta.' },
+            { id: 'lrt_jabodebek', name: 'LRT Jabodebek (PT INKA)', category: 'TRAIN', trainService: 'LRT', livery: 'lrt_inka', minCoaches: 2, maxCoaches: 8, defaultCoaches: 6, capPerCoach: 125, capacity: 750, speedKmh: 80, baseFuelPerKm: 1100, fuelPerCoachKm: 500, baseMaint: 160000, maintPerCoachDay: 60000, baseLocoPrice: 48000000, pricePerCoach: 32000000, basePrice: 240000000, desc: 'Kereta ringan otomatis (driverless/CBTC) buatan PT INKA Madiun, rangkaian 6 kereta untuk koridor Cawang - Cibubur - Bekasi - Dukuh Atas.' },
+            { id: 'lrt_jakarta', name: 'LRT Jakarta (Hyundai Rotem)', category: 'TRAIN', trainService: 'LRT', livery: 'lrt_jakarta', minCoaches: 2, maxCoaches: 4, defaultCoaches: 2, capPerCoach: 135, capacity: 270, speedKmh: 75, baseFuelPerKm: 800, fuelPerCoachKm: 400, baseMaint: 110000, maintPerCoachDay: 50000, baseLocoPrice: 30000000, pricePerCoach: 28000000, basePrice: 86000000, desc: 'LRV Hyundai Rotem berbogie artikulasi, 2 kereta ±270 penumpang. Lincah di tikungan sempit koridor Kelapa Gading - Velodrome - Manggarai.' },
+            { id: 'lrt_skytrain', name: 'LRT Skytrain Kalayang Bandara Soekarno-Hatta (APMS)', category: 'TRAIN', trainService: 'LRT', livery: 'skytrain_kalayang', carLengthM: 12, minCoaches: 2, maxCoaches: 4, defaultCoaches: 2, capPerCoach: 88, capacity: 176, speedKmh: 60, baseFuelPerKm: 600, fuelPerCoachKm: 300, baseMaint: 100000, maintPerCoachDay: 45000, baseLocoPrice: 25000000, pricePerCoach: 30000000, basePrice: 85000000, desc: 'Automated People Mover (kereta layang tanpa awak) antar-terminal bandara. 2–4 kereta (176–352 penumpang), pendek & pelan, cocok sebagai shuttle bandara.' },
             { id: 'trem_lowfloor', name: 'Trem Modern Low-Floor (Tram Kota)', category: 'TRAIN', trainService: 'TREM', livery: 'lrt_inka', minCoaches: 1, maxCoaches: 3, defaultCoaches: 2, capPerCoach: 80, capacity: 160, speedKmh: 40, baseFuelPerKm: 1100, fuelPerCoachKm: 500, baseMaint: 160000, maintPerCoachDay: 60000, baseLocoPrice: 48000000, pricePerCoach: 32000000, basePrice: 240000000, desc: 'Trem kota low-floor yang berjalan menempel di jalan raya. Murah, cocok untuk koridor padat perkotaan.' },
             { id: 'ka_lokal_krd', name: 'KA Lokal Komuter / KRD Patas', category: 'TRAIN', trainService: 'KA_LOKAL', livery: 'ka_lokal', minCoaches: 3, maxCoaches: 10, defaultCoaches: 6, capPerCoach: 90, capacity: 540, speedKmh: 90, baseFuelPerKm: 1500, fuelPerCoachKm: 550, baseMaint: 150000, maintPerCoachDay: 55000, baseLocoPrice: 45000000, pricePerCoach: 25000000, basePrice: 195000000, desc: 'Kereta api lokal aglomerasi (3–10 gerbong) untuk komuter regional Bandung Raya, Jogja-Solo & Surabaya-Sidoarjo.' },
             { id: 'ka_cc206_eks', name: 'KA Antar Kota CC206 + Stainless Steel', category: 'TRAIN', trainService: 'KA_JARAK_JAUH', livery: 'ka_kai_eks', minCoaches: 4, maxCoaches: 14, defaultCoaches: 9, capPerCoach: 52, capacity: 468, speedKmh: 115, baseFuelPerKm: 2500, fuelPerCoachKm: 550, baseMaint: 240000, maintPerCoachDay: 65000, baseLocoPrice: 90000000, pricePerCoach: 30000000, basePrice: 360000000, desc: 'Lokomotif CC206 dengan rangkaian eksekutif & ekonomi New Generation (4–14 gerbong) lintas provinsi Pulau Jawa.' },
@@ -7561,6 +7688,20 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
             return { coachCount: c, capacity: cap, unitPrice, fuelCostPerKm, dailyMaint };
         }
 
+        // Pilihan jumlah gerbong sesuai batas model (MRT 4-8, LRT Jakarta 2-4, Skytrain 2-4, dst.)
+        function trainCoachOptsHtml(m) {
+            if (!m) return '<option value="8">8 Grb</option>';
+            const lo = m.minCoaches || 2, hi = m.maxCoaches || 14, def = m.defaultCoaches || 8;
+            let o = '';
+            for (let c = lo; c <= hi; c++) o += `<option value="${c}" ${c === def ? 'selected' : ''}>${c} Grb</option>`;
+            return o;
+        }
+        function trainCoachOptsRefresh(modelSelId, coachSelId) {
+            const ms = document.getElementById(modelSelId), cs = document.getElementById(coachSelId);
+            if (!ms || !cs) return;
+            cs.innerHTML = trainCoachOptsHtml(BUS_MODELS.find(m => m.id === ms.value));
+        }
+
         function renderCoachSchematicHTML(coachCount) {
             let blocks = '';
             for (let i = 0; i < coachCount; i++) {
@@ -7638,6 +7779,11 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
             ka_cc206_eks: { t: ['CC206'] },
             ka_lokal_krd: { t: ['KRD'] },
             lrt_jabodebek: { t: ['LRT Jabodebek'] },
+            mrt_ratangga: { t: ['MRT', 'Jakarta'] },
+            lrt_jakarta: { t: ['LRT Jakarta'] },
+            lrt_skytrain: { t: ['Skytrain', 'Soekarno'] },
+            tj_gandeng: { t: ['Transjakarta', 'articulated'] },
+            tj_listrik: { t: ['Transjakarta', 'electric'] },
             whoosh_kcic: { t: ['Whoosh'] },
             air_b738_lion: { t: ['Lion Air', '737-8'] },
             air_b739_lion: { t: ['Lion Air', '737-9'] },
@@ -7824,7 +7970,8 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
 
             const _cf = gameState.catalogFilter;
             let filtered = _cf === 'ALL' ? BUS_MODELS
-                : (_cf === 'BUS_ALL' ? BUS_MODELS.filter(m => m.category !== 'TRAIN') : BUS_MODELS.filter(m => m.category === _cf));
+                : (_cf === 'BUS_ALL' ? BUS_MODELS.filter(m => m.category !== 'TRAIN')
+                : (_cf === 'TRANSJAKARTA' ? BUS_MODELS.filter(m => m.brand === 'TRANSJAKARTA') : BUS_MODELS.filter(m => m.category === _cf)));
             if (_cf === 'TRAIN' && hubState.armada.group !== 'ALL') filtered = filtered.filter(m => (m.trainService || 'KRL') === hubState.armada.group);
 
             const modeCfg = getModeConfig();
@@ -11212,8 +11359,10 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
         };
         const HUB_TYPES = [['bus', '🚌 Bus'], ['train', '🚆 Kereta'], ['plane', '✈️🚢 Udara & Laut']];
         const BUS_GROUPS = [['ALL', 'Semua'], ['MIKROTRANS', 'Mikrotrans'], ['TRANSUM', 'Transum'], ['AKDP', 'AKDP'], ['AKAP', 'AKAP']];
-        const TRAIN_GROUPS = [['ALL', 'Semua'], ['KRL', 'KRL / Komuter'], ['MRT_LRT', 'MRT / LRT'], ['TREM', 'Trem'], ['KA_LOKAL', 'KA Lokal'], ['KA_JARAK_JAUH', 'KA Jarak Jauh'], ['HSR', 'Whoosh (HSR)']];
-        const TRAIN_SVC_LABEL = { KRL: 'KRL / Komuter', MRT_LRT: 'MRT / LRT', TREM: 'Trem', KA_LOKAL: 'KA Lokal', KA_JARAK_JAUH: 'KA Jarak Jauh', HSR: 'Whoosh (HSR)' };
+        // Filter dealer armada bus: ditambah "Transjakarta" (hanya untuk katalog, bukan jenis trayek)
+        const ARMADA_BUS_GROUPS = [['ALL', 'Semua'], ['MIKROTRANS', 'Mikrotrans'], ['TRANSUM', 'Transum'], ['TRANSJAKARTA', 'Transjakarta'], ['AKDP', 'AKDP'], ['AKAP', 'AKAP']];
+        const TRAIN_GROUPS = [['ALL', 'Semua'], ['KRL', 'KRL / Komuter'], ['MRT', 'MRT'], ['LRT', 'LRT'], ['TREM', 'Trem'], ['KA_LOKAL', 'KA Lokal'], ['KA_JARAK_JAUH', 'KA Jarak Jauh'], ['HSR', 'Whoosh (HSR)']];
+        const TRAIN_SVC_LABEL = { KRL: 'KRL / Komuter', MRT: 'MRT', LRT: 'LRT', MRT_LRT: 'MRT / LRT', TREM: 'Trem', KA_LOKAL: 'KA Lokal', KA_JARAK_JAUH: 'KA Jarak Jauh', HSR: 'Whoosh (HSR)' };
         let hubCur = { hub: 'trayek', panel: 'routes' };
 
         function setPanelMode(panel, mode) {
@@ -11254,7 +11403,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
             } else if (h === 'armada') {
                 const a = hubState.armada;
                 html += `<div class="sb-row">${sbChip('🛒 Beli (Dealer)', a.view === 'buy', "openArmada(hubState.armada.type,'buy')")}${sbChip('🚦 Armada Saya', a.view === 'mine', "openArmada(hubState.armada.type,'mine')")}</div>` + typeChipsHtml(a.type, 'armadaSetType');
-                if (a.type === 'bus') html += `<div class="sb-row">${BUS_GROUPS.map(g => sbChip(g[1], a.group === g[0], `armadaSetGroup('${g[0]}')`, true)).join('')}</div>`;
+                if (a.type === 'bus') html += `<div class="sb-row">${ARMADA_BUS_GROUPS.map(g => sbChip(g[1], a.group === g[0], `armadaSetGroup('${g[0]}')`, true)).join('')}</div>`;
                 if (a.type === 'train') html += `<div class="sb-row">${TRAIN_GROUPS.map(g => sbChip(g[1], a.group === g[0], `armadaSetGroup('${g[0]}')`, true)).join('')}</div>`;
             }
             el.innerHTML = html;
@@ -13453,9 +13602,12 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
             } else if (t === 'HSR') {
                 if (fareEl) fareEl.value = 250000;
                 if (colEl) colEl.value = '#ef4444';
-            } else if (t === 'MRT_LRT') {
+            } else if (t === 'MRT' || t === 'MRT_LRT') {
                 if (fareEl) fareEl.value = 8000;
-                if (colEl) colEl.value = '#14b8a6';
+                if (colEl) colEl.value = '#1d4ed8';
+            } else if (t === 'LRT') {
+                if (fareEl) fareEl.value = 6000;
+                if (colEl) colEl.value = '#db2777';
             } else if (t === 'TREM') {
                 if (fareEl) fareEl.value = 3000;
                 if (colEl) colEl.value = '#f59e0b';
@@ -13679,7 +13831,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
         // Jalur terpendek di atas rel terbangun. Jika tidak tersambung -> garis lurus & lastRailPathConnected=false
         let lastRailPathConnected = false;
         function railTypeForService(svc) {
-            return { HSR: 'HSR', MRT_LRT: 'MRT', TREM: 'TREM' }[svc] || 'KA';
+            return { HSR: 'HSR', MRT: 'MRT', LRT: 'LRT', MRT_LRT: 'MRT', TREM: 'TREM' }[svc] || 'KA';
         }
         function stationRailType(st) {
             if (st.railType) return st.railType;
@@ -14000,7 +14152,8 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
         const RAIL_TYPES = {
             KA:   { name: 'Rel KA',        icon: '🚆', color: '#2563eb', glow: '#e2e8f0', costMult: 1.0,  maintMult: 1.0, elevs: [2, 1, 0, -1, -2], snap: 'REAL_RAIL', hint: 'Rel kereta api konvensional (KRL, KA Lokal, KA Antar Kota).' },
             HSR:  { name: 'Kereta Cepat',  icon: '🚄', color: '#ef4444', glow: '#fecaca', costMult: 2.6,  maintMult: 1.9, elevs: [2, 1, 0, -1, -2], snap: 'REAL_RAIL', hint: 'Jalur khusus kereta cepat (350 km/j). Mahal, wajib lurus & berkelas.' },
-            MRT:  { name: 'MRT / LRT',     icon: '🚇', color: '#14b8a6', glow: '#99f6e4', costMult: 2.0,  maintMult: 1.5, elevs: [2, 1, -1, -2], snap: 'ROAD_ALIGN', hint: 'Hanya layang (+1/+2) atau bawah tanah (-1/-2). Tidak boleh di permukaan tanah.' },
+            MRT:  { name: 'MRT',           icon: '🚇', color: '#1d4ed8', glow: '#bfdbfe', costMult: 2.0,  maintMult: 1.5, elevs: [2, 1, -1, -2], snap: 'ROAD_ALIGN', hint: 'Jalur MRT (metro): hanya layang (+1/+2) atau bawah tanah (-1/-2). Tidak boleh di permukaan tanah. Hanya untuk lini MRT.' },
+            LRT:  { name: 'LRT',           icon: '🚈', color: '#db2777', glow: '#fbcfe8', costMult: 1.4,  maintMult: 1.2, elevs: [2, 1, 0], snap: 'ROAD_ALIGN', hint: 'Jalur LRT (kereta ringan) untuk LRT Jabodebek, LRT Jakarta & Skytrain: layang (+1/+2) atau sebidang di permukaan tanah (0). Lebih murah dari MRT. Hanya untuk lini LRT.' },
             TREM: { name: 'Trem',          icon: '🚋', color: '#f59e0b', glow: '#fde68a', costMult: 0.45, maintMult: 0.6, elevs: [0], snap: 'ROAD_ALIGN', hint: 'Menempel di jalan raya (permukaan tanah). Murah, berbagi jalan dengan lalu lintas.' }
         };
 
@@ -15257,7 +15410,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
         }
         let _tdNetSig = '';
         function tdAutoAssignIfNetworkChanged() {
-            const sig = tdTrackSig('KA') + '|' + tdTrackSig('MRT') + '|' + tdTrackSig('HSR') + '|' + tdTrackSig('TREM') + '|' + (gameState.trainDepots || []).map(d => d.id).join(',') + '|' + (gameState.trainLines || []).map(l => l.id + ':' + (l.pathCoords ? l.pathCoords.length : 0)).join(',');
+            const sig = tdTrackSig('KA') + '|' + tdTrackSig('MRT') + '|' + tdTrackSig('LRT') + '|' + tdTrackSig('HSR') + '|' + tdTrackSig('TREM') + '|' + (gameState.trainDepots || []).map(d => d.id).join(',') + '|' + (gameState.trainLines || []).map(l => l.id + ':' + (l.pathCoords ? l.pathCoords.length : 0)).join(',');
             if (sig === _tdNetSig) return 0;
             _tdNetSig = sig;
             return reassignOrphanTrainsToDepots();
@@ -15813,7 +15966,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
             }
 
             const svcType = document.getElementById('train-line-type')?.value || 'KRL';
-            const needType = { HSR: 'HSR', MRT_LRT: 'MRT', TREM: 'TREM' }[svcType];
+            const needType = { HSR: 'HSR', MRT: 'MRT', LRT: 'LRT', MRT_LRT: 'MRT', TREM: 'TREM' }[svcType];
             if (needType && !(gameState.railTracks || []).some(t => t.railType === needType)) {
                 showToast(`⚠️ Lini ${getRailType(needType).name} butuh jalur rel bertipe ${getRailType(needType).icon} ${getRailType(needType).name}. Bangun dulu lewat Bangun Rel → pilih tipe rel tersebut.`);
                 return;
@@ -16383,7 +16536,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
         const PRIORITY_YIELD_MAX_TICKS = 150; // batas tahan (~15 menit game) supaya tidak tertahan selamanya
         function trainPriorityRank(tr) {
             const svc = tr.model && tr.model.trainService;
-            const map = { HSR: 5, KA_JARAK_JAUH: 4, KA_LOKAL: 3, KRL: 2, MRT_LRT: 2, TREM: 1 };
+            const map = { HSR: 5, KA_JARAK_JAUH: 4, KA_LOKAL: 3, KRL: 2, MRT: 2, LRT: 2, MRT_LRT: 2, TREM: 1 };
             if (svc && map[svc]) return map[svc];
             const v = (tr.model && tr.model.speedKmh) || 80;
             return v >= 200 ? 5 : v >= 100 ? 4 : v >= 88 ? 3 : 2;
@@ -16987,8 +17140,8 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
             const modelSel = document.getElementById('train-info-buy-model');
             const coachSel = document.getElementById('train-info-buy-coaches');
             const model = BUS_MODELS.find(m => m.id === (modelSel?.value || 'krl_jr205')) || BUS_MODELS.find(m => m.category === 'TRAIN');
-            const coaches = parseInt(coachSel?.value || '8') || 8;
-            const cfg = getTrainConfigByCoaches(model, coaches);
+            const cfg = getTrainConfigByCoaches(model, parseInt(coachSel?.value || '0') || model.defaultCoaches || 8);
+            const coaches = cfg.coachCount;
             if (gameState.money < cfg.unitPrice) {
                 showToast(`Kas tidak cukup! Butuh ${formatJtOrM(cfg.unitPrice)}.`);
                 return;
@@ -17162,7 +17315,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
             const primaryTrain = trainsOnLine[0] || null;
             const showcaseLivery = primaryTrain
                 ? primaryTrain.model.livery
-                : (line.serviceType === 'KA_JARAK_JAUH' ? 'ka_kai_eks' : (line.serviceType === 'KA_LOKAL' ? 'ka_lokal' : 'krl_commuter'));
+                : ({ KA_JARAK_JAUH: 'ka_kai_eks', KA_LOKAL: 'ka_lokal', MRT: 'mrt_ratangga', LRT: 'lrt_inka', TREM: 'lrt_inka', HSR: 'whoosh_kcic' }[line.serviceType] || 'krl_commuter');
             const showcaseName = primaryTrain
                 ? `${primaryTrain.model.name} (${primaryTrain.coachCount || 8} Gerbong)`
                 : 'Belum ada rangkaian beroperasi di lini ini';
@@ -17222,7 +17375,11 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                 `).join('');
 
                 const allStationOpts = (gameState.trainStations || []).map(s => `<option value="${s.id}">🚉 ${s.name} (${s.platforms || 2}P • ${s.coachLength || 8} grb)</option>`).join('');
-                const trainModelOpts = BUS_MODELS.filter(m => m.category === 'TRAIN').map(m => `<option value="${m.id}">${m.name}</option>`).join('');
+                const _trainModels = BUS_MODELS.filter(m => m.category === 'TRAIN');
+                const _lineSvc = (line.serviceType === 'MRT_LRT') ? 'MRT' : line.serviceType;
+                // model yang cocok dengan jenis lini ditaruh paling atas (dan jadi pilihan awal)
+                const _sortedTrainModels = _trainModels.filter(m => m.trainService === _lineSvc).concat(_trainModels.filter(m => m.trainService !== _lineSvc));
+                const trainModelOpts = _sortedTrainModels.map(m => `<option value="${m.id}">${m.name}</option>`).join('');
 
                 editSectionHtml = `
                     <div class="card" style="margin-top:8px; background:#0f172a; border:1.5px solid #f59e0b;">
@@ -17304,14 +17461,8 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                         <div style="border-top:1px solid #334155; padding-top:6px; margin-bottom:6px;">
                             <strong style="font-size:10.5px; color:#38bdf8;">🚆 Kelola Rangkaian Kereta (${trainsOnLine.length} Set):</strong>
                             <div style="display:flex; gap:4px; margin-top:4px; align-items:center;">
-                                <select id="train-info-buy-model" style="margin-top:0; flex:1.5;">${trainModelOpts}</select>
-                                <select id="train-info-buy-coaches" style="margin-top:0; flex:0.8;">
-                                    <option value="4">4 Grb</option>
-                                    <option value="6">6 Grb</option>
-                                    <option value="8" selected>8 Grb</option>
-                                    <option value="10">10 Grb</option>
-                                    <option value="12">12 Grb</option>
-                                </select>
+                                <select id="train-info-buy-model" onchange="trainCoachOptsRefresh('train-info-buy-model','train-info-buy-coaches')" style="margin-top:0; flex:1.5;">${trainModelOpts}</select>
+                                <select id="train-info-buy-coaches" style="margin-top:0; flex:0.8;">${trainCoachOptsHtml(_sortedTrainModels[0])}</select>
                                 <button type="button" class="success" style="padding:5px 8px; font-size:10px;" onclick="quickAddTrainInInfoRute('${line.id}')">+ Beli</button>
                                 <button type="button" class="danger" style="padding:5px 8px; font-size:10px;" onclick="removeLastTrainInInfoRute('${line.id}')">−</button>
                             </div>
@@ -17482,7 +17633,58 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
             showToast(`🗑️ Lini KA "${tl.name}" dihapus.`);
         }
 
+        // ===== MIGRASI SAVE LAMA: jenis "MRT / LRT" (MRT_LRT) dipisah menjadi MRT dan LRT =====
+        // Lini bernama LRT/Skytrain -> LRT (rel & stasiun yang HANYA dipakai lini LRT ikut jadi tipe LRT);
+        // lainnya -> MRT. Rangkaian LRT Jabodebek lama di lini MRT diganti rangkaian MRT Ratangga.
+        function migrateMrtLrtSplit(data) {
+            try {
+                const lines = data.trainLines || [];
+                const legacy = lines.filter(l => l.serviceType === 'MRT_LRT');
+                if (!legacy.length) return;
+                const lrtLines = [], mrtLines = [];
+                legacy.forEach(l => {
+                    if (/lrt|skytrain|kalayang/i.test((l.name || '') + ' ' + (l.signageText || ''))) { l.serviceType = 'LRT'; lrtLines.push(l); }
+                    else { l.serviceType = 'MRT'; mrtLines.push(l); }
+                });
+                const CELL = 0.0002;
+                const keyOf = (c) => Math.round(c[0] / CELL) + ',' + Math.round(c[1] / CELL);
+                const cellSet = (arr) => { const st = new Set(); arr.forEach(l => (l.pathCoords || []).forEach(c => st.add(keyOf(c)))); return st; };
+                const near = (set, c) => {
+                    const a = Math.round(c[0] / CELL), b = Math.round(c[1] / CELL);
+                    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) if (set.has((a + i) + ',' + (b + j))) return true;
+                    return false;
+                };
+                if (lrtLines.length) {
+                    const lrtSet = cellSet(lrtLines), mrtSet = cellSet(mrtLines);
+                    let nT = 0;
+                    (data.railTracks || []).forEach(tk => {
+                        if ((tk.railType || 'KA') !== 'MRT' || !tk.coords || !tk.coords.length) return;
+                        const stp = Math.max(1, Math.floor(tk.coords.length / 40));
+                        let n = 0, a = 0, b = 0;
+                        for (let i = 0; i < tk.coords.length; i += stp) { n++; if (near(lrtSet, tk.coords[i])) a++; if (near(mrtSet, tk.coords[i])) b++; }
+                        if (n && a / n >= 0.6 && b / n < 0.2) { tk.railType = 'LRT'; nT++; }
+                    });
+                    const mrtStIds = new Set();
+                    mrtLines.forEach(l => (l.nodes || []).forEach(n => { if (n.stationId) mrtStIds.add(n.stationId); }));
+                    const lrtStIds = new Set();
+                    lrtLines.forEach(l => (l.nodes || []).forEach(n => { if (n.stationId && !mrtStIds.has(n.stationId)) lrtStIds.add(n.stationId); }));
+                    (data.trainStations || []).forEach(st => { if (st.railType === 'MRT' && lrtStIds.has(st.id)) st.railType = 'LRT'; });
+                    console.info('[migrasi MRT/LRT] lini LRT:', lrtLines.length, 'lini MRT:', mrtLines.length, 'rel->LRT:', nT);
+                }
+                const svcOf = {}; lines.forEach(l => { svcOf[l.id] = l.serviceType; });
+                const ratangga = BUS_MODELS.find(m => m.id === 'mrt_ratangga');
+                (data.trains || []).forEach(tr => {
+                    if (svcOf[tr.lineId] === 'MRT' && tr.modelId === 'lrt_jabodebek' && ratangga) {
+                        tr.modelId = 'mrt_ratangga';
+                        tr.coachCount = Math.max(ratangga.minCoaches, Math.min(ratangga.maxCoaches, tr.coachCount || 6));
+                        delete tr.capacity;
+                    }
+                });
+            } catch (e) { console.warn('migrateMrtLrtSplit', e); }
+        }
+
         function restoreRailSystemFromSavedData(data) {
+            migrateMrtLrtSplit(data);
             gameState.railTracks = [];
             gameState.trainStations = [];
             gameState.trainDepots = [];

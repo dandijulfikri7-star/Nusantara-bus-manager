@@ -421,7 +421,8 @@
     const far = (it.src !== 'game' || it.m === 'A' || it.m === 'P') && it.d >= 120 ? `  (±${Math.round(it.d / 50) * 50} m)` : '';
     if (it.bus) return it.detail;
     const nm = cleanName(it.title);
-    return it.detail ? `${nm} — ${it.detail}${far}` : `${nm}${far}`;
+    const pre = it.via ? it.via + ' → ' : '';          // terhubung lewat gedung terintegrasi / penghubung game
+    return it.detail ? `${pre}${nm} — ${it.detail}${far}` : `${pre}${nm}${far}`;
   }
   // blok daftar berkolom (transit / POI) di legenda
   function listBlock(ctx, k, W, pad, title, sub, entries, cols) {
@@ -470,7 +471,7 @@
     const tEnt = [], pEnt = [];
     order.forEach(key => {
       const v = TR.byKey.get(key); if (!v) return; const st = model.stations.get(key);
-      if (v.items.length) tEnt.push({ title: cleanName(st.name), rows: v.items.slice(0, 8).map(it => ({ code: tokOf(it, opts), text: trDetailText(it) })) });
+      if (v.items.length) tEnt.push({ title: cleanName(st.name), rows: v.items.slice(0, 10).map(it => ({ code: tokOf(it, opts), text: trDetailText(it) })) });
       if (opts.poi !== 'off' && v.pois.length) pEnt.push({ title: cleanName(st.name), rows: v.pois.slice(0, 3).map(p => { const M = (window.ntTransitPoiMeta || {})[p.cat] || {}; return { dot: M.col || '#64748b', text: `${M.tag ? M.tag + ' · ' : ''}${p.name}  (±${Math.max(50, Math.round(p.d / 50) * 50)} m)` }; }) });
     });
     if (tEnt.length) {
@@ -480,7 +481,7 @@
       let kx = pad, ky = 0; const keyRows = modes.length ? [[]] : []; ctx.font = `600 ${11.5 * k}px ${FONT}`;
       modes.forEach(m => { const cw = chipW(ctx, m, 15 * k); ctx.font = `600 ${11.5 * k}px ${FONT}`; const w = cw + 6 * k + ctx.measureText(modeInfo(m).name).width + 18 * k; if (kx + w > W - pad && kx > pad) { keyRows.push([]); kx = pad; } keyRows[keyRows.length - 1].push({ m, w }); kx += w; });
       const kh = keyRows.length ? keyRows.length * 21 * k + 6 * k : 0;
-      const b = listBlock(ctx, k, W, pad, 'Titik Transit Antarmoda', 'Halte yang bisa pindah ke lini / moda lain. Lini komuter, Transum, Mikrotrans & Whoosh memakai simbol lininya sendiri. Jarak ± = perkiraan jalan kaki.', tEnt, cols);
+      const b = listBlock(ctx, k, W, pad, 'Titik Transit Antarmoda', 'Halte yang bisa pindah ke lini / moda lain. Urutan: terhubung lewat gedung terintegrasi / penghubung (JPO, skybridge, terowongan) di game, lalu lini game di sekitarnya, lalu referensi dunia nyata. Lini komuter, Transum, Mikrotrans & Whoosh memakai simbol lininya sendiri. Jarak ± = perkiraan jalan kaki.', tEnt, cols);
       b.keyRows = keyRows.length ? keyRows : null; b.kh = kh; b.h += kh; out.push(b);
     }
     if (pEnt.length) out.push(listBlock(ctx, k, W, pad, 'POI di Sekitar Halte', 'Tempat penting dalam jarak jalan kaki (± 300 m).', pEnt, cols));
@@ -516,7 +517,7 @@
     const key = o.transit + '|' + (o.poi !== 'off');
     if (!ST.trCache[key]) {
       let r = null;
-      try { if (typeof window.ntTransitCollect === 'function') r = window.ntTransitCollect(ST.model, { transit: o.transit, poi: o.poi !== 'off' }); } catch (e) { console.warn('transit', e); }
+      try { if (typeof window.ntTransitCollect === 'function') r = window.ntTransitCollect(ST.model, { transit: o.transit, poi: o.poi !== 'off', title: ST.title }); } catch (e) { console.warn('transit', e); }
       ST.trCache[key] = r || { byKey: new Map(), modes: new Set(), nPoi: 0, nTransit: 0 };
     }
     return ST.trCache[key];
@@ -609,7 +610,7 @@
       stList.slice().sort((a, b) => a.prio - b.prio).forEach(s => {
         const v = TR.byKey.get(s.key); if (!v || !v.items.length) return;
         const codes = []; v.items.forEach(i => { const c0 = tokOf(i, opts); if (!codes.includes(c0)) codes.push(c0); });
-        const shown = codes.slice(0, 4), extra = codes.length - shown.length, ws = shown.map(c => chipW(m0, c, CH));
+        const shown = codes.slice(0, 6), extra = codes.length - shown.length, ws = shown.map(c => chipW(m0, c, CH));
         const total = ws.reduce((a, b) => a + b, 0) + GAP * (ws.length - 1) + (extra > 0 ? 17 * k : 0);
         const R = s.R + 4 * k, d = 0.72 * s.R + 2 * k;
         const cs = [[s.x - total / 2, s.y - R - CH], [s.x - total / 2, s.y + R], [s.x + R, s.y - CH / 2], [s.x - R - total, s.y - CH / 2],
@@ -1001,7 +1002,7 @@
     const model = buildModel(lines || []);
     if (!model.lines.length || !model.stations.size) { toast('Belum ada halte/stasiun bertitik koordinat di kelompok ini.'); return; }
     ST = { title: String(title || 'Kelompok').replace(/^[^\p{L}\p{N}]+/u, '').trim() || 'Kelompok', kind: kind === 'train' ? 'train' : 'bus', model,
-      info: null, opts: { sym: 'lini', layout: 'geo', detail: 'all', bg: 'clean', size: 1600, transit: 'all', poi: 'legend' }, token: 0, zoom: 1, geoCache: {}, bgCache: {}, tileCache: {}, trCache: {}, url: null, blob: null };
+      info: null, opts: { sym: 'lini', layout: 'geo', detail: 'all', bg: 'clean', size: 1600, transit: 'game', poi: 'legend' }, token: 0, zoom: 1, geoCache: {}, bgCache: {}, tileCache: {}, trCache: {}, url: null, blob: null };
     ST.info = buildInfo(model);
     buildOverlay(); render();
   }

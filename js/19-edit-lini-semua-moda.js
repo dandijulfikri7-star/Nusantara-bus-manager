@@ -33,7 +33,7 @@
     // ==========================================
     // kecepatan rata-rata efektif (km/j), waktu henti per stasiun (mnt), waktu putar di ujung (mnt)
     const TR = {
-        KRL: { v: 45, dwell: 0.8, turn: 6 }, MRT_LRT: { v: 42, dwell: 0.7, turn: 5 }, TREM: { v: 22, dwell: 0.5, turn: 4 },
+        KRL: { v: 45, dwell: 0.8, turn: 6 }, MRT: { v: 44, dwell: 0.7, turn: 5 }, LRT: { v: 38, dwell: 0.6, turn: 4 }, MRT_LRT: { v: 42, dwell: 0.7, turn: 5 }, TREM: { v: 22, dwell: 0.5, turn: 4 },
         KA_LOKAL: { v: 45, dwell: 1, turn: 8 }, KA_JARAK_JAUH: { v: 70, dwell: 2, turn: 15 }, HSR: { v: 180, dwell: 3, turn: 15 }
     };
     const trainSig = (line) => (line.nodes || []).map(n => n.stationId || '').join('>') + '|' + (line.pattern || 'PP');
@@ -149,7 +149,7 @@
             const newT = sel.value, needRail = railTypeForService(newT);
             const bad = (line.nodes || []).find(n => { const st = (gameState.trainStations || []).find(x => x.id === n.stationId); return st && stationRailType(st) !== needRail; });
             if (bad) { showToast(`⚠️ ${bad.name} berada di jalur rel yang tidak cocok untuk jenis ${TRAIN_SVC_LABEL[newT] || newT}. Pilih stasiun di jalur yang sama.`); return; }
-            const needType = { HSR: 'HSR', MRT_LRT: 'MRT', TREM: 'TREM' }[newT];
+            const needType = { HSR: 'HSR', MRT: 'MRT', LRT: 'LRT', MRT_LRT: 'MRT', TREM: 'TREM' }[newT];
             if (needType && !(gameState.railTracks || []).some(t => t.railType === needType)) { showToast(`⚠️ Jenis ${TRAIN_SVC_LABEL[newT] || newT} butuh jalur rel bertipe itu. Bangun dulu lewat Bangun Rel.`); return; }
             line.serviceType = newT; typeChanged = true;
         }

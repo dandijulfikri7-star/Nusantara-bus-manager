@@ -128,7 +128,7 @@
     ['Terminal Pulo Gadung', -6.1860, 106.9080, 400, 'T:AKAP, AKDP, bus kota'],
     ['Terminal Kampung Melayu', -6.2250, 106.8650, 350, 'T:AKDP, bus kota & angkot'],
     ['Terminal Lebak Bulus', -6.2900, 106.7740, 350, 'T:bus kota & angkot'],
-    ['Bandara Soekarno-Hatta', -6.1256, 106.6558, 2500, 'A|O:KA Bandara (Manggarai – Soekarno-Hatta)'],
+    ['Bandara Soekarno-Hatta', -6.1256, 106.6558, 2500, 'A|L:Skytrain Kalayang (Terminal 1 – 2 – 3 – Stasiun Bandara)|O:KA Bandara (Manggarai – Soekarno-Hatta)'],
     ['Pelabuhan Tanjung Priok', -6.1050, 106.8800, 2000, 'P'],
     ['Pelabuhan Sunda Kelapa', -6.1230, 106.8105, 900, 'P'],
     ['Pelabuhan Muara Angke', -6.1025, 106.7490, 900, 'P'],
@@ -212,6 +212,8 @@
   function svcToMode(l) {
     const t = l.serviceType;
     if (t === 'KRL') return 'K';
+    if (t === 'MRT') return 'M';
+    if (t === 'LRT') return 'L';
     if (t === 'MRT_LRT') return /lrt/i.test((l.name || '') + ' ' + (l.signageText || '')) ? 'L' : 'M';
     if (t === 'KA_JARAK_JAUH') return 'J';
     if (t === 'HSR') return 'W';
@@ -246,6 +248,33 @@
     return src;
   }
 
+  const m1 = t => t.m;
+  /* ---------- simpul game yang TERHUBUNG ke satu stasiun/halte: gedung terintegrasi + penghubung (JPO/skybridge/terowongan/zebra) ---------- */
+  function linkedNodes(kind, id) {
+    const out = [], seen = new Set([kind + ':' + id]), G = gs() || {};
+    const addN = (k, i, via, viaName, ctype, dist) => {
+      const key = k + ':' + i; if (!i || seen.has(key)) return; seen.add(key);
+      let name = ''; if (k === 'AIRPORT' || k === 'PORT') name = safe(() => connNode(k, i, 'main').name, '');
+      out.push({ kind: k, id: i, via, viaName, ctype, dist, name });
+    };
+    const group = [{ kind, id }];
+    (G.stationBuildings || []).forEach(b => {
+      const has = kind === 'STATION' ? (b.stationIds || []).includes(id) : (b.stopIds || []).includes(id);
+      if (!has) return;
+      (b.stationIds || []).forEach(i => { if (!(kind === 'STATION' && i === id)) { addN('STATION', i, 'gedung', b.name); group.push({ kind: 'STATION', id: i }); } });
+      (b.stopIds || []).forEach(i => { if (!(kind === 'STOP' && i === id)) { addN('STOP', i, 'gedung', b.name); group.push({ kind: 'STOP', id: i }); } });
+    });
+    (G.connectors || []).forEach(c => {
+      const A = { kind: c.aKind || 'STOP', id: c.aId || c.aStopId }, B = { kind: c.bKind || 'STOP', id: c.bId || c.bStopId };
+      const hitA = group.some(g => g.kind === A.kind && g.id === A.id), hitB = group.some(g => g.kind === B.kind && g.id === B.id);
+      if (hitA === hitB) return;
+      const o = hitA ? B : A;
+      const dist = safe(() => { const a = connEnd(c, 'a'), b = connEnd(c, 'b'); return map.distance(a.coords, b.coords); }, 0);
+      addN(o.kind, o.id, 'penghubung', '', c.type, dist);
+    });
+    return out;
+  }
+
   /* ---------- pengumpul utama ---------- */
   window.ntTransitCollect = function (model, opts) {
     opts = opts || {};
@@ -255,6 +284,22 @@
     const excl = new Set(); model.lines.forEach(l => excl.add(l.id));
     const stations = Array.from(model.stations.values());
     const G = mode !== 'off' ? gameSources(excl) : null;
+    const selfKind = (model.lines[0] && model.lines[0].kind === 'train') ? 'STATION' : 'STOP';
+    // identitas kelompok yang sedang digambar (dipakai membuang "transit ke lini sendiri" dari data dunia nyata)
+    const own = { text: norm(String(opts.title || '')), modes: new Set() };
+    model.lines.forEach(l => { own.text += ' ' + norm((l.name || '') + ' ' + (l.signageText || '')); });
+    safe(() => (gs().trainLines || []).filter(l => excl.has(l.id)).forEach(l => { own.modes.add(svcToMode(l)); own.text += ' ' + norm((l.name || '') + ' ' + (l.signageText || '')); }));
+    const sameCorridor = (m, label) => {
+      if (!own.modes.has(m)) return false;
+      const ws = norm(String(label).replace(/^\s*lini?\s+/i, '')).split(' ').filter(w => w.length >= 4);
+      return ws.length ? ws.some(w => own.text.includes(w)) : true;
+    };
+    // indeks game: stasiun per id & rute bus per halte
+    const stById = new Map(), routesByStop = new Map();
+    if (G) {
+      G.stations.forEach(x => stById.set(x.id, x));
+      G.routes.forEach(o => o.stops.forEach(t => { if (t.id) { if (!routesByStop.has(t.id)) routesByStop.set(t.id, []); routesByStop.get(t.id).push(o.r); } }));
+    }
     const pool = wantPoi ? poiPool() : [], grid = gridOf(pool);
     // stasiun POI bertipe terminal / bandara / pelabuhan (pelengkap terakhir)
     const poiTransit = pool.filter(p => p.cat === 'TERMINAL' || p.cat === 'AIRPORT');
@@ -263,12 +308,37 @@
       const hn = norm(s.name), items = [], have = new Set();
       const push = it => { if (!items.some(x => x.m === it.m && x.title === it.title && (x.tok || '') === (it.tok || '') && (x.tok ? x.detail === it.detail : true))) { items.push(it); have.add(it.m); } };
 
+      const coveredL = new Set(), coveredR = new Set();
       if (mode !== 'off') {
+        /* 0) game: TERHUBUNG lewat gedung terintegrasi / penghubung (JPO, skybridge, terowongan, zebra) -> prioritas utama */
+        linkedNodes(selfKind, s.key).forEach(L => {
+          const via = L.via === 'gedung' ? '🏢 ' + (L.viaName || 'Gedung terintegrasi') : (((window.__ntConnTypes || {})[L.ctype] || {}).icon || '🔗') + ' ' + (((window.__ntConnTypes || {})[L.ctype] || {}).short || 'Penghubung');
+          const dd = L.dist || 0;
+          if (L.kind === 'STATION') {
+            const st = stById.get(L.id); if (!st) return;
+            const nm = st.name;
+            st.lines.forEach(l => {
+              coveredL.add(l.id); const m = svcToMode(l);
+              if (SYM_MODES[m]) push({ m, tok: mkTok(l.signageText || lineLabel(l), l.signageColor || (MODES[m] || {}).col, l.signageTextColor), title: nm, detail: lineLabel(l), d: dd, src: 'game', via });
+              else push({ m, title: nm, detail: lineLabel(l), d: dd, src: 'game', via });
+            });
+          } else if (L.kind === 'STOP') {
+            const rs = routesByStop.get(L.id) || []; if (!rs.length) return;
+            const nm = (safe(() => gs().stops.find(x => x.id === L.id).name, '') || 'Halte');
+            const byM = {};
+            rs.forEach(r => { if (coveredR.has(r.id)) return; coveredR.add(r.id); (byM[busMode(r.type)] = byM[busMode(r.type)] || []).push(r); });
+            Object.keys(byM).forEach(m => {
+              if (m === 'TRS' || m === 'MKT') byM[m].forEach(r => push({ m, tok: mkTok(r.signageText || r.name, r.signageColor || (MODES[m] || {}).col, r.signageTextColor), title: nm, detail: String(r.name || r.signageText || 'Rute'), d: dd, src: 'game', via }));
+              else { const names = byM[m].map(r => String(r.name || r.signageText || 'Rute')); push({ m, title: nm, detail: names.slice(0, 3).join(', ') + (names.length > 3 ? ' +' + (names.length - 3) : ''), d: dd, src: 'game', via }); }
+            });
+          } else if (L.kind === 'AIRPORT') push({ m: 'A', title: L.name || 'Bandara', detail: '', d: dd, src: 'game', via });
+          else if (L.kind === 'PORT') push({ m: 'P', title: L.name || 'Pelabuhan', detail: '', d: dd, src: 'game', via });
+        });
         /* 1) game: stasiun + lini lain */
         G.stations.forEach(st => {
           const d = dm(s.lat, s.lng, st.lat, st.lng), sameName = norm(st.name) === hn;
           if (d > 230 && !(sameName && d < 800)) return;
-          const by = {}; st.lines.forEach(l => { const m = svcToMode(l); (by[m] = by[m] || []).push(l); });
+          const by = {}; st.lines.filter(l => !coveredL.has(l.id)).forEach(l => { const m = svcToMode(l); (by[m] = by[m] || []).push(l); });
           Object.keys(by).forEach(m => {
             const ls = by[m], names = ls.map(lineLabel);
             if (SYM_MODES[m]) {                                       // simbol lini sendiri (teks + warna lini)
@@ -288,9 +358,9 @@
           let near = false;
           for (let i = 0; i < o.stops.length; i++) {
             const t = o.stops[i];
-            if ((t.id && t.id === s.key) || dm(s.lat, s.lng, t.c[0], t.c[1]) <= 110) { near = true; break; }
+            if ((t.id && t.id === s.key) || dm(s.lat, s.lng, t.c[0], t.c[1]) <= (selfKind === 'STATION' ? 230 : 110)) { near = true; break; }
           }
-          if (!near) return;
+          if (!near || coveredR.has(o.r.id)) return;
           const m = busMode(o.r.type); (by[m] = by[m] || []).push(o.r);
         });
         Object.keys(by).forEach(m => {
@@ -322,12 +392,17 @@
           c.h.modes.forEach(t => {
             if (gameHave.has(t.m)) return;
             const dd = c.byName ? 0 : c.d;
-            if (SYM_MODES[t.m] && t.m !== 'W' && t.l) {                 // satu simbol per lini (Lin Bogor, Lin Cikarang, ...)
-              const labs = t.l.replace(/\([^)]*\)/g, '').split(',').map(x => x.trim()).filter(Boolean); let any = false;
-              labs.forEach(lb => { const tk = realTok(t.m, lb); if (tk) { any = true; push({ m: t.m, tok: tk, title: c.h.name, detail: lb, d: dd, src: 'nyata' }); } });
+            let tl = t.l;
+            if (SYM_MODES[m1(t)] && t.m !== 'W' && t.l) {               // satu simbol per lini (Lin Bogor, Lin Cikarang, ...)
+              const labs = t.l.replace(/\([^)]*\)/g, '').split(',').map(x => x.trim()).filter(Boolean);
+              const keep = labs.filter(lb => !sameCorridor(t.m, lb));       // jangan tampilkan "transit" ke lini yang sedang digambar
+              if (!keep.length) return;
+              let any = false;
+              keep.forEach(lb => { const tk = realTok(t.m, lb); if (tk) { any = true; push({ m: t.m, tok: tk, title: c.h.name, detail: lb, d: dd, src: 'nyata' }); } });
               if (any) return;
+              tl = keep.join(', ');
             }
-            push({ m: t.m, title: c.h.name, detail: t.m === 'J' ? 'KAJJ' : (t.m === 'A' || t.m === 'P' ? '' : t.l), d: dd, src: 'nyata' });
+            push({ m: t.m, title: c.h.name, detail: t.m === 'J' ? 'KAJJ' : (t.m === 'A' || t.m === 'P' ? '' : tl), d: dd, src: 'nyata' });
           });
         });
         // terminal / bandara / pelabuhan dari POI game yang belum tercakup
@@ -338,7 +413,9 @@
           const d = dm(s.lat, s.lng, p.lat, p.lng); if (d <= lim) push({ m, title: p.name, detail: '', d, src: 'peta' });
         });
       }
-      items.sort((a, b) => ((MODES[a.m] || {}).order || 99) - ((MODES[b.m] || {}).order || 99) || a.d - b.d);
+      // urutan: game terhubung (gedung/penghubung) > game sekitar > peta > data dunia nyata; lalu moda
+      const srcRank = it => it.src === 'game' ? (it.via ? 0 : 1) : (it.src === 'peta' ? 2 : 3);
+      items.sort((a, b) => srcRank(a) - srcRank(b) || ((MODES[a.m] || {}).order || 99) - ((MODES[b.m] || {}).order || 99) || a.d - b.d);
 
       /* POI sekitar halte (jalan kaki) */
       let pois = [];
@@ -358,5 +435,6 @@
     });
     return { byKey, modes: usedModes, nPoi, nTransit };
   };
+  window.__ntConnTypes = safe(() => CONNECTOR_TYPES, {});
   window._ntTransitInternals = { HUBS, dm, norm };
 })();

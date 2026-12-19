@@ -453,6 +453,19 @@
         $('tx-edit-modal').style.display = 'flex'; txRender();
     };
 
+    // pilihan jumlah gerbong mengikuti batas min/maks model (mis. LRT Jakarta 2-4, MRT 4-8)
+    function coachOptsHtml(m) {
+        if (!m) return '<option value="8">8 Grb</option>';
+        const lo = m.minCoaches || 2, hi = m.maxCoaches || 14, def = m.defaultCoaches || 8;
+        let o = '';
+        for (let c = lo; c <= hi; c++) o += `<option value="${c}" ${c === def ? 'selected' : ''}>${c} Grb</option>`;
+        return o;
+    }
+    window.txCoachOpts = function () {
+        const ms = $('tx-buy-model'), cs = $('tx-buy-coaches'); if (!ms || !cs) return;
+        cs.innerHTML = coachOptsHtml(BUS_MODELS.find(m => m.id === ms.value));
+    };
+
     // ---- render editor ----
     function fleetBuyHtml(kind, e) {
         const have = haveCount(kind, e);
@@ -460,8 +473,8 @@
         if (kind === 'TRAIN') {
             const models = BUS_MODELS.filter(m => m.category === 'TRAIN' && (m.trainService || 'KRL') === X.d.type);
             const all = models.length ? models : BUS_MODELS.filter(m => m.category === 'TRAIN');
-            controls = `<select id="tx-buy-model" style="margin-top:0; flex:1.5;">${all.map(m => `<option value="${m.id}">${esc(m.name)}</option>`).join('')}</select>
-                <select id="tx-buy-coaches" style="margin-top:0; flex:0.8;">${[4, 6, 8, 10, 12].map(c => `<option value="${c}" ${c === 8 ? 'selected' : ''}>${c} Grb</option>`).join('')}</select>`;
+            controls = `<select id="tx-buy-model" onchange="txCoachOpts()" style="margin-top:0; flex:1.5;">${all.map(m => `<option value="${m.id}">${esc(m.name)}</option>`).join('')}</select>
+                <select id="tx-buy-coaches" style="margin-top:0; flex:0.8;">${coachOptsHtml(all[0])}</select>`;
         } else {
             controls = `<select id="tx-buy-model" style="margin-top:0; flex:1;">${AIR_MODELS.filter(m => m.kind === kind).map(m => `<option value="${m.id}">${esc(m.op)} ${esc(m.name)} — ${formatJtOrM(m.price)}</option>`).join('')}</select>`;
         }
@@ -477,7 +490,7 @@
             if (op === 'add') {
                 if (!e.pathCoords || e.pathCoords.length < 2) { showToast('Simpan lini dulu agar jalurnya terbentuk.'); return; }
                 const model = BUS_MODELS.find(m => m.id === ($('tx-buy-model') || {}).value); if (!model) return;
-                const coaches = parseInt(($('tx-buy-coaches') || {}).value) || 8, cfg = getTrainConfigByCoaches(model, coaches);
+                const cfg = getTrainConfigByCoaches(model, parseInt(($('tx-buy-coaches') || {}).value) || model.defaultCoaches || 8), coaches = cfg.coachCount;
                 if (gameState.money < cfg.unitPrice) { showToast(`Kas tidak cukup! Butuh ${formatJtOrM(cfg.unitPrice)}.`); return; }
                 deployTrainSetToLine(model, e, coaches);
                 showToast(`🚆 1 rangkaian ${model.name} (${coaches} gerbong) ditambahkan!`);
@@ -601,7 +614,7 @@
             const needRail = railTypeForService(d.type);
             const bad = d.nodes.find(n => { const st = (gameState.trainStations || []).find(x => x.id === n.stationId); return st && stationRailType(st) !== needRail; });
             if (bad) { showToast(`⚠️ ${bad.name} berada di jalur rel yang tidak cocok untuk jenis ${TRAIN_SVC_LABEL[d.type] || d.type}.`); return; }
-            const needType = { HSR: 'HSR', MRT_LRT: 'MRT', TREM: 'TREM' }[d.type];
+            const needType = { HSR: 'HSR', MRT: 'MRT', LRT: 'LRT', MRT_LRT: 'MRT', TREM: 'TREM' }[d.type];
             if (needType && !(gameState.railTracks || []).some(t => t.railType === needType)) { showToast(`⚠️ Jenis ${TRAIN_SVC_LABEL[d.type] || d.type} butuh jalur rel bertipe itu. Bangun dulu lewat Bangun Rel.`); return; }
             // kereta hanya boleh berjalan di rel yang sudah dibangun
             let broken = 0, firstBad = '';

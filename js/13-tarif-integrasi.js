@@ -13,7 +13,7 @@
   const rp = n => 'Rp ' + Math.round(n).toLocaleString('id-ID');
 
   // ---- moda yang berhak: komuter / bus kota saja. AKDP, AKAP, KA jarak jauh, kereta cepat & pesawat tidak. Kapal: potongan khusus. ----
-  const COM_BUS = ['TRANSUM', 'MIKROTRANS'], COM_TRAIN = ['KRL', 'MRT_LRT', 'TREM', 'KA_LOKAL'];
+  const COM_BUS = ['TRANSUM', 'MIKROTRANS'], COM_TRAIN = ['KRL', 'MRT', 'LRT', 'MRT_LRT', 'TREM', 'KA_LOKAL'];
   window.integRouteCls = r => (r && COM_BUS.includes(r.type)) ? 'COM' : 'OTH';
   window.integLineCls = l => (l && COM_TRAIN.includes(l.serviceType)) ? 'COM' : 'OTH';
 
