@@ -281,7 +281,8 @@
                     <div id="rail-type-bar" class="rail-type-bar">
                         <button type="button" class="rail-type-chip active" data-rtype="KA" onclick="setRailBuildType('KA')">🚆 Rel KA</button>
                         <button type="button" class="rail-type-chip" data-rtype="HSR" onclick="setRailBuildType('HSR')">🚄 Kereta Cepat</button>
-                        <button type="button" class="rail-type-chip" data-rtype="MRT" onclick="setRailBuildType('MRT')">🚇 MRT/LRT</button>
+                        <button type="button" class="rail-type-chip" data-rtype="MRT" onclick="setRailBuildType('MRT')">🚇 MRT</button>
+                        <button type="button" class="rail-type-chip" data-rtype="LRT" onclick="setRailBuildType('LRT')">🚈 LRT</button>
                         <button type="button" class="rail-type-chip" data-rtype="TREM" onclick="setRailBuildType('TREM')">🚋 Trem</button>
                     </div>
                     <div style="font-size:9px; color:#94a3b8; margin-top:2px;">Jumlah jalur rel yang dibangun:</div>
@@ -638,11 +639,12 @@
                             <div>
                                 <label>Jenis Layanan KA</label>
                                 <select id="train-line-type" onchange="updateDefaultTrainFare()">
-                                    <option value="KRL">⚡ KRL Commuter / LRT / MRT</option>
+                                    <option value="KRL">⚡ KRL Commuter Line</option>
                                     <option value="KA_LOKAL">🚃 KA Lokal / Komuter Daerah</option>
                                     <option value="KA_JARAK_JAUH">🚄 KA Antar Kota (Eksekutif/Ekonomi)</option>
                                     <option value="HSR">🚅 Kereta Cepat (HSR / Whoosh)</option>
-                                    <option value="MRT_LRT">🚇 MRT / LRT (Layang / Bawah Tanah)</option>
+                                    <option value="MRT">🚇 MRT (Layang / Bawah Tanah)</option>
+                                    <option value="LRT">🚈 LRT / Skytrain (Layang / Sebidang)</option>
                                     <option value="TREM">🚋 Trem (Jalan Raya)</option>
                                 </select>
                             </div>
