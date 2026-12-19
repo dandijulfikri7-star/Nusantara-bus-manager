@@ -12,9 +12,12 @@
         m.querySelectorAll('.dock-back.dock-auto').forEach(x => x.remove());
         m.querySelectorAll('.dock-back').forEach(x => { x.classList.remove('dock-back'); x.textContent = '✕'; });
     }
+    /* Penting: classList.remove() pada kelas yang TIDAK ada tetap dihitung sebagai mutasi atribut 'class',
+       sehingga memicu MutationObserver lagi -> loop tak berujung (halaman membeku). Hanya ubah bila perlu. */
     function sweep() {
-        document.querySelectorAll('.modal-overlay.dock-sheet').forEach(undock);
-        document.body.classList.remove('dock-sheet-open');
+        const sheets = document.querySelectorAll('.modal-overlay.dock-sheet');
+        if (sheets.length) sheets.forEach(undock);
+        if (document.body.classList.contains('dock-sheet-open')) document.body.classList.remove('dock-sheet-open');
     }
     function init() {
         if (NT_DOCK_SHEETS) return;
