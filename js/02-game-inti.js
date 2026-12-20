@@ -3067,6 +3067,11 @@ function buildTrainDetailIcon(trainObj, line, zoom) {
                 const btnEl = document.getElementById('btn-load-local-start');
                 if (raw) {
                     const parsed = JSON.parse(raw);
+                    if (parsed.__idb && saveStoreIsReady()) {   // hanya penanda, data lengkap tidak ada di penyimpanan browser
+                        infoEl.innerHTML = '<b style="color:#fbbf24;">⚠️ Data lengkap save otomatis tidak ditemukan</b> (' + (parsed.companyProfile?.companyName || 'PO') + ', Hari ' + (parsed.day || '?') + '). Gunakan <b>📂 Muat File Save (.json)</b>, lalu simpan ulang di dalam game.';
+                        btnEl.style.display = 'none';
+                        return;
+                    }
                     const cName = parsed.companyProfile?.companyName || 'PO Nusantara Trans';
                     const regName = parsed.region?.name || 'Pulau Jawa';
                     const savedAt = parsed.savedAt || '-';
@@ -3078,6 +3083,7 @@ function buildTrainDetailIcon(trainObj, line, zoom) {
             } catch (e) {}
         }
         checkSavedGameOnStart();
+        try { saveStoreReady.then(checkSavedGameOnStart); } catch (e) {}
 
         const regionListEl = document.getElementById('region-list');
         REGIONS.forEach(reg => {
@@ -4038,12 +4044,19 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
                 const data = JSON.parse(raw);
                 if (data.__idb) {
                     if (!saveStoreIsReady()) { showToast('⏳ Menyiapkan save besar…'); saveStoreReady.then(loadGameFromLocalStorage); return; }
+                    if (!window._idbRetried) {   // coba baca ulang langsung dari IndexedDB sekali
+                        window._idbRetried = true; showToast('⏳ Membaca save besar…');
+                        saveStoreReload().then(ok => { if (ok) loadGameFromLocalStorage(); else { window._idbRetried = false; showToast('Data lengkap save besar tidak ada di penyimpanan browser (mungkin game ditutup saat menyimpan). Muat dari file .json.'); } });
+                        return;
+                    }
+                    window._idbRetried = false;
                     showToast('Save penuh tidak ditemukan di penyimpanan browser. Muat dari file .json.'); return;
                 }
                 restoreFromSavedObject(data);
                 closeModal('saveload-modal');
             } catch (err) {
-                showToast('Data save rusak atau tidak kompatibel.');
+                console.error('[muat]', err);
+                showToast('Gagal memuat save: ' + ((err && err.name) || 'error') + ' — ' + String((err && err.message) || '').slice(0, 100));
             }
         }
 
@@ -4073,19 +4086,35 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
             if (!file) return;
             const reader = new FileReader();
             reader.onload = function(e) {
+                let data;
+                try { data = JSON.parse(e.target.result); }
+                catch (err) { showToast('File save tidak valid (bukan JSON utuh / terpotong).'); return; }
                 try {
-                    const data = JSON.parse(e.target.result);
                     restoreFromSavedObject(data);
                     closeModal('saveload-modal');
                 } catch (err) {
-                    showToast('File save tidak valid!');
+                    console.error('[muat]', err);
+                    showToast('Gagal memuat file save: ' + ((err && err.name) || 'error') + ' — ' + String((err && err.message) || '').slice(0, 100));
                 }
             };
             reader.readAsText(file);
         }
 
         let gameLoopStarted = false;
+        // Pemuatan toleran: satu data rusak tidak lagi membatalkan seluruh save; bagian bermasalah dilewati & dilaporkan.
+        function _ld(label, fn) {
+            try { return fn(); }
+            catch (e) {
+                console.error('[muat] ' + label + ' dilewati:', e);
+                const w = (window._loadWarn = window._loadWarn || []);
+                const t = label + ' (' + ((e && e.name) || 'error') + ': ' + String((e && e.message) || '').slice(0, 60) + ')';
+                if (w.indexOf(t) < 0 && w.length < 12) w.push(t);
+                return undefined;
+            }
+        }
+        function _ldEach(label, arr, fn) { (Array.isArray(arr) ? arr : []).forEach((it, i) => _ld(label + ' #' + (i + 1), () => fn(it, i))); }
         function restoreFromSavedObject(data) {
+            window._loadWarn = [];
             try { Object.keys(data || {}).forEach(k => { if (k !== 'version' && k !== 'savedAt' && k !== 'savedAtTs') _lastSec[k] = data[k]; }); } catch (e) {}
             window._offlineFrom = data && data.savedAtTs ? data : null;
             gameState.gameMode = data.gameMode || 'EASY';
@@ -4124,12 +4153,12 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
             initMapAndBaseLayers(gameState.region.coords, gameState.region.zoom);
 
             // Pulihkan Kantor & Pool
-            (data.depots || []).forEach(d => {
+            _ldEach('Kantor/Pool', data.depots, d => {
                 createOrRegisterDepot({ id: d.id, name: d.name, typeId: d.typeId, coords: d.coords });
             });
 
             // Pulihkan Halte
-            (data.stops || []).forEach(s => {
+            _ldEach('Halte', data.stops, s => {
                 const created = createOrRegisterStop({
                     id: s.id,
                     name: s.name,
@@ -4141,7 +4170,8 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
                     destinations: s.destinations,
                     wantedTypes: s.wantedTypes
                 });
-                if (created && s.cnt) created.cnt = s.cnt;
+                if (!created) return;
+                if (s.cnt) created.cnt = s.cnt;
                 created.waitingList = s.waitingList || [];
                 if (s.oppCoords) attachOppPlatform(created, s.oppCoords);
                 created.nameCandidates = s.nameCandidates || [];
@@ -4149,7 +4179,7 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
             });
 
             // Pulihkan Trayek
-            (data.routes || []).forEach(r => {
+            _ldEach('Trayek', data.routes, r => {
                 const permanentLine = L.polyline(r.pathCoords, { color: r.signageColor || '#0284c7', weight: 5, opacity: 0.9, collapse: true }).addTo(map);
                 if (routeLinesHidden) map.removeLayer(permanentLine);
                 const routeObj = {
@@ -4169,7 +4199,7 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
             });
 
             // Pulihkan Armada Bus
-            (data.buses || []).forEach(b => {
+            _ldEach('Bus', data.buses, b => {
                 const model = BUS_MODELS.find(m => m.id === b.modelId) || BUS_MODELS[0];
                 const route = gameState.routes.find(r => r.id === b.routeId);
                 if (!route || !route.pathCoords || route.pathCoords.length === 0) return;
@@ -4217,22 +4247,26 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
                 route.assignedBuses.push(busObj);
             });
 
-            applyCompanyProfileToUI();
-            syncGroupDatalistAndPills();
-            renderRoutesList();
-            renderBusCatalog();
-            renderFleetList();
-            renderDepotsList();
-            renderStopsSidebarList();
-            restoreRailSystemFromSavedData(data);
-            restoreAirSea(data.airSea);
-            restoreConnectors(data.connectors);
-            if (typeof restoreStationBuildings === 'function') restoreStationBuildings(data.stationBuildings);
-            _laneSig = ''; setTimeout(() => maybeUpdateRouteLanes(true), 800);
-            evaluateCitySubsidy();
-            updateHUD();
+            _ld('Profil perusahaan', applyCompanyProfileToUI);
+            _ld('Grup trayek', syncGroupDatalistAndPills);
+            _ld('Daftar trayek', renderRoutesList);
+            _ld('Katalog bus', renderBusCatalog);
+            _ld('Daftar armada', renderFleetList);
+            _ld('Daftar pool', renderDepotsList);
+            _ld('Daftar halte', renderStopsSidebarList);
+            _ld('Sistem rel', () => restoreRailSystemFromSavedData(data));
+            _ld('Bandara & pelabuhan', () => restoreAirSea(data.airSea));
+            _ld('Penghubung', () => restoreConnectors(data.connectors));
+            if (typeof restoreStationBuildings === 'function') _ld('Gedung stasiun', () => restoreStationBuildings(data.stationBuildings));
+            _laneSig = ''; setTimeout(() => { try { maybeUpdateRouteLanes(true); } catch (e) { console.warn('lane', e); } }, 800);
+            _ld('Subsidi kota', evaluateCitySubsidy);
+            _ld('HUD', updateHUD);
             if (!gameLoopStarted) startGameLoop();
             showToast(`✅ Berhasil memuat permainan "${gameState.companyProfile.companyName}" (Hari ${gameState.day})!`);
+            if (window._loadWarn && window._loadWarn.length) {
+                const n = window._loadWarn.length, ls = window._loadWarn.slice(0, 4).join('; ');
+                setTimeout(() => showToast(`⚠️ Save dimuat, tetapi ${n} bagian dilewati karena datanya bermasalah: ${ls}${n > 4 ? ' …' : ''}`), 4500);
+            }
         }
 
         function openSaveLoadModal() {
@@ -10981,14 +11015,15 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
             gameState.airSea = { ports: [], airports: [], routes: [], vehicles: [] };
             if (!data) return;
             const st = gameState.airSea;
-            (data.ports || []).forEach(p => { const o = Object.assign({ waiting: {} }, p); st.ports.push(o); drawSeaPort(o); });
-            (data.airports || []).forEach(a => {
+            _ldEach('Pelabuhan', data.ports, p => { const o = Object.assign({ waiting: {} }, p); st.ports.push(o); drawSeaPort(o); });
+            _ldEach('Bandara', data.airports, a => {
                 const o = Object.assign({ waiting: {}, rwyOwner: null }, a);
                 o.gateOwners = o.terminal ? new Array(o.terminal.gates).fill(null) : [];
+                if (o.intl && !Array.isArray(o.intl.contracts)) o.intl.contracts = [];
                 st.airports.push(o); drawAirport(o);
             });
             st.routes = data.routes || [];
-            (data.vehicles || []).forEach(v => {
+            _ldEach('Armada udara/laut', data.vehicles, v => {
                 const o = Object.assign({ state: 'DWELL', holdTicks: 30, onboard: 0, revToday: 0 }, v);
                 st.vehicles.push(o);
                 attachAirSeaVehicle(o);
@@ -17776,24 +17811,24 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
             gameState.trains = [];
             gameState.storedFleet = (data.storedFleet || []).map(s => ({ ...s }));
 
-            (data.railTracks || []).forEach(tk => {
+            _ldEach('Rel', data.railTracks, tk => {
                 const trackObj = { ...tk, layers: [] };
                 drawBuiltRailTrackOnMap(trackObj);
                 gameState.railTracks.push(trackObj);
             });
             try { weldNewTracksIntoNetwork(gameState.railTracks); } catch (e) { console.warn('weld load', e); }   // rapikan sambungan rel save lama
-            (data.trainStations || []).forEach(st => {
+            _ldEach('Stasiun', data.trainStations, st => {
                 registerOrGetTrainStation({ ...st, platforms: st.platforms || 2 });
             });
-            (data.trainDepots || []).forEach(td => {
+            _ldEach('Depo KA', data.trainDepots, td => {
                 registerTrainDepot(td);
             });
-            (data.trainLines || []).forEach(tl => {
+            _ldEach('Lini kereta', data.trainLines, tl => {
                 const lineObj = { ...tl, segmentLayers: [] };
+                gameState.trainLines.push(lineObj);   // didaftarkan dulu: gambar yang gagal tidak membuat lini hilang
                 drawTrainLineSegmentsOnMap(lineObj);
-                gameState.trainLines.push(lineObj);
             });
-            (data.trains || []).forEach(tr => {
+            _ldEach('Kereta', data.trains, tr => {
                 const model = BUS_MODELS.find(m => m.id === tr.modelId) || BUS_MODELS.find(m => m.category === 'TRAIN');
                 const line = gameState.trainLines.find(l => l.id === tr.lineId);
                 if (!model || !line || !line.pathCoords || line.pathCoords.length === 0) return;
@@ -17837,8 +17872,8 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
             });
             try { spreadStackedTrains(); } catch (e) {}
             try { _tdNetSig = ''; tdAutoAssignIfNetworkChanged(); } catch (e) { console.warn('depot assign load', e); }
-            renderRailBuilderTabContent();
-            renderTrainTabContent();
+            _ld('Tab rel', renderRailBuilderTabContent);
+            _ld('Tab kereta', renderTrainTabContent);
         }
 
         // ==========================================

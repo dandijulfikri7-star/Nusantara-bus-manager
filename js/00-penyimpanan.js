@@ -20,22 +20,32 @@
   g.saveStoreFailed = () => failed;
   g.saveStoreWrite = function (key, json, payload) {
     cache.main = json;
-    const idbP = idbSet('save_main', json).then(() => true, () => false);
     let lsOk = false;
-    try {
-      if (json.length <= LS_LIMIT) { localStorage.setItem(key, json); lsOk = true; }
-      else {
-        // save terlalu besar: simpan ringkasan di localStorage, data penuh di IndexedDB
-        const p = payload || JSON.parse(json);
-        const stub = JSON.stringify({ __idb: true, savedAt: p.savedAt, savedAtTs: p.savedAtTs, day: p.day,
-          companyProfile: { companyName: (p.companyProfile || {}).companyName }, region: { name: (p.region || {}).name },
-          routes: (p.routes || []).map(() => 0), buses: (p.buses || []).map(() => 0) });
-        try { localStorage.setItem(key, stub); } catch (e) { try { localStorage.removeItem(key); localStorage.setItem(key, stub); } catch (e2) {} }
+    // save kecil: langsung ke localStorage (sinkron, aman walau game segera ditutup)
+    if (json.length <= LS_LIMIT) {
+      try { localStorage.setItem(key, json); lsOk = true; } catch (e) { /* penuh: andalkan IndexedDB, save lama di localStorage dibiarkan */ }
+    }
+    return idbSet('save_main', json).then(() => true, () => false).then(idbOk => {
+      if (json.length > LS_LIMIT) {
+        if (idbOk) {
+          // stub HANYA ditulis setelah data lengkap pasti tersimpan di IndexedDB (sebelumnya ditulis lebih dulu -> save hilang bila game ditutup/gagal)
+          try {
+            const p = payload || JSON.parse(json);
+            const stub = JSON.stringify({ __idb: true, savedAt: p.savedAt, savedAtTs: p.savedAtTs, day: p.day,
+              companyProfile: { companyName: (p.companyProfile || {}).companyName }, region: { name: (p.region || {}).name },
+              routes: (p.routes || []).map(() => 0), buses: (p.buses || []).map(() => 0) });
+            try { localStorage.setItem(key, stub); } catch (e) { try { localStorage.removeItem(key); localStorage.setItem(key, stub); } catch (e2) {} }
+          } catch (e) {}
+        } else {
+          // IndexedDB gagal: coba simpan penuh di localStorage; bila tak muat, save lama tetap utuh
+          try { localStorage.setItem(key, json); lsOk = true; } catch (e) {}
+        }
       }
-    } catch (e) { try { localStorage.removeItem(key); } catch (e2) {} } // localStorage penuh: cukup andalkan IndexedDB
-    // berhasil bila IndexedDB menyimpan, atau (save kecil) localStorage menyimpan
-    return idbP.then(ok => ok || lsOk);
+      return idbOk || lsOk;
+    });
   };
+  // muat ulang salinan IndexedDB (dipakai saat tombol Lanjutkan ditekan dan salinan belum ada di memori)
+  g.saveStoreReload = async function () { try { cache.main = await idbGet('save_main'); } catch (e) { failed = true; } return !!cache.main; };
   g.saveStoreRead = function (key) {
     const ls = localStorage.getItem(key);
     const stub = ls && ls.indexOf('"__idb":true') > -1;
