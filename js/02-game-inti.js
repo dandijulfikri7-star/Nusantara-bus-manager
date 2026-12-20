@@ -17613,6 +17613,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                         <div style="display:flex; gap:5px; flex-shrink:0;">
                             <button class="secondary" style="padding:5px 8px; font-size:11px;" title="Fokus Peta" onclick="closeModal('lini-detail-modal'); if((gameState.trainLines||[]).find(x=>x.id==='${line.id}')?.pathCoords?.length) map.fitBounds(L.latLngBounds(gameState.trainLines.find(x=>x.id==='${line.id}').pathCoords), {padding:[40,40]});">🎯</button>
                             <button class="warning" style="padding:5px 8px; font-size:11px;" onclick="toggleTrainInfoRuteEditMode('${line.id}')">${trainInfoRuteEditMode ? '✖ Tutup Edit' : '✏️ Edit Rute'}</button>
+                            <button class="secondary" style="padding:5px 8px; font-size:11px;" title="Ubah jenis rel, stasiun & lini (mis. KRL ke LRT)" onclick="closeModal('lini-detail-modal'); openLineConvert('${line.id}')">🔄 Konversi</button>
                         </div>
                     </div>
 
