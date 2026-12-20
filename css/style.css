@@ -416,6 +416,7 @@
         .badge-transum { background: #0284c7; color: #fff; }
         .badge-akdp { background: #16a34a; color: #fff; }
         .badge-akap { background: #d97706; color: #fff; }
+        .badge-perintis { background: #b45309; color: #fff; }
         .badge-full { background: #dc2626; color: #fff; animation: pulseRed 1.4s infinite; }
 
         @keyframes pulseRed { 0%, 100% { opacity: 1; } 50% { opacity: 0.6; } }
