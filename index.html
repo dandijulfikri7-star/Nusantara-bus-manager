@@ -430,6 +430,7 @@
                                 <option value="TRANSUM">Transum / BRT Kota</option>
                                 <option value="AKDP">AKDP (Dalam Prov)</option>
                                 <option value="AKAP">AKAP (Antar Prov)</option>
+                                <option value="PERINTIS">Perintis / Pelosok (Bersubsidi)</option>
                             </select>
                         </div>
                         <div>
@@ -462,6 +463,7 @@
                             <select id="route-dispatch-mode" onchange="onChangeNewRouteDispatchMode()">
                                 <option value="HEADWAY" selected>⏱️ Interval Waktu (Headway)</option>
                                 <option value="MANUAL_FLEET">🚌 Jumlah Bus Manual</option>
+                                <option value="FIXED" hidden disabled>📅 Jadwal Tetap (jam & hari)</option>
                             </select>
                         </div>
                     </div>
@@ -568,7 +570,7 @@
                         <button class="secondary" style="padding:3px 7px; font-size:10px;" onclick="promptCreateCustomRouteGroup()">+ Kelompok Baru</button>
                     </div>
                     <select id="route-group-mode" onchange="renderRoutesList()" style="margin-top:0; font-size:11px; padding:5px;">
-                        <option value="AUTO_TYPE">🤖 Otomatis: Jenis Layanan (Transum/AKDP/AKAP)</option>
+                        <option value="AUTO_TYPE">🤖 Otomatis: Jenis Layanan (Transum/AKDP/AKAP/Perintis)</option>
                         <option value="AUTO_PATTERN">🤖 Otomatis: Pola Rute (PP / Loop)</option>
                         <option value="CUSTOM" selected>📁 Kelompok Buatan Sendiri & Otomatis</option>
                         <option value="NONE">📋 Tanpa Kelompok (Semua Daftar)</option>
@@ -792,6 +794,7 @@
                         <span class="pill" onclick="filterCatalog('TRANSUM', this)">Transum</span>
                         <span class="pill" onclick="filterCatalog('AKDP', this)">AKDP</span>
                         <span class="pill" onclick="filterCatalog('AKAP', this)">AKAP</span>
+                        <span class="pill" onclick="filterCatalog('PERINTIS', this)">Perintis</span>
                         <span class="pill" onclick="filterCatalog('TRAIN', this)">🚆 Kereta Api (KRL/KA)</span>
                     </div>
                 </div>
@@ -1054,6 +1057,7 @@
                     <select id="edit-route-dispatch-mode" onchange="onChangeEditRouteDispatchMode()">
                         <option value="HEADWAY">⏱️ Interval Waktu (Headway)</option>
                         <option value="MANUAL_FLEET">🚌 Jumlah Bus Manual</option>
+                        <option value="FIXED" hidden disabled>📅 Jadwal Tetap (jam & hari)</option>
                     </select>
                 </div>
                 <div id="edit-headway-field-wrap">
@@ -1419,5 +1423,7 @@ function ntLoad(file, fn) {
     <script src="js/37-rel-tab-halte.js"></script>
     <script src="js/39-transit-info.js"></script>
     <script src="js/38-peta-skema.js"></script>
+    <script src="js/40-jadwal-tetap.js"></script>
+    <script src="js/41-penerbangan-internasional.js"></script>
 </body>
 </html>

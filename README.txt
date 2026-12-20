@@ -1,3 +1,35 @@
+=== Fase 2al: Bandara Internasional + slot maskapai asing ===
+- Bandara buatan pemain (terminal + jalur penghubung selesai) bisa di-upgrade ke Internasional dari panel bandara. Biaya Rp 3 M + Rp 400 jt/gate (diskon 40% bila dalam 8 km dari bandara internasional dunia nyata di peta), plus biaya perawatan harian.
+- Pilih maskapai asing (11 kota: Singapura, Kuala Lumpur, Bangkok, Hong Kong, Seoul, Beijing, Tokyo, Sydney, Jeddah, Dubai, Istanbul). Jumlah kontrak maksimum = gate / 2; maskapai badan lebar butuh landasan panjang (terkunci bila kurang).
+- Maskapai membuat jadwal sendiri (jam datang otomatis), membayar biaya slot tiap mendarat (masuk laporan keuangan sebagai "Biaya Slot Maskapai Asing"), dan menyesuaikan frekuensi: gate padat -> kurangi, lancar -> tambah.
+- Visual: pesawat asing terbang masuk dari ujung peta, mendarat, taxi ke gate, parkir, lepas landas, lalu hilang ke arah kota tujuan. Memakai gate dan landasan yang sama dengan armadamu (bisa antre). BBM mereka tidak membebani kas.
+- Penumpang berangkat ke luar negeri: antrean per maskapai terisi dari penumpang yang turun di sekitar bandara (bus/kereta) ditambah permintaan dasar bandara. Mereka naik pesawat asing saat berangkat dan terhitung sebagai penumpangmu. Bandara internasional juga menaikkan demand halte/stasiun baru dalam radius jalan kaki.
+- Penumpang transit: sebagian masuk antrean rute domestik di bandara itu, sebagian turun ke penghubung terintegrasi (jembatan/terowongan ke halte & stasiun).
+- File baru js/41-penerbangan-internasional.js. Cache SW nt-v65.
+
+=== Fase 2ak: AKDP & Perintis baru + Jadwal Tetap ===
+- 11 armada AKDP baru: Mayasari Bakti Patas AC (APTB), JR Connexion (shuttle Hiace), Mayasari Bakti / Sinar Jaya / Marita / Bagong / Efisiensi / Handoyo (medium), DAMRI Antar Kota, Elf Long AKDP, Bus Besar Ekonomi Non-AC.
+- Jenis rute baru PERINTIS (tarif awal Rp 8.000, subsidi PSO +60% dari pendapatan tiket) + 5 armada: DAMRI Perintis, Bus Perintis Kemenhub, Kopaja, Elf Pelosok Priangan, Elf 4x4 Pegunungan.
+- Mode ketiga "Jadwal Tetap (jam & hari)" selain Headway dan Jumlah Bus Manual. Untuk rute AKDP/AKAP/Perintis (form buat & edit rute) dan KA Jarak Jauh/Lokal (editor lini). Jam berangkat per ujung, hari operasi, armada & jam operasional dihitung otomatis. Papan jadwal halte/stasiun menampilkan jam tetap. Mode Headway tetap tersedia dan jadi bawaan.
+- File baru js/40-jadwal-tetap.js; mesin slot (27) dan papan jadwal (34) disambungkan. Cache SW nt-v64.
+
+Fase 2aj — Peta Grafis: transit mengutamakan data game.
+- Transit kini dihitung dari game dulu: stasiun/halte yang tersambung lewat GEDUNG TERINTEGRASI atau PENGHUBUNG (JPO, skybridge, terowongan, zebra)
+  menampilkan lini/rute game di titik yang terhubung, mis. "🏢 Integrasi Dukuh Atas → Dukuh Atas BNI — MRT Utara Selatan".
+- Urutan: terhubung (gedung/penghubung) > lini & rute game di sekitar > data dunia nyata. Default pilihan Transit = "Game saja" (Game + nyata tetap ada).
+- Data dunia nyata tidak lagi menampilkan transit ke lini yang sedang digambar (mis. KRL Cikarang di peta KRL Cikarang).
+- Rute bus dekat stasiun dicari sampai 230 m (sebelumnya 110 m); lencana per stasiun maks 6 (sebelumnya 4); legenda maks 10 baris.
+- File yang berubah: sw.js, js/38-peta-skema.js, js/39-transit-info.js.
+
+Fase 2ai — MRT & LRT dipisah, armada MRT, varian Transjakarta, LRT Jakarta & Skytrain, perbaikan freeze menu utama.
+- PERBAIKAN FREEZE: js/36-dock-ui.js (MutationObserver berputar tanpa henti karena classList.remove memicu mutasi lagi).
+- Jenis rel & lini dipisah: MRT (layang/bawah tanah) dan LRT (layang/sebidang). Lini baru: MRT, LRT. Save lama (MRT/LRT) dimigrasi otomatis
+  (lini bernama LRT/Skytrain -> LRT, lainnya -> MRT; rangkaian LRT Jabodebek lama di lini MRT diganti MRT Ratangga).
+- Armada kereta baru: MRT Jakarta Ratangga, LRT Jabodebek (INKA), LRT Jakarta (Hyundai Rotem), LRT Skytrain Kalayang Bandara Soekarno-Hatta.
+- Armada Transjakarta baru (filter "Transjakarta" di dealer bus): BRT Single, Bus Gandeng, Bus Listrik, Bus Sedang, Bus Tingkat Wisata,
+  Royaltrans, Klasik Gen-1 (merah-kuning), Klasik Daewoo (Trans Batavia). Pilihan jumlah gerbong mengikuti batas tiap model.
+- File yang berubah: index.html, sw.js, css/style.css, js/02-game-inti.js, 13, 14, 19, 20, 36, 39.
+
 Fase 1g — sinyal lemah/offline + sambungan rel.
 Fase 1g. Ekstrak zip, unggah SEMUA isinya ke repo (timpa). WAJIB juga unggah maplibre-gl.js ke folder js dan maplibre-gl.css ke folder css (versi 4.7.1 dari unpkg) agar game bebas internet.
 File yang berubah: index.html, sw.js, js/01-peta-maplibre.js, js/02-game-inti.js, js/11-diagram-rute.js.
@@ -268,3 +300,53 @@ Fase 2aa (enteng + seru)
   simpan otomatis ditunda/digabung (saat idle, tidak saat peta bergerak, langsung saat app ke latar belakang). File js/32-performa-lanjutan.js.
 - Seru: Papan Jadwal di halte & stasiun (js/34-papan-jadwal.js); Event kota acak (konser, pertandingan, pasar malam, car free day, banjir) menggeser
   permintaan di sekitar lokasi; Kartu langganan; Tarif per jarak untuk trayek bus (editor trayek). Tombol "🎫 Kartu & Event" (js/33-kartu-event.js). sw.js nt-v54.
+
+Fase 2ab (performa ringan + Info performa)
+- Elevasi rel di-memo per kereta; penumpang stasiun dihitung minimal tiap 0,5 menit game (total sama).
+- Tombol ⏱ (kiri bawah): FPS, ms simulasi per tick (kereta/lainnya), tugas panjang browser, marker terlihat. Tombol Salin untuk melapor. js/35-info-performa.js, sw.js nt-v55.
+- Cara uji tanpa GitHub: lihat catatan di chat (Netlify Drop / Cloudflare Pages / server lokal).
+
+Fase 2ac (UI tahap 1): palet alat bangun tetap di sub-bar (Halte/Rel/Stasiun/Bandara-Pelabuhan/Depo/Hapus, ganti alat tanpa kembali ke menu); Pesawat+Kapal digabung jadi satu chip "Udara & Laut"; info halte/bus/stasiun/depo/lini muncul sebagai lembar tepat di bawah baris tab (peta tetap terlihat, tombol ← Kembali, ketuk tab menutupnya). File baru: js/36-dock-ui.js. sw nt-v56.
+
+Fase 2ad (UI tahap 2): baris tab pindah ke kiri (rel ikon) di HP, tombol "⇄ Atas/Kiri" di header untuk kembali ke tata letak lama; saat menggambar/mengedit lini bus muncul strip jenis halte (Lv.1-9 + harga) melayang di atas panel, jadi tidak perlu ke tab bawah. File baru: js/37-rel-tab-halte.js. sw nt-v57.
+
+Fase 2ae (Peta Grafis kelompok trayek/lini) — unggah SEMUA isi zip (timpa), buka online sekali agar service worker nt-v58 aktif.
+ - Baru: js/38-peta-skema.js. Berubah: js/11-diagram-rute.js (tombol), index.html, sw.js (nt-v58).
+ - Tab Trayek (bus & kereta): header tiap kelompok kini punya tombol "🖼️ Peta Grafis" (juga di jendela "🗺️ Diagram").
+ - Hasilnya gambar PNG ala peta jaringan transit: garis rute berwarna (sudut 45°/90°, lini sejalur digambar berdampingan),
+   nama halte/stasiun, lencana lini di ujung rute, penanda transit, nama kota/kabupaten yang dilewati (di peta + daftar "Melewati" per lini),
+   nama laut/selat, kompas, skala, legenda, dan latar daratan/laut.
+ - Pilihan: Nama (Semua / Ujung & transit), Latar (Daratan bersih / Peta samar / Polos), Ukuran (Standar 1600 px / Tajam 2400 px).
+ - Simpan: tombol "⬇ Simpan PNG" (browser: folder Download; APK: Download atau Dokumen/PO_Nusantara), "📤 Bagikan" bila didukung, atau tekan lama gambar.
+ - Latar daratan diambil dari petak OpenStreetMap (butuh internet; petak disimpan service worker). Tanpa internet peta tetap jadi tanpa daratan.
+ - Hanya tampilan: tidak mengubah simulasi / data save.
+
+Fase 2af (Peta Grafis: titik transit antarmoda + POI) — unggah SEMUA isi zip (timpa), buka online sekali agar service worker nt-v59 aktif.
+ - Baru: js/39-transit-info.js. Berubah: js/38-peta-skema.js, index.html, sw.js (nt-v59).
+ - PETA: lencana kecil di halte yang bisa pindah moda: KRL, LRT, MRT, KAJJ, KA (lokal/bandara), W (Whoosh), BDR (bandara), PLB (pelabuhan),
+   TRM (terminal bus), serta AKAP / AKDP / TRS (Transum) / MKT (Mikrotrans) bila ada rute KELOMPOK LAIN yang berhenti di halte yang sama.
+ - LEGENDA: kunci lencana + daftar "Titik Transit Antarmoda" per halte (KAJJ cukup ditulis KAJJ; KRL/LRT/MRT/KA lokal/Whoosh disebut nama lin/lininya;
+   bandara, pelabuhan, terminal disebut namanya + jenis trayek) dan daftar "POI di Sekitar Halte" (RS, mal, kampus, pasar, kantor pemerintah, dst.).
+ - Sumber transit: (1) data game kamu (stasiun & lini kereta, bandara/pelabuhan buatan, rute bus kelompok lain) = prioritas; (2) data dunia nyata bawaan
+   di js/39-transit-info.js (array RAW, koordinat PERKIRAAN, dicocokkan dengan radius + nama halte) hanya melengkapi moda yang belum ada di game.
+   Mau menambah/mengoreksi titik: tambah/ubah baris di RAW. Sumber POI: POI game (OSM yang termuat saat peta dijelajahi online + daftar bawaan).
+ - Pilihan baru di bar atas Peta Grafis: Transit = Game + nyata / Game saja / Mati; POI = Legenda / Peta + legenda / Mati.
+ - Hanya tampilan: tidak mengubah simulasi / data save.
+
+
+Fase 2ag — Peta Grafis dirapikan + tata letak "Garis lurus" (gaya peta jaringan KAI Commuter). Unggah SEMUA isi zip (timpa); buka game saat online sekali agar service worker v60 aktif.
+ - Penanda transit: lingkaran besar yang bertumpuk diganti kapsul rapi melintang jalur (peta geografis) / lingkaran kecil seragam (garis lurus).
+ - Halte SEARAH (rute melingkar, atau halte tanpa peron seberang di rute PP): panah kecil samar pada jalur menunjukkan arah.
+ - Legenda: kata "Kelompok" dihapus, langsung nama kelompoknya (juga "(kelompok lain)" pada kunci lencana).
+ - Tombol baru "Tata letak": 🗺️ Geografis | 📏 Garis lurus. Garis lurus = jalur 0°/45°/90°, jarak antarhalte disetarakan, nama halte miring 45°, latar putih, header biru.
+ File berubah: js/38-peta-skema.js, js/39-transit-info.js, js/11-diagram-rute.js, sw.js, README.txt.
+
+
+Fase 2ah — unggah SEMUA isi zip (timpa); buka game saat online sekali agar service worker v61 aktif.
+ - Peta Grafis: titik transit KOMUTER/LOKAL (KRL, MRT/LRT, KA Lokal/Trem), TRANSUM, MIKROTRANS & WHOOSH kini memakai SIMBOL LINI/RUTE-nya sendiri
+   (teks + warna lini, mis. "Bk4", lini KRL Cikarang) di peta dan di legenda — bukan lencana "TRS"/"MKT"/"KRL". AKAP, AKDP, KAJJ, bandara, pelabuhan, terminal tetap lencana moda.
+ - APK: lembar info yang menempel di bawah tab (Fase 2ac) dimatikan karena menutupi baris tab (tab tak bisa digeser). Hanya baris tab yang menempel di bawah;
+   semua menu lain (Kartu & Event Kota, info halte/bus, dst.) kembali jadi pop up biasa dengan tombol ✕.
+ File berubah: js/36-dock-ui.js, js/38-peta-skema.js, js/39-transit-info.js, css/style.css, sw.js, README.txt.
+
+Fase 2ah (tambahan): toolbar Peta Grafis punya pilihan "Simbol": Lini (game + nyata) = simbol lini buatan pemain, dunia nyata sebagai pelengkap · Buatan pemain = hanya simbol yang kamu atur di game (dunia nyata kembali lencana moda) · Lencana moda = gaya lama (KRL/TRS/MKT).
