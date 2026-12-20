@@ -108,7 +108,9 @@
         ff.marker = L.marker(ff.pos, { zIndexOffset: 790, dc: 'veh', icon: L.divIcon({ className: 'av-marker', html: vehIconHtml(ff, m, ff.heading, 1), iconSize: [1, 1], iconAnchor: [0, 0] }) }).addTo(map);
         ff.marker.bindTooltip(`<b>✈️ ${ff.code}</b><br>${a.op} • dari ${a.city}`);
         ff.marker.on('click', (e) => { try { L.DomEvent.stopPropagation(e); } catch (er) { } showToast(`✈️ ${ff.code} • ${a.op} ${a.name} • ${ff.phase === 'IN' ? 'datang dari ' : 'menuju '}${a.city}`); });
-        flights.push(ff); return true;
+        flights.push(ff);
+        try { showToast(`✈️ ${ff.code} (${a.op}) dari ${a.city} sedang menuju ${ap.name} • ketuk ikon bandara & zoom ke sana untuk melihatnya mendarat`); } catch (e) { }
+        return true;
     }
     function arrived(ff, ap, a) {
         // sampai di gate: bayar slot + penumpang transit
@@ -255,6 +257,13 @@
         if (ap.rwy.lengthKm < a.rwy) { showToast(`Landasan terlalu pendek untuk ${a.op} (min ${Math.round(a.rwy * 1000)} m).`); return; }
         ap.intl.contracts.push({ aid, perDay: basePerDay(ap), times: null, done: {}, today: 0, total: 0, holdToday: 0, flightsToday: 0 });
         genTimes(ap);
+        // penerbangan perdana: datang beberapa menit game lagi supaya pemain langsung melihat pesawatnya (bukan menunggu jadwal pagi)
+        try {
+            const c = ap.intl.contracts[ap.intl.contracts.length - 1], t = Math.ceil(gameState.gameMinutes) + LEAD_MIN + 6;
+            if (t <= 23 * 60 + 30 && !(c.times || []).some(x => Math.abs(x - t) < MIN_SEP) && !ap.intl.contracts.some(o => o !== c && (o.times || []).some(x => Math.abs(x - t) < MIN_SEP))) {
+                c.times = (c.times || []).concat([t]).sort((x, y) => x - y); 
+            }
+        } catch (e) { }
         showToast(`✅ ${a.op} (${a.city}) mulai memakai slot bandaramu. Mereka menyusun jadwalnya sendiri.`);
         reopen();
     }
@@ -263,6 +272,25 @@
         ap.intl.contracts = ap.intl.contracts.filter(c => c.aid !== aid);
         flights.filter(f => f.apId === id && f.aid === aid && f.phase === 'IN' && f.state === 'MOVING' && f.legIdx < 2).forEach(remove);
         genTimes(ap); reopen();
+    }
+    // jadwal datang: ✓ = sudah lewat/terlaksana hari ini, ▶ = berikutnya; plus status pesawat yang sedang ada
+    function flightStatus(f) {
+        if (f.state === 'DWELL') return '🅿️ parkir di gate';
+        const tag = f.legs && f.legs[f.legIdx] ? f.legs[f.legIdx].tag : '';
+        if (f.hold) return '🔄 menunggu giliran mendarat';
+        if (f.phase === 'IN') return tag === 'cruise' ? '✈️ terbang mendekat' : tag === 'approach' ? '🛬 final approach' : tag === 'taxi' ? '🚕 taxi ke gate' : '🛬 mendarat';
+        return tag === 'taxi' ? '🚕 taxi ke landasan' : tag === 'roll' || tag === 'climb' ? '🛫 lepas landas' : '🛫 meninggalkan bandara';
+    }
+    function timesHtml(h, c) {
+        const day = gameState.day, now = gameState.gameMinutes, ts = c.times || [];
+        if (!ts.length) return '-';
+        const nextT = ts.find(t => (c.done || {})[t] !== day && t + 5 >= now - LEAD_MIN);
+        return ts.map(t => {
+            const done = (c.done || {})[t] === day;
+            if (done) return `<span style="color:#64748b;text-decoration:line-through;">${hhmm(t)}</span> ✓`;
+            if (t === nextT) return `<span style="color:#facc15;">${hhmm(t)} ▶ berikutnya</span>`;
+            return hhmm(t);
+        }).join(', ');
     }
     function hubHtml(h) {
         if (!h || !h.rwy) return '';
@@ -283,7 +311,7 @@
             const a = byId(c.aid); if (!a) return;
             t += `<div style="margin-top:6px;padding:5px;background:#0f172a;border-radius:6px;font-size:10.5px;">
                 <span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:${a.color};border:1px solid #fff;"></span> <b>${a.op}</b> ⇄ ${a.city}<br>
-                ${a.name} • ${c.perDay}×/hari • Datang: <b>${(c.times || []).map(hhmm).join(', ') || '-'}</b><br>
+                ${a.name} • ${c.perDay}×/hari • Datang: <b>${timesHtml(h, c)}</b>${(() => { const f = flights.find(x => x.apId === h.id && x.aid === a.id); return f ? `<br><span style="color:#38bdf8;">${f.code}: ${flightStatus(f)}</span>` : ''; })()}<br>
                 Menunggu ke ${a.city}: <b>${Math.floor((I.waitIntl && I.waitIntl[a.id]) || 0)}</b> orang • Berangkat total: ${c.paxOut || 0}<br>Biaya slot: <b style="color:#4ade80;">${rp(a.fee)}</b>/pendaratan • Total: ${rp(c.total || 0)}
                 <button class="danger" style="float:right;padding:1px 7px;font-size:10px;" onclick="FI.drop('${h.id}','${a.id}')">Hentikan</button></div>`;
         });
