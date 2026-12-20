@@ -37,6 +37,7 @@
     T: { chip: 'TRM', col: '#4d7c0f', name: 'Terminal bus', glyph: 'bus', order: 9 },
     AKAP: { chip: 'AKAP', col: '#d97706', name: 'AKAP', order: 10 },
     AKDP: { chip: 'AKDP', col: '#15803d', name: 'AKDP', order: 11 },
+    PRT: { chip: 'PRT', col: '#b45309', name: 'Perintis', order: 11.5 },
     TRS: { chip: 'TRS', col: '#0284c7', name: 'Transum', order: 12 },
     MKT: { chip: 'MKT', col: '#0d9488', name: 'Mikrotrans', order: 13 }
   };
@@ -224,7 +225,7 @@
     const nm = String(l.name || '').trim(), sg = String(l.signageText || '').trim();
     return nm || sg || 'Lini';
   }
-  function busMode(t) { return t === 'AKAP' ? 'AKAP' : t === 'AKDP' ? 'AKDP' : t === 'TRANSUM' ? 'TRS' : 'MKT'; }
+  function busMode(t) { return t === 'AKAP' ? 'AKAP' : t === 'AKDP' ? 'AKDP' : t === 'PERINTIS' ? 'PRT' : t === 'TRANSUM' ? 'TRS' : 'MKT'; }
 
   function gameSources(excl) {
     const G = gs() || {}, src = { stations: [], airports: [], ports: [], routes: [] };

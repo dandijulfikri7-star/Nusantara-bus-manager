@@ -10,7 +10,9 @@ const TYPES=[
  {k:'AKDP',ico:'🚍',name:'AKDP (Antar Kota Dalam Provinsi)',tag:'Jarak menengah',col:'#16a34a',
   d:'Antar kota dalam satu provinsi, misalnya Bandung – Garut. Jarak ±30–150 km.',fare:'Rp 25.000',own:'Tarif besar, tapi bus lebih jarang berangkat'},
  {k:'AKAP',ico:'🛣️',name:'AKAP (Antar Kota Antar Provinsi)',tag:'Jarak jauh',col:'#f59e0b',
-  d:'Bus besar antar provinsi, misalnya Jakarta – Surabaya. Perjalanan jauh dan lama.',fare:'Rp 110.000',own:'Modal gede, cocok kalau kas sudah tebal'}
+  d:'Bus besar antar provinsi, misalnya Jakarta – Surabaya. Perjalanan jauh dan lama.',fare:'Rp 110.000',own:'Modal gede, cocok kalau kas sudah tebal'},
+ {k:'PERINTIS',ico:'🛻',name:'Perintis / Pelosok',tag:'Bersubsidi',col:'#b45309',
+  d:'Bus/elf penghubung desa terpencil ke kota kecamatan, misalnya Garut – Pameungpeuk. Penumpang sedikit, jadwal jarang.',fare:'Rp 8.000',own:'Tiket murah, tapi dapat tambahan subsidi PSO +60% dari pendapatan tiket'}
 ];
 const css=`#rt-pick{position:fixed;inset:0;z-index:100002;background:rgba(2,6,23,.78);display:none;align-items:center;justify-content:center;padding:12px}
 #rt-pick .rt-card{box-sizing:border-box;background:#0f172a;border:1px solid #334155;border-radius:16px;padding:12px;max-width:420px;width:100%;max-height:92vh;overflow:auto;color:#e2e8f0;font:500 12.5px/1.4 system-ui,sans-serif}

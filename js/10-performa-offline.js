@@ -254,7 +254,7 @@
     const fy = gameState.financeYesterday;
     if (!fy) return;
     const opex = (typeof getModeConfig === 'function' ? getModeConfig().opexMult : 1);
-    const inDay = (fy.ticketRev || 0) + (fy.subsidyTicketRev || 0) + (fy.dailyGrantRev || 0);
+    const inDay = (fy.ticketRev || 0) + (fy.subsidyTicketRev || 0) + (fy.dailyGrantRev || 0) + (fy.slotRev || 0);
     const maint = (gameState.buses || []).reduce((a, b) => a + Math.round(((b.model || {}).dailyMaint || 0) * opex), 0);
     const outDay = (fy.fuelExpense || 0) + (fy.serviceExpense || 0) + maint;
     const paxDay = (gameState.paxHistory || []).slice(-1)[0] || 0;

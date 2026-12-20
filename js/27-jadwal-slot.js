@@ -13,6 +13,7 @@
     let _bm = null, _bmK = -1;
     const bandRaw = (r, m) => {
         m = ((m % 1440) + 1440) % 1440;
+        if (r.dispatchMode === 'FIXED' && window.FX) { const b = FX.bandSetting(r, null, m); return { headwayMin: b.headwayMin, targetUnits: b.targetUnits }; }
         if (!isTrain(r) && !isAS(r)) return _getRouteActiveBandSettingRaw(r, m);
         const k = gameState.day * 1440 + Math.floor(gameState.gameMinutes);
         if (k !== _bmK) { _bmK = k; _bm = new Map(); }
@@ -21,7 +22,7 @@
         return v;
     };
     const hasTurn = (r) => isAS(r) ? true : isTrain(r) ? (r.pattern !== 'LOOP' && r.nodes.filter(n => n.type === 'STATION').length >= 2) : !!getRouteTurnInfo(r);
-    const hwAt = (r, abs) => { const b = bandRaw(r, abs); return Math.max(1, (b && b.headwayMin && b.headwayMin < 999) ? b.headwayMin : (parseInt(r.headway) || 15)); };
+    const hwAt = (r, abs) => { if (r.dispatchMode === 'FIXED' && window.FX) return FX.minGap(r);  const b = bandRaw(r, abs); return Math.max(1, (b && b.headwayMin && b.headwayMin < 999) ? b.headwayMin : (parseInt(r.headway) || 15)); };
     const graceAt = (r, abs) => Math.min(GRACE_MAX, 0.3 * hwAt(r, abs));
     const hhmm = (abs) => { const m = Math.round(((abs % 1440) + 1440) % 1440); return String(Math.floor(m / 60) % 24).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'); };
 
@@ -69,9 +70,13 @@
     function grid(r, term) {
         const off = term === 'T' ? turnOffset(r) : 0; if (term === 'T' && off === null) return [];
         const M = Math.floor(gameState.gameMinutes);
-        const sig = [r.startTime, r.endTime, r.headway, r.dispatchMode, r.bandMode, JSON.stringify(r.timeBandSchedule || 0), off, gameState.day, M < 1 ? 0 : 1].join('|');
+        const sig = [r.startTime, r.endTime, r.headway, r.dispatchMode, (r.fixedTimes || []).join(','), (r.fixedTimesB || []).join(','), (r.fixedDays || []).join(''), r.bandMode, JSON.stringify(r.timeBandSchedule || 0), off, gameState.day, M < 1 ? 0 : 1].join('|');
         r._grid = r._grid || {};
         const c = r._grid[term]; if (c && c.k === sig) return c.list;
+        if (r.dispatchMode === 'FIXED' && window.FX) {
+            const fl = FX.slots(r, term, gameState.day - 1, gameState.day + 1, term === 'T' ? off + 25 : null);
+            r._grid[term] = { k: sig, list: fl }; return fl;
+        }
         const startMin = timeStrToMinutes(r.startTime), dur = getOperatingDurationMinutes(r.startTime, r.endTime), list = [];
         for (let d = gameState.day - 1; d <= gameState.day + 1; d++) {
             let el = 0, g = 0;
@@ -121,7 +126,7 @@
         const r = bus.route;
         if (bus._wSeq !== bus.arrivedStartSeq) { bus._wSeq = bus.arrivedStartSeq; bus.arrAbs = nowAbs(); }
         const s = target(r, 'S', bus.arrAbs != null ? bus.arrAbs : nowAbs());
-        if (s === null) return null;
+        if (s === null) return r.dispatchMode === 'FIXED' ? false : null;
         return nowAbs() >= s - 1e-6;
     };
     window.schedDepartS = function (bus) {
@@ -131,7 +136,7 @@
     };
     window.schedUntilNextS = function (r) {
         if (!r.assignedBuses || !r.assignedBuses.length) return null;
-        const s = target(r, 'S', nowAbs()); return s === null ? null : Math.max(0, s - nowAbs());
+        const s = target(r, 'S', nowAbs()); return s === null ? (r.dispatchMode === 'FIXED' ? 99999 : null) : Math.max(0, s - nowAbs());
     };
     // ---- titik putar: kembalikan menit menunggu (atau null) ----
     window.schedTurn = function (bus, ti) {

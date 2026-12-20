@@ -22,7 +22,7 @@
     const haveCount = (kind, e) => kind === 'TRAIN'
         ? (gameState.trains || []).filter(t => t.lineId === e.id).length
         : ((gameState.airSea && gameState.airSea.vehicles) || []).filter(v => v.routeId === e.id).length;
-    const usesBands = (e) => e && (e.bandMode === 'BAND' || e.dispatchMode === 'MANUAL_FLEET');
+    const usesBands = (e) => e && (e.bandMode === 'BAND' || e.dispatchMode === 'MANUAL_FLEET' || e.dispatchMode === 'FIXED');
 
     // ==========================================
     // POLA JADWAL (sama seharian / per 5 waktu) — generik
@@ -31,6 +31,7 @@
     function txBand(kind, e, minute) {
         const band = getTimeBandByMinutes(minute);
         const mode = e.dispatchMode || 'HEADWAY';
+        if (mode === 'FIXED' && window.FX && e.fixedTimes) { const f = FX.bandSetting(e, band, minute); return { band, mode, target: f.targetUnits, headway: f.headwayMin, cycle: Math.round(FX.cycle(e)) }; }
         const base = mode === 'MANUAL_FLEET' ? Math.max(1, parseInt(e.manualUnits) || 4) : Math.max(1, parseInt(e.headway) || 15);
         const sched = e.bandMode === 'BAND' ? (e.timeBandSchedule || getDefault5BandSchedule(mode, base)) : getFlatDaySchedule(mode, base);
         const raw = sched[band.id];
@@ -285,6 +286,7 @@
         ensureModal();
         ['lini-detail-modal', 'airsea-modal'].forEach(m => { const el = $(m); if (el) el.style.display = 'none'; });
         X = { kind, id, d: makeDraft(kind, e) };
+        if (window.FX && kind === 'TRAIN') FX.loadDraft('tx', e);
         txRender();
         $('tx-edit-modal').style.display = 'flex';
     }
@@ -312,6 +314,7 @@
             name: d.name, headway: Math.max(2, num(d.headway, e.headway || 15)), startTime: d.start || e.startTime, endTime: d.end || e.endTime,
             dispatchMode: d.mode, bandMode: d.bandMode, timeBandSchedule: d.sched, manualUnits: Math.max(1, parseInt(d.units) || 4)
         });
+        if (d.mode === 'FIXED' && window.FX && X.kind === 'TRAIN') { const q = FX.readDraft('tx'); p.fixedTimes = q.times.slice(); p.fixedTimesB = q.customB ? q.timesB.slice() : []; p.fixedDays = q.days.map(x => !!x); FX.invalidate(p); }
         if (X.kind === 'TRAIN') { p.serviceType = d.type; p.pattern = d.pattern; p.nodes = d.nodes; }
         else {
             const A = hubById(d.fromId), B = hubById(d.toId);
@@ -550,6 +553,7 @@
                     <select id="tx-mode" onchange="txOnMode()">
                         <option value="HEADWAY" ${!manual ? 'selected' : ''}>⏱️ Interval Waktu (Headway)</option>
                         <option value="MANUAL_FLEET" ${manual ? 'selected' : ''}>${KIND_ICON[kind]} Jumlah ${unitOf(kind)} Manual</option>
+                        ${isT && window.FX && FX.eligibleTrain(d.type) ? `<option value="FIXED" ${d.mode === 'FIXED' ? 'selected' : ''}>📅 Jadwal Tetap (jam & hari)</option>` : ''}
                     </select></div>
                 <div style="${manual ? 'display:none;' : ''}"><label>Headway Utama (Menit)</label><input type="number" id="tx-hw" value="${esc(d.headway)}" min="${kind === 'TRAIN' ? 2 : 5}" max="1440" oninput="txOnInput()"></div>
                 <div style="${manual ? '' : 'display:none;'}"><label>Target ${unitOf(kind)} Beroperasi (Unit)</label><input type="number" id="tx-units" value="${esc(d.units)}" min="1" max="200" oninput="txOnInput()"></div>
@@ -583,6 +587,7 @@
                 <button class="danger" onclick="txDelete()">🗑️</button>
             </div>`;
         txCalc();
+        if (window.FX && isT) { try { FX.mountTx(); } catch (er) { console.warn('FX tx', er); } }
     }
     window.txCancel = function () { window._txPicking = null; infoRuteTrainPickStationLineId = null; const b = $('action-banner'); if (b && b.innerText.indexOf('Ketuk Stasiun KA di peta untuk menambahkannya ke lini') >= 0) b.style.display = 'none'; const m = $('tx-edit-modal'); if (m) m.style.display = 'none'; X = null; };
     window.txDelete = function () {
@@ -598,6 +603,7 @@
         if (!X) return; txRead();
         const kind = X.kind, e = getEnt(kind, X.id), d = X.d; if (!e) return;
         if (!validTime(d.start) || !validTime(d.end) || d.start === d.end) { showToast('Jam awal dan akhir tidak valid / tidak boleh sama.'); return; }
+        if (d.mode === 'FIXED' && window.FX && (kind !== 'TRAIN' || !FX.eligibleTrain(d.type) || !FX.draftOk('tx'))) { showToast('📅 Jadwal Tetap hanya untuk KA Jarak Jauh / KA Lokal, dan butuh minimal satu jam berangkat + satu hari.'); return; }
         const fare = Math.max(1000, parseInt(d.fare) || e.fare);
         const mode = d.mode, bandMode = d.bandMode;
         const hw = Math.max(kind === 'TRAIN' ? 2 : 5, parseInt(d.headway) || e.headway || 15);
@@ -630,6 +636,7 @@
             const km = getLinePathKm(e);
             e.distanceKm = Math.max(1.2, km).toFixed(1);
             e._cum = null; e._pk = null;
+            if (mode === 'FIXED' && window.FX) FX.applyToRoute(e, FX.readDraft('tx'));
             if (e.fareMode === 'KM') e.fare = trainRepresentativeFare(e);
             drawTrainLineSegmentsOnMap(e);
             const lt = (gameState.trains || []).filter(t => t.lineId === e.id);

@@ -52,7 +52,7 @@
     function boardHtml(pk) {
         const m = REC.get(pk), now = nowAbs(), rows = [];
         if (m) m.forEach(o => {
-            const e = o.ent; if (!e || !isWithinOperatingHours(gameState.gameMinutes, e.startTime, e.endTime)) return;
+            const e = o.ent; if (!e || e.dispatchMode === 'FIXED' || !isWithinOperatingHours(gameState.gameMinutes, e.startTime, e.endTime)) return;
             const hw = hwOf(e), gap = o.gap && o.gap > 0 ? Math.max(hw, Math.min(hw * 1.6, o.gap)) : hw, el = now - o.last;
             if (el > 240) return;
             let next = o.last + hw, st, col = '#4ade80';
@@ -61,6 +61,7 @@
             else st = 'tepat';
             rows.push({ o, next, st, col, wait: Math.max(0, Math.round(next - now)) });
         });
+        try { if (window.FX) FX.boardRows(pk).forEach(x => rows.push(x)); } catch (e) { }
         rows.sort((a, b) => a.next - b.next);
         const body = rows.length ? rows.slice(0, 6).map(r => `<div style="display:flex;align-items:center;gap:6px;padding:3px 0;border-top:1px solid #1e293b;">
             <span style="flex-shrink:0;min-width:36px;text-align:center;border-radius:5px;padding:1px 4px;font-weight:700;background:${esc(r.o.color || '#334155')};color:#fff;font-size:10px;">${esc(String(r.o.label).slice(0, 8))}</span>

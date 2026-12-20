@@ -29,7 +29,7 @@ function trainCarLengthM(model) {
 function airSeaDimsM(m) {
     if (m.kind === 'AIR') {
         const n = m.name || '';
-        const L = /ATR/.test(n) ? 27.2 : /A320/.test(n) ? 37.6 : /900ER/.test(n) ? 42.1 : /737/.test(n) ? 39.5 : /A330/.test(n) ? 63.7 : /777/.test(n) ? 73.9 : 38;
+        const L = /ATR/.test(n) ? 27.2 : /A350/.test(n) ? 66.8 : /787/.test(n) ? 62.8 : /A320/.test(n) ? 37.6 : /900ER/.test(n) ? 42.1 : /737/.test(n) ? 39.5 : /A330/.test(n) ? 63.7 : /777/.test(n) ? 73.9 : 38;
         return [L, L];
     }
     return { sea_ferry_asdp1: [109, 20], sea_ferry_asdp2: [151, 25], sea_ferry_dlu: [119, 20], sea_fast_bahari: [35, 7] }[m.id] || [146.5, 23.4];
@@ -267,7 +267,23 @@ const VEHICLE_LIVERIES = {
     po_haryanto:         { body: '#1e293b', s1: '#f59e0b', s2: '#38bdf8', s3: '#38bdf8', pat: 'swoosh', roof: '#334155' },
     sugeng_rahayu:       { body: '#ffffff', s1: '#dc2626', s2: '#2563eb', s3: '#2563eb', pat: 'swoosh' },
     harapan_jaya:        { body: '#ffffff', s1: '#ea580c', s2: '#0284c7', s3: '#0284c7', pat: 'swoosh' },
-    medium_jabar:        { body: '#16a34a', s1: '#facc15', s2: '#14532d', s3: '#14532d', pat: 'stripe' }
+    medium_jabar:        { body: '#16a34a', s1: '#facc15', s2: '#14532d', s3: '#14532d', pat: 'stripe' },
+    aptb_mayasari: { body: '#fef3c7', s1: '#dc2626', s2: '#1e3a8a', s3: '#1e3a8a', pat: 'stripe' },
+    jr_connexion: { body: '#f8fafc', s1: '#0ea5e9', s2: '#f97316', s3: '#f97316', pat: 'swoosh' },
+    mayasari_medium: { body: '#fef3c7', s1: '#ea580c', s2: '#1e3a8a', s3: '#1e3a8a', pat: 'stripe' },
+    sinarjaya_medium: { body: '#ffffff', s1: '#ec4899', s2: '#2563eb', s3: '#2563eb', pat: 'rainbow' },
+    marita_medium: { body: '#f8fafc', s1: '#16a34a', s2: '#facc15', s3: '#facc15', pat: 'stripe' },
+    bagong_medium: { body: '#fee2e2', s1: '#dc2626', s2: '#facc15', s3: '#facc15', pat: 'swoosh' },
+    efisiensi_medium: { body: '#f8fafc', s1: '#2563eb', s2: '#f97316', s3: '#f97316', pat: 'swoosh' },
+    handoyo_medium: { body: '#f8fafc', s1: '#16a34a', s2: '#0ea5e9', s3: '#0ea5e9', pat: 'swoosh' },
+    damri_akdp: { body: '#1e3a8a', s1: '#38bdf8', s2: '#facc15', s3: '#facc15', pat: 'swoosh' },
+    akdp_elf: { body: '#f8fafc', s1: '#7c3aed', s2: '#facc15', s3: '#facc15', pat: 'stripe' },
+    akdp_ekonomi: { body: '#fef08a', s1: '#16a34a', s2: '#dc2626', s3: '#dc2626', pat: 'stripe' },
+    damri_perintis: { body: '#1e3a8a', s1: '#f97316', s2: '#facc15', s3: '#facc15', pat: 'swoosh' },
+    perintis_kemenhub: { body: '#f97316', s1: '#ffffff', s2: '#1e3a8a', s3: '#1e3a8a', pat: 'stripe' },
+    kopaja: { body: '#f8fafc', s1: '#1d4ed8', s2: '#16a34a', s3: '#16a34a', pat: 'stripe' },
+    elf_priangan: { body: '#f8fafc', s1: '#16a34a', s2: '#facc15', s3: '#facc15', pat: 'stripe' },
+    elf_4x4: { body: '#e2e8f0', s1: '#78350f', s2: '#f59e0b', s3: '#f59e0b', pat: 'stripe' }
 };
 
 // jenis bentuk: panjang viewBox (tinggi tetap 40) + panjang px dasar saat zoom 14
@@ -1174,7 +1190,7 @@ function buildTrainDetailIcon(trainObj, line, zoom) {
         }
         function busRdMode(route) {
             if (route.type === 'MIKROTRANS') return 'feeder';
-            if (route.type === 'AKAP' || route.type === 'AKDP') return 'akap';
+            if (route.type === 'AKAP' || route.type === 'AKDP' || route.type === 'PERINTIS') return 'akap';
             return 'brt';
         }
         // Catat penumpang naik di suatu titik → masuk statistik wilayahnya (hari ini & keseluruhan)
@@ -1635,6 +1651,7 @@ function buildTrainDetailIcon(trainObj, line, zoom) {
         function _getRouteActiveBandSettingRaw(route, gameMinutes) {
             const band = getTimeBandByMinutes(gameMinutes);
             const mode = route.dispatchMode || 'HEADWAY';
+            if (mode === 'FIXED' && window.FX) return FX.bandSetting(route, band, gameMinutes);
             const sched = getRouteBandMode(route) === 'DAY'
                 ? getFlatDaySchedule(mode, mode === 'MANUAL_FLEET' ? (route.manualBuses || 4) : (route.headway || 15))
                 : (route.timeBandSchedule || getDefault5BandSchedule(mode, mode === 'MANUAL_FLEET' ? (route.manualBuses || 4) : (route.headway || 15)));
@@ -1643,7 +1660,7 @@ function buildTrainDetailIcon(trainObj, line, zoom) {
             if (mode === 'MANUAL_FLEET') {
                 const targetUnits = rawVal !== undefined ? rawVal : (route.manualBuses || route.assignedBuses.length || 1);
                 const stopsOnly = route.nodes.filter(n => n.type === 'STOP');
-                const speedMap = { MIKROTRANS: 38, TRANSUM: 42, AKDP: 52, AKAP: 72 };
+                const speedMap = { MIKROTRANS: 38, TRANSUM: 42, AKDP: 52, AKAP: 72, PERINTIS: 42 };
                 const avgSpeed = speedMap[route.type] || 45;
                 const cycleMin = Math.max(6, ((parseFloat(route.distanceKm) || 5) / avgSpeed) * 60 + (stopsOnly.length * 1.5) + 10);
                 const impliedHeadway = targetUnits > 0 ? Math.max(1, Math.round(cycleMin / targetUnits)) : 999;
@@ -1654,7 +1671,7 @@ function buildTrainDetailIcon(trainObj, line, zoom) {
                     return { band, mode, targetUnits: 0, headwayMin: 999 };
                 }
                 const stopsOnly = route.nodes.filter(n => n.type === 'STOP');
-                const speedMap = { MIKROTRANS: 38, TRANSUM: 42, AKDP: 52, AKAP: 72 };
+                const speedMap = { MIKROTRANS: 38, TRANSUM: 42, AKDP: 52, AKAP: 72, PERINTIS: 42 };
                 const calc = calculateRequiredFleet(parseFloat(route.distanceKm) || 5, speedMap[route.type] || 45, stopsOnly.length, hw, route.startTime, route.endTime, route.pattern || 'PP');
                 return { band, mode, targetUnits: calc.runBuses, headwayMin: hw };
             }
@@ -1928,7 +1945,23 @@ function buildTrainDetailIcon(trainObj, line, zoom) {
                 tj_listrik:       { body: '#f0fdfa', s1: '#0ea5e9', s2: '#22c55e', label: 'transjakarta EV', sub: 'BUS LISTRIK', textCol: '#ffffff' },
                 tj_klasik:        { body: '#dc2626', s1: '#facc15', s2: '#7f1d1d', label: 'transjakarta', sub: 'KLASIK 2004', textCol: '#ffffff' },
                 tj_daewoo:        { body: '#94a3b8', s1: '#1d4ed8', s2: '#facc15', label: 'TRANS BATAVIA', sub: 'DAEWOO', textCol: '#ffffff' },
-                tj_royal:         { body: '#1e293b', s1: '#d4a017', s2: '#f5d97a', label: 'ROYALTRANS', sub: 'PREMIUM', textCol: '#0f172a' }
+                tj_royal:         { body: '#1e293b', s1: '#d4a017', s2: '#f5d97a', label: 'ROYALTRANS', sub: 'PREMIUM', textCol: '#0f172a' },
+                aptb_mayasari: { body: '#fef3c7', s1: '#dc2626', s2: '#1e3a8a', label: 'MAYASARI BAKTI', sub: 'APTB PATAS AC', textCol: '#7f1d1d' },
+                jr_connexion: { body: '#f8fafc', s1: '#0ea5e9', s2: '#f97316', label: 'JR CONNEXION', sub: 'SHUTTLE ANTAR KOTA', textCol: '#0f172a' },
+                mayasari_medium: { body: '#fef3c7', s1: '#ea580c', s2: '#1e3a8a', label: 'MAYASARI BAKTI', sub: 'MEDIUM AC', textCol: '#7f1d1d' },
+                sinarjaya_medium: { body: '#ffffff', s1: '#ec4899', s2: '#2563eb', label: 'SINAR JAYA', sub: 'MEDIUM AKDP', textCol: '#1e3a8a' },
+                marita_medium: { body: '#f8fafc', s1: '#16a34a', s2: '#facc15', label: 'MARITA', sub: 'MEDIUM JATIM', textCol: '#14532d' },
+                bagong_medium: { body: '#fee2e2', s1: '#dc2626', s2: '#facc15', label: 'BAGONG', sub: 'MALANG RAYA', textCol: '#7f1d1d' },
+                efisiensi_medium: { body: '#f8fafc', s1: '#2563eb', s2: '#f97316', label: 'EFISIENSI', sub: 'CILACAP - JOGJA', textCol: '#1e3a8a' },
+                handoyo_medium: { body: '#f8fafc', s1: '#16a34a', s2: '#0ea5e9', label: 'HANDOYO', sub: 'SEMARANG RAYA', textCol: '#14532d' },
+                damri_akdp: { body: '#1e3a8a', s1: '#38bdf8', s2: '#facc15', label: 'PERUM DAMRI', sub: 'ANTAR KOTA', textCol: '#ffffff' },
+                akdp_elf: { body: '#f8fafc', s1: '#7c3aed', s2: '#facc15', label: 'ELF AKDP', sub: 'ANTAR KABUPATEN', textCol: '#4c1d95' },
+                akdp_ekonomi: { body: '#fef08a', s1: '#16a34a', s2: '#dc2626', label: 'BUS EKONOMI', sub: 'NON-AC', textCol: '#14532d' },
+                damri_perintis: { body: '#1e3a8a', s1: '#f97316', s2: '#facc15', label: 'DAMRI PERINTIS', sub: 'DAERAH 3T', textCol: '#ffffff' },
+                perintis_kemenhub: { body: '#f97316', s1: '#ffffff', s2: '#1e3a8a', label: 'BUS PERINTIS', sub: 'KEMENHUB', textCol: '#ffffff' },
+                kopaja: { body: '#f8fafc', s1: '#1d4ed8', s2: '#16a34a', label: 'KOPAJA', sub: 'JAKARTA', textCol: '#1e3a8a' },
+                elf_priangan: { body: '#f8fafc', s1: '#16a34a', s2: '#facc15', label: 'ELF PRIANGAN', sub: 'GARUT - PAMEUNGPEUK', textCol: '#14532d' },
+                elf_4x4: { body: '#e2e8f0', s1: '#78350f', s2: '#f59e0b', label: 'ELF 4X4', sub: 'JALUR PEGUNUNGAN', textCol: '#78350f' }
             };
             // 8A. KERETA API INDONESIA SVGs
             if (livery === 'krl_commuter') {
@@ -2083,6 +2116,23 @@ function buildTrainDetailIcon(trainObj, line, zoom) {
 
             // --- AKDP (ANTAR KOTA DALAM PROVINSI) ---
             { id: 'akdp_jabar', name: 'Bus 3/4 Ekonomi AC (AKDP)', category: 'AKDP', livery: 'medium_jabar', capacity: 36, speedKmh: 52, fuelCostPerKm: 1750, dailyMaint: 150000, basePrice: 44000000, desc: 'Armada lincah rute jarak menengah antar kabupaten di Pulau Jawa.' },
+            // --- AKDP tambahan (Fase 2ak) & PERINTIS ---
+            { id: 'aptb_mayasari', name: 'Mayasari Bakti Patas AC (APTB Jabodetabek)', category: 'AKDP', livery: 'aptb_mayasari', shape: 'std', capacity: 48, speedKmh: 55, fuelCostPerKm: 2200, dailyMaint: 190000, basePrice: 76000000, desc: 'Bus APTB antar kota Jabodetabek: Bogor/Bekasi/Tangerang - Jakarta lewat tol.' },
+            { id: 'jr_connexion', name: 'JR Connexion (Shuttle Hiace)', category: 'AKDP', livery: 'jr_connexion', shape: 'mikro', capacity: 14, speedKmh: 70, fuelCostPerKm: 1500, dailyMaint: 120000, basePrice: 52000000, desc: 'Shuttle point-to-point Jabodetabek - Bandung dan sekitarnya. Kecil, cepat, penumpang sedikit.' },
+            { id: 'mayasari_medium', name: 'Mayasari Bakti Medium AC', category: 'AKDP', livery: 'mayasari_medium', shape: 'medium', capacity: 32, speedKmh: 54, fuelCostPerKm: 1700, dailyMaint: 145000, basePrice: 46000000, desc: 'Bus medium Mayasari Bakti untuk koridor antar kota dalam provinsi.' },
+            { id: 'sinarjaya_medium', name: 'Sinar Jaya Medium AKDP', category: 'AKDP', livery: 'sinarjaya_medium', shape: 'medium', capacity: 34, speedKmh: 56, fuelCostPerKm: 1750, dailyMaint: 150000, basePrice: 48000000, desc: 'Bus medium Sinar Jaya rute Jabodetabek - Jawa Barat/Banten.' },
+            { id: 'marita_medium', name: 'Marita Medium (Jawa Timur)', category: 'AKDP', livery: 'marita_medium', shape: 'medium', capacity: 34, speedKmh: 54, fuelCostPerKm: 1720, dailyMaint: 148000, basePrice: 46000000, desc: 'Bus medium AKDP khas Jawa Timur.' },
+            { id: 'bagong_medium', name: 'Bagong Medium (Malang Raya)', category: 'AKDP', livery: 'bagong_medium', shape: 'medium', capacity: 36, speedKmh: 55, fuelCostPerKm: 1750, dailyMaint: 150000, basePrice: 47000000, desc: 'Bus medium Bagong: Malang - Surabaya - Blitar dan sekitarnya.' },
+            { id: 'efisiensi_medium', name: 'Efisiensi Medium (Cilacap - Jogja)', category: 'AKDP', livery: 'efisiensi_medium', shape: 'medium', capacity: 34, speedKmh: 56, fuelCostPerKm: 1750, dailyMaint: 150000, basePrice: 48000000, desc: 'Bus medium lintas Jawa Tengah selatan - DIY.' },
+            { id: 'handoyo_medium', name: 'Handoyo Medium (Semarang Raya)', category: 'AKDP', livery: 'handoyo_medium', shape: 'medium', capacity: 34, speedKmh: 56, fuelCostPerKm: 1750, dailyMaint: 150000, basePrice: 48000000, desc: 'Bus medium Semarang - Solo - Jogja dan Pantura Jateng.' },
+            { id: 'damri_akdp', name: 'Perum DAMRI Antar Kota (AKDP)', category: 'AKDP', livery: 'damri_akdp', shape: 'std', capacity: 40, speedKmh: 62, fuelCostPerKm: 2100, dailyMaint: 180000, basePrice: 68000000, desc: 'Bus DAMRI antar kota dalam provinsi, tarif terjangkau.' },
+            { id: 'akdp_elf', name: 'Elf Long AKDP (19 Kursi)', category: 'AKDP', livery: 'akdp_elf', shape: 'mikro', capacity: 19, speedKmh: 60, fuelCostPerKm: 1400, dailyMaint: 110000, basePrice: 38000000, desc: 'Minibus antar kabupaten, lincah di jalan sempit, penumpang sedikit.' },
+            { id: 'akdp_ekonomi', name: 'Bus Besar Ekonomi Non-AC (AKDP)', category: 'AKDP', livery: 'akdp_ekonomi', shape: 'std', capacity: 52, speedKmh: 50, fuelCostPerKm: 2000, dailyMaint: 160000, basePrice: 52000000, desc: 'Bus besar ekonomi kelas bawah: banyak muat, tarif murah, pelan.' },
+            { id: 'damri_perintis', name: 'Perum DAMRI Perintis', category: 'PERINTIS', livery: 'damri_perintis', shape: 'medium', capacity: 30, speedKmh: 45, fuelCostPerKm: 1600, dailyMaint: 125000, basePrice: 62000000, desc: 'Bus perintis bodi tinggi DAMRI untuk daerah terpencil dan 3T, bersubsidi.' },
+            { id: 'perintis_kemenhub', name: 'Bus Perintis Kemenhub (30 Kursi)', category: 'PERINTIS', livery: 'perintis_kemenhub', shape: 'medium', capacity: 30, speedKmh: 45, fuelCostPerKm: 1600, dailyMaint: 120000, basePrice: 58000000, desc: 'Bus perintis penghubung desa - kecamatan - kota, jalan rusak pun jalan.' },
+            { id: 'kopaja', name: 'Kopaja (Metromini Jakarta)', category: 'PERINTIS', livery: 'kopaja', shape: 'medium', capacity: 28, speedKmh: 38, fuelCostPerKm: 1500, dailyMaint: 110000, basePrice: 34000000, desc: 'Bus sedang legendaris Jakarta, andal buat rute pinggiran dan gang lebar.' },
+            { id: 'elf_priangan', name: 'Elf Pelosok Priangan', category: 'PERINTIS', livery: 'elf_priangan', shape: 'mikro', capacity: 19, speedKmh: 45, fuelCostPerKm: 1300, dailyMaint: 95000, basePrice: 36000000, desc: 'Elf desa-kota kawasan Priangan: Garut - Pameungpeuk, Tasik - Pangandaran.' },
+            { id: 'elf_4x4', name: 'Elf 4x4 Jalur Pegunungan', category: 'PERINTIS', livery: 'elf_4x4', shape: 'mikro', capacity: 16, speedKmh: 40, fuelCostPerKm: 1550, dailyMaint: 115000, basePrice: 52000000, desc: 'Elf penggerak 4 roda untuk jalan tanah dan tanjakan ekstrem.' },
 
             // --- AKAP TERKENAL PULAU JAWA ---
             { id: 'budiman_akap', name: 'PO Budiman First Class (Jetbus)', category: 'AKAP', livery: 'budiman', capacity: 44, speedKmh: 78, fuelCostPerKm: 2900, dailyMaint: 280000, basePrice: 115000000, desc: 'Kebanggaan Tasikmalaya livery silver-merah-biru rute Jabar, Jateng & Jabodetabek.' },
@@ -3773,6 +3823,7 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
                     customGroup: r.customGroup || '',
                     fare: r.fare,
                     dispatchMode: r.dispatchMode || 'HEADWAY',
+                    fixedTimes: r.fixedTimes || null, fixedTimesB: r.fixedTimesB || null, fixedDays: r.fixedDays || null, fixedNeed: r.fixedNeed || null,
                     manualBuses: r.manualBuses || 4,
                     timeBandSchedule: r.timeBandSchedule || null,
                     bandMode: getRouteBandMode(r),
@@ -3860,7 +3911,7 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
                     startTime: tl.startTime,
                     endTime: tl.endTime,
                     headway: tl.headway,
-                    dispatchMode: tl.dispatchMode, bandMode: tl.bandMode, timeBandSchedule: tl.timeBandSchedule, manualUnits: tl.manualUnits,
+                    dispatchMode: tl.dispatchMode, fixedTimes: tl.fixedTimes || null, fixedTimesB: tl.fixedTimesB || null, fixedDays: tl.fixedDays || null, fixedNeed: tl.fixedNeed || null, bandMode: tl.bandMode, timeBandSchedule: tl.timeBandSchedule, manualUnits: tl.manualUnits,
                     signageText: tl.signageText,
                     signageColor: tl.signageColor,
                     signageTextColor: tl.signageTextColor || undefined,
@@ -4769,9 +4820,14 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
             const manualBuses = Math.max(1, parseInt(document.getElementById('route-manual-buses')?.value) || 4);
             const rType = document.getElementById('route-type').value;
             const pattern = document.getElementById('route-pattern').value || 'PP';
-            const speedMap = { MIKROTRANS: 38, TRANSUM: 42, AKDP: 52, AKAP: 72 };
+            const speedMap = { MIKROTRANS: 38, TRANSUM: 42, AKDP: 52, AKAP: 72, PERINTIS: 42 };
             const avgSpeed = speedMap[rType] || 45;
 
+            if (dispatchMode === 'FIXED' && window.FX) {
+                const dr = FX.readDraft('new');
+                box.innerHTML = `📅 Jadwal Tetap: <b>${dr.times.length}</b> keberangkatan per hari. Jumlah armada dan jam operasional dihitung otomatis dari jam berangkat dan lama tempuh saat trayek disimpan.`;
+                return;
+            }
             if (stopsOnly.length < 2) {
                 const opDur = getOperatingDurationMinutes(startStr, endStr);
                 const modeNote = dispatchMode === 'MANUAL_FLEET'
@@ -4815,8 +4871,14 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
             const dispatchMode = document.getElementById('edit-route-dispatch-mode')?.value || 'HEADWAY';
             const headway = Math.max(1, parseInt(document.getElementById('edit-route-headway').value) || 15);
             const manualBuses = Math.max(1, parseInt(document.getElementById('edit-route-manual-buses')?.value) || 4);
-            const speedMap = { MIKROTRANS: 38, TRANSUM: 42, AKDP: 52, AKAP: 72 };
+            const speedMap = { MIKROTRANS: 38, TRANSUM: 42, AKDP: 52, AKAP: 72, PERINTIS: 42 };
             const stopCount = route.nodes.filter(n => n.type === 'STOP').length;
+            if (dispatchMode === 'FIXED' && window.FX) {
+                const tmp = Object.assign({}, route); FX.applyToRoute(tmp, FX.readDraft('edit'));
+                const have = route.assignedBuses.length, fb = document.getElementById('edit-route-fleet-calc');
+                if (fb) fb.innerHTML = `📅 <b>Jadwal Tetap</b>: ${FX.readDraft('edit').times.length} keberangkatan/hari • Butuh <b style="color:${have >= tmp.fixedNeed ? '#4ade80' : '#facc15'};">${tmp.fixedNeed} bus</b> • Terpasang: <b>${have}</b>${have >= tmp.fixedNeed ? ' ✅ cukup' : ` • ⚠️ kurang <b>${tmp.fixedNeed - have}</b>`}<br>Jam operasional otomatis: <b>${tmp.startTime} – ${tmp.endTime}</b>`;
+                return;
+            }
             const calc = calculateRequiredFleet(parseFloat(route.distanceKm), speedMap[route.type] || 45, stopCount, headway, startStr, endStr, route.pattern || 'PP');
             const currentBuses = route.assignedBuses.length;
 
@@ -5522,7 +5584,7 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
             const dirBLabel = `ke ${firstStop.name}`;
 
             // Calculate stop offset in minutes along the chosen direction
-            const speedMap = { MIKROTRANS: 38, TRANSUM: 42, AKDP: 52, AKAP: 72 };
+            const speedMap = { MIKROTRANS: 38, TRANSUM: 42, AKDP: 52, AKAP: 72, PERINTIS: 42 };
             const avgSpeed = speedMap[route.type] || 45;
             const totalCycleMin = Math.max(2, (parseFloat(route.distanceKm) / avgSpeed) * 60 + (stopsOnly.length * 1.2));
 
@@ -5713,11 +5775,12 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
             const hwInput = document.getElementById('info-rute-edit-hw');
             if (nameInput && nameInput.value.trim()) route.name = nameInput.value.trim();
             if (fareInput) route.fare = Math.max(1000, parseInt(fareInput.value) || route.fare);
-            if (hwInput) route.headway = Math.max(1, parseInt(hwInput.value) || route.headway);
+            if (hwInput && route.dispatchMode !== 'FIXED') route.headway = Math.max(1, parseInt(hwInput.value) || route.headway);
 
             const { pathCoords, distanceKm } = await fetchOSRMRoadPath(route.nodes);
             route.pathCoords = pathCoords;
             route.distanceKm = distanceKm.toFixed(1);
+            if (route.dispatchMode === 'FIXED' && window.FX) FX.derive(route);
             if (route.polyline) route.polyline.setLatLngs(pathCoords);
             route.assignedBuses.forEach((b, i) => {
                 b.pathIdx = Math.min(pathCoords.length - 1, Math.floor((i / Math.max(1, route.assignedBuses.length)) * pathCoords.length));
@@ -5745,7 +5808,7 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
             const netStr = `${fin.netProfit >= 0 ? '+' : '-'}Rp ${Math.abs(Math.round(fin.netProfit)).toLocaleString('id-ID')}`;
 
             const stopsOnly = route.nodes.filter(n => n.type === 'STOP');
-            const speedMap = { MIKROTRANS: 38, TRANSUM: 42, AKDP: 52, AKAP: 72 };
+            const speedMap = { MIKROTRANS: 38, TRANSUM: 42, AKDP: 52, AKAP: 72, PERINTIS: 42 };
             const avgSpeedKmh = speedMap[route.type] || 45;
 
             const uniqueStopIds = [...new Set(stopsOnly.map(s => s.stopId).filter(Boolean))];
@@ -5844,7 +5907,7 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
                             </div>
                             <div>
                                 <label style="margin-top:0;">Headway</label>
-                                <input type="number" id="info-rute-edit-hw" value="${route.headway}" min="1" max="720">
+                                <input type="number" id="info-rute-edit-hw" value="${route.headway}" min="1" max="720" ${route.dispatchMode === 'FIXED' ? 'disabled title="Rute memakai Jadwal Tetap"' : ''}>
                             </div>
                             <div>
                                 <label style="margin-top:0;">Tarif (Rp)</label>
@@ -6100,8 +6163,8 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
         // ==========================================
         function updateDefaultFare() {
             const type = document.getElementById('route-type').value;
-            const defaultFares = { MIKROTRANS: 2500, TRANSUM: 3500, AKDP: 25000, AKAP: 110000 };
-            const defaultColors = { MIKROTRANS: '#0d9488', TRANSUM: '#0284c7', AKDP: '#16a34a', AKAP: '#f59e0b' };
+            const defaultFares = { MIKROTRANS: 2500, TRANSUM: 3500, AKDP: 25000, AKAP: 110000, PERINTIS: 8000 };
+            const defaultColors = { MIKROTRANS: '#0d9488', TRANSUM: '#0284c7', AKDP: '#16a34a', AKAP: '#f59e0b', PERINTIS: '#b45309' };
             document.getElementById('route-fare').value = defaultFares[type] || 3500;
             const colorEl = document.getElementById('route-signage-color');
             if (colorEl) colorEl.value = defaultColors[type];
@@ -6913,6 +6976,10 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                 return;
             }
 
+            if ((document.getElementById('route-dispatch-mode')?.value === 'FIXED') && window.FX && !FX.draftOk('new')) {
+                showToast('📅 Jadwal Tetap: tambahkan minimal satu jam berangkat dan satu hari operasi.');
+                return;
+            }
             const btnFinish = document.getElementById('btn-finish-route');
             btnFinish.disabled = true;
             btnFinish.innerText = '⏳ Menghitung Jalan...';
@@ -6932,7 +6999,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
             const timeBandSchedule = bandMode === 'BAND'
                 ? read5BandInputs('new')
                 : getFlatDaySchedule(dispatchMode, dispatchMode === 'MANUAL_FLEET' ? manualBuses : headway);
-            const defaultColors = { TRANSUM: '#0284c7', AKDP: '#16a34a', AKAP: '#f59e0b' };
+            const defaultColors = { TRANSUM: '#0284c7', AKDP: '#16a34a', AKAP: '#f59e0b', PERINTIS: '#b45309' };
             const signageText = document.getElementById('route-signage-code').value.trim() || `R${gameState.routes.length + 1}`;
             const signageColor = document.getElementById('route-signage-color').value || defaultColors[type];
             const signageTextColor = '#ffffff';
@@ -7002,8 +7069,14 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
             const stopsOnly = finalizedNodes.filter(n => n.type === 'STOP');
             const avgDemand = stopsOnly.reduce((acc, s) => acc + s.demand, 0) / stopsOnly.length;
 
-            const speedMap = { MIKROTRANS: 38, TRANSUM: 42, AKDP: 52, AKAP: 72 };
-            const fleetCalc = calculateRequiredFleet(distanceKm, speedMap[type] || 45, stopsOnly.length, headway, startTime, endTime, pattern);
+            const speedMap = { MIKROTRANS: 38, TRANSUM: 42, AKDP: 52, AKAP: 72, PERINTIS: 42 };
+            let fleetCalc = calculateRequiredFleet(distanceKm, speedMap[type] || 45, stopsOnly.length, headway, startTime, endTime, pattern);
+            let _fxTmp = null;
+            if (dispatchMode === 'FIXED' && window.FX) {
+                _fxTmp = { type, pattern, distanceKm: distanceKm.toFixed(1), nodes: finalizedNodes };
+                FX.applyToRoute(_fxTmp, FX.readDraft('new'));
+                fleetCalc = Object.assign({}, fleetCalc, { requiredBuses: _fxTmp.fixedNeed, runBuses: _fxTmp.fixedNeed });
+            }
             const targetRequiredBuses = dispatchMode === 'MANUAL_FLEET' ? manualBuses : fleetCalc.requiredBuses;
 
             const newRoute = {
@@ -7020,9 +7093,10 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                 signageTextColor,
                 customGroup,
                 fare,
-                startTime,
-                endTime,
-                headway,
+                startTime: _fxTmp ? _fxTmp.startTime : startTime,
+                endTime: _fxTmp ? _fxTmp.endTime : endTime,
+                headway: _fxTmp ? _fxTmp.headway : headway,
+                fixedTimes: _fxTmp ? _fxTmp.fixedTimes : null, fixedTimesB: _fxTmp ? _fxTmp.fixedTimesB : null, fixedDays: _fxTmp ? _fxTmp.fixedDays : null, fixedNeed: _fxTmp ? _fxTmp.fixedNeed : null,
                 distanceKm: distanceKm.toFixed(1),
                 requiredBuses: targetRequiredBuses,
                 avgDemand,
@@ -7113,12 +7187,12 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
         }
 
         function buildSingleRouteCardElement(r) {
-            const badgeClass = r.type === 'MIKROTRANS' ? 'badge-mikro' : (r.type === 'TRANSUM' ? 'badge-transum' : (r.type === 'AKDP' ? 'badge-akdp' : 'badge-akap'));
-            const speedMap = { MIKROTRANS: 38, TRANSUM: 42, AKDP: 52, AKAP: 72 };
+            const badgeClass = r.type === 'MIKROTRANS' ? 'badge-mikro' : (r.type === 'TRANSUM' ? 'badge-transum' : (r.type === 'AKDP' ? 'badge-akdp' : (r.type === 'PERINTIS' ? 'badge-perintis' : 'badge-akap')));
+            const speedMap = { MIKROTRANS: 38, TRANSUM: 42, AKDP: 52, AKAP: 72, PERINTIS: 42 };
             const stopCount = r.nodes.filter(n => n.type === 'STOP').length;
             const activeBandSetting = getRouteActiveBandSetting(r, gameState.gameMinutes);
             const calc = calculateRequiredFleet(parseFloat(r.distanceKm), speedMap[r.type] || 45, stopCount, activeBandSetting.headwayMin, r.startTime, r.endTime, r.pattern || 'PP');
-            r.requiredBuses = r.dispatchMode === 'MANUAL_FLEET' ? (r.manualBuses || calc.requiredBuses) : calc.requiredBuses;
+            r.requiredBuses = r.dispatchMode === 'MANUAL_FLEET' ? (r.manualBuses || calc.requiredBuses) : (r.dispatchMode === 'FIXED' ? (r.fixedNeed || 1) : calc.requiredBuses);
 
             const isEnough = r.assignedBuses.length >= calc.requiredBuses;
             const fleetStatusColor = isEnough ? '#4ade80' : '#facc15';
@@ -7159,7 +7233,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                 </div>
                 <p style="font-size:10px; color:#94a3b8; margin-bottom:4px;">
                     Jarak: <b>${r.distanceKm} km</b> (Siklus ~${calc.roundTripMin} mnt) • Tarif: <b>Rp ${r.fare.toLocaleString('id-ID')}</b><br>${(typeof schedBadge === 'function' && schedBadge(r)) || ''}
-                    Jam Ops: <b style="color:#f8fafc;">${r.startTime} - ${r.endTime}</b> • ${r.dispatchMode === 'MANUAL_FLEET' ? `Mode: <b style="color:#facc15;">Manual (${activeBandSetting.targetUnits} Bus)</b>` : `Headway ${activeBandSetting.band.id}: <b>${activeBandSetting.headwayMin} mnt</b>`}
+                    Jam Ops: <b style="color:#f8fafc;">${r.startTime} - ${r.endTime}</b> • ${r.dispatchMode === 'FIXED' ? `📅 <b style="color:#fbbf24;">${window.FX ? FX.summary(r) : 'Jadwal tetap'}</b>` : r.dispatchMode === 'MANUAL_FLEET' ? `Mode: <b style="color:#facc15;">Manual (${activeBandSetting.targetUnits} Bus)</b>` : `Headway ${activeBandSetting.band.id}: <b>${activeBandSetting.headwayMin} mnt</b>`}
                 </p>
                 <!-- Ringkasan Untung Rugi & Penggunaan Rute -->
                 <div style="background:#131b2e; border:1px solid #263147; border-radius:6px; padding:5px 7px; font-size:10px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:4px;">
@@ -7222,14 +7296,14 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
             visibleRoutes.forEach(r => {
                 let groupKey = 'Lainnya';
                 if (mode === 'AUTO_TYPE') {
-                    const labels = { MIKROTRANS: '🚐 Mikrotrans / Feeder', TRANSUM: '🚌 Transum / BRT', AKDP: '🚐 AKDP (Dalam Provinsi)', AKAP: '🚍 AKAP (Antar Provinsi)' };
+                    const labels = { MIKROTRANS: '🚐 Mikrotrans / Feeder', TRANSUM: '🚌 Transum / BRT', AKDP: '🚐 AKDP (Dalam Provinsi)', AKAP: '🚍 AKAP (Antar Provinsi)', PERINTIS: '🛻 Perintis / Pelosok' };
                     groupKey = labels[r.type] || r.type;
                 } else if (mode === 'AUTO_PATTERN') {
                     groupKey = r.pattern === 'LOOP' ? '⭕ Rute Melingkar (Loop)' : '🔄 Rute Pulang Pergi (PP)';
                 } else {
                     if (r.customGroup && r.customGroup.trim() !== '') groupKey = `📁 ${r.customGroup.trim()}`;
                     else {
-                        const autoLabels = { MIKROTRANS: '🤖 Otomatis: Mikrotrans', TRANSUM: '🤖 Otomatis: Transum / BRT', AKDP: '🤖 Otomatis: AKDP', AKAP: '🤖 Otomatis: AKAP' };
+                        const autoLabels = { MIKROTRANS: '🤖 Otomatis: Mikrotrans', TRANSUM: '🤖 Otomatis: Transum / BRT', AKDP: '🤖 Otomatis: AKDP', AKAP: '🤖 Otomatis: AKAP', PERINTIS: '🤖 Otomatis: Perintis' };
                         groupKey = autoLabels[r.type] || '🤖 Otomatis: Umum';
                     }
                 }
@@ -7294,6 +7368,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
             const rMode = route.dispatchMode || 'HEADWAY';
             const rManual = route.manualBuses || Math.max(1, route.assignedBuses.length || 4);
             document.getElementById('edit-route-dispatch-mode').value = rMode;
+            if (window.FX) { try { FX.onOpenEdit(route); } catch (e) { console.warn('FX', e); } }
             document.getElementById('edit-headway-field-wrap').style.display = rMode === 'HEADWAY' ? 'block' : 'none';
             document.getElementById('edit-manual-buses-field-wrap').style.display = rMode === 'MANUAL_FLEET' ? 'block' : 'none';
             document.getElementById('edit-route-start').value = route.startTime;
@@ -7595,6 +7670,10 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                 return;
             }
 
+            if ((document.getElementById('edit-route-dispatch-mode')?.value === 'FIXED') && window.FX && !FX.draftOk('edit')) {
+                showToast('📅 Jadwal Tetap: tambahkan minimal satu jam berangkat dan satu hari operasi.');
+                return;
+            }
             route.name = document.getElementById('edit-route-name').value.trim() || route.name;
             route.signageText = document.getElementById('edit-route-signage-text').value.trim() || route.name;
             route.signageColor = document.getElementById('edit-route-signage-color').value || route.signageColor || '#0284c7';
@@ -7617,6 +7696,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
             const { pathCoords, distanceKm } = await fetchOSRMRoadPath(route.nodes);
             route.pathCoords = pathCoords;
             route.distanceKm = distanceKm.toFixed(1);
+            if (route.dispatchMode === 'FIXED' && window.FX) FX.applyToRoute(route, FX.readDraft('edit'));
             route.polyline.setLatLngs(pathCoords);
             route.polyline.setStyle({ color: route.signageColor });
             route.polyline.setTooltipContent(`<b>[${route.signageText}] ${route.name}</b> (${route.type})<br>Jam Ops: ${route.startTime}-${route.endTime}`);
@@ -7978,7 +8058,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
 
             filtered.forEach(model => {
                 const isTrainModel = model.category === 'TRAIN';
-                const badgeClass = model.category === 'MIKROTRANS' ? 'badge-mikro' : (model.category === 'TRANSUM' ? 'badge-transum' : (model.category === 'AKDP' ? 'badge-akdp' : 'badge-akap'));
+                const badgeClass = model.category === 'MIKROTRANS' ? 'badge-mikro' : (model.category === 'TRANSUM' ? 'badge-transum' : (model.category === 'AKDP' ? 'badge-akdp' : (model.category === 'PERINTIS' ? 'badge-perintis' : 'badge-akap')));
                 const targetLinesList = isTrainModel ? (gameState.trainLines || []) : gameState.routes;
                 let routeOptions = targetLinesList.map(r => {
                     if (isTrainModel) {
@@ -8507,7 +8587,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                 const p = (r.paxToday || 0) + r.assignedBuses.reduce((s, b) => s + b.onboardPax.reduce((x, k) => x + k.count, 0), 0);
                 const rv = r.revToday || 0;
                 if (r.type === 'MIKROTRANS') { feederPax += p; feederRev += rv; }
-                else if (r.type === 'AKAP' || r.type === 'AKDP') { akapAkdpPax += p; akapAkdpRev += rv; }
+                else if (r.type === 'AKAP' || r.type === 'AKDP' || r.type === 'PERINTIS') { akapAkdpPax += p; akapAkdpRev += rv; }
                 else { brtPax += p; brtRev += rv; }
             });
 
@@ -8645,7 +8725,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
 
         function getTodayFinancialTotals() {
             const ft = gameState.financeToday;
-            const totalIn = (ft.ticketRev || 0) + (ft.subsidyTicketRev || 0) + (ft.dailyGrantRev || 0);
+            const totalIn = (ft.ticketRev || 0) + (ft.subsidyTicketRev || 0) + (ft.dailyGrantRev || 0) + (ft.slotRev || 0);
             const _ox = getModeConfig().opexMult;
             const estMaint = gameState.buses.reduce((acc, b) => acc + Math.round(b.model.dailyMaint * _ox), 0)
                 + (gameState.trains || []).reduce((acc, t) => acc + Math.round((t.dailyMaint || (t.model && t.model.baseMaint) || 0) * _ox), 0)
@@ -8700,6 +8780,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                         <tbody>
                             <tr><td>🎫 Pendapatan Tiket Penumpang</td><td style="color:#4ade80;">Pemasukan</td><td style="text-align:right; color:#4ade80; font-weight:700;">+Rp ${Math.round(ft.ticketRev || 0).toLocaleString('id-ID')}</td></tr>
                             ${(ft.integDisc || 0) > 0 ? `<tr><td>🔗 Potongan Tarif Integrasi (sudah terhitung di tiket)</td><td style="color:#a78bfa;">Info</td><td style="text-align:right; color:#a78bfa;">-Rp ${Math.round(ft.integDisc).toLocaleString('id-ID')}</td></tr>` : ''}
+                            ${(ft.slotRev || 0) > 0 ? `<tr><td>🌐 Biaya Slot Maskapai Asing</td><td style="color:#4ade80;">Pemasukan</td><td style="text-align:right; color:#4ade80; font-weight:700;">+Rp ${Math.round(ft.slotRev).toLocaleString('id-ID')}</td></tr>` : ''}
                             <tr><td>🏛️ Tambahan Subsidi Tiket Pemda</td><td style="color:#4ade80;">Subsidi</td><td style="text-align:right; color:#4ade80; font-weight:700;">+Rp ${Math.round(ft.subsidyTicketRev || 0).toLocaleString('id-ID')}</td></tr>
                             <tr><td>🏆 Hibah Operasional Harian Pemda</td><td style="color:#facc15;">Subsidi</td><td style="text-align:right; color:#facc15; font-weight:700;">+Rp ${Math.round(tot.estGrant).toLocaleString('id-ID')}</td></tr>
                             <tr><td>⛽ Biaya Bahan Bakar (BBM Armada)</td><td style="color:#f87171;">Pengeluaran</td><td style="text-align:right; color:#f87171;">-Rp ${Math.round(ft.fuelExpense || 0).toLocaleString('id-ID')}</td></tr>
@@ -8921,8 +9002,9 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
             if (bandSetting.targetUnits <= 0 || bandSetting.headwayMin >= 999) {
                 return 0;
             }
+            if (route.dispatchMode === 'FIXED') return Math.max(1, bandSetting.targetUnits);
             const stopsOnly = route.nodes.filter(n => n.type === 'STOP');
-            const speedMap = { MIKROTRANS: 38, TRANSUM: 42, AKDP: 52, AKAP: 72 };
+            const speedMap = { MIKROTRANS: 38, TRANSUM: 42, AKDP: 52, AKAP: 72, PERINTIS: 42 };
             const avgSpeed = speedMap[route.type] || 45;
             const calc = calculateRequiredFleet(
                 parseFloat(route.distanceKm) || 5,
@@ -9285,6 +9367,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                     ticketRev: 0,
                     subsidyTicketRev: 0,
                     dailyGrantRev: 0,
+                    slotRev: 0,
                     fuelExpense: 0,
                     maintExpense: 0,
                     serviceExpense: 0,
@@ -11004,6 +11087,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                 html += `<div>Landasan <b>${Math.round(h.rwy.lengthKm * 1000)} m</b> (${runwayDesignator(brg).join('/')}) • Port Pesawat: <b>${h.terminal ? h.terminal.gates + ' gate' : 'belum'}</b> • Jalur penghubung: <b>${h.taxiway ? 'ada' : 'belum'}</b></div>`;
                 if (h.terminal) html += `<div>Gate terpakai: <b>${(h.gateOwners || []).filter(Boolean).length}/${h.terminal.gates}</b> • Landasan: <b>${h.rwyOwner ? 'sedang dipakai' : 'kosong'}</b></div>`;
                 if (h.terminal && !h.taxiway) html += `<button class="success" style="margin-top:6px;width:100%;" onclick="buildAirportTaxiway('${h.id}')">🛣️ Bangun Jalur Penghubung</button>`;
+                if (window.FI) html += FI.hubHtml(h);
             } else {
                 html += `<div>Dermaga: <b>${h.docks}</b> • Terpakai: <b>${(h.dockOwners || []).filter(Boolean).length}/${h.docks}</b></div>`;
             }
@@ -11207,7 +11291,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                         const _ig = (entry.xf && typeof integFare === 'function') ? integFare(_fb, entry.xf, integRouteCls(bus.route)) : null;
                         const baseTicketRev = Math.round(boardingCount * (_ig ? _ig.fare : _fb));
                         if (_ig && _ig.disc > 0) integNote(boardingCount, _ig.disc, 'BUS', bus.route);
-                        const subsidyAddRev = Math.round(baseTicketRev * ((gameState.subsidyStats.ticketSubsidyPct || 0) / 100));
+                        const subsidyAddRev = Math.round(baseTicketRev * (((gameState.subsidyStats.ticketSubsidyPct || 0) + (bus.route.type === 'PERINTIS' ? 60 : 0)) / 100));   // PERINTIS: +60% PSO angkutan perintis
                         const ticketRev = baseTicketRev + subsidyAddRev;
                         gameState.money += ticketRev;
                         gameState.passengers += boardingCount;
@@ -11358,9 +11442,9 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
             armada: { type: 'bus', view: 'buy', group: 'ALL' }
         };
         const HUB_TYPES = [['bus', '🚌 Bus'], ['train', '🚆 Kereta'], ['plane', '✈️🚢 Udara & Laut']];
-        const BUS_GROUPS = [['ALL', 'Semua'], ['MIKROTRANS', 'Mikrotrans'], ['TRANSUM', 'Transum'], ['AKDP', 'AKDP'], ['AKAP', 'AKAP']];
+        const BUS_GROUPS = [['ALL', 'Semua'], ['MIKROTRANS', 'Mikrotrans'], ['TRANSUM', 'Transum'], ['AKDP', 'AKDP'], ['AKAP', 'AKAP'], ['PERINTIS', 'Perintis']];
         // Filter dealer armada bus: ditambah "Transjakarta" (hanya untuk katalog, bukan jenis trayek)
-        const ARMADA_BUS_GROUPS = [['ALL', 'Semua'], ['MIKROTRANS', 'Mikrotrans'], ['TRANSUM', 'Transum'], ['TRANSJAKARTA', 'Transjakarta'], ['AKDP', 'AKDP'], ['AKAP', 'AKAP']];
+        const ARMADA_BUS_GROUPS = [['ALL', 'Semua'], ['MIKROTRANS', 'Mikrotrans'], ['TRANSUM', 'Transum'], ['TRANSJAKARTA', 'Transjakarta'], ['AKDP', 'AKDP'], ['AKAP', 'AKAP'], ['PERINTIS', 'Perintis']];
         const TRAIN_GROUPS = [['ALL', 'Semua'], ['KRL', 'KRL / Komuter'], ['MRT', 'MRT'], ['LRT', 'LRT'], ['TREM', 'Trem'], ['KA_LOKAL', 'KA Lokal'], ['KA_JARAK_JAUH', 'KA Jarak Jauh'], ['HSR', 'Whoosh (HSR)']];
         const TRAIN_SVC_LABEL = { KRL: 'KRL / Komuter', MRT: 'MRT', LRT: 'LRT', MRT_LRT: 'MRT / LRT', TREM: 'Trem', KA_LOKAL: 'KA Lokal', KA_JARAK_JAUH: 'KA Jarak Jauh', HSR: 'Whoosh (HSR)' };
         let hubCur = { hub: 'trayek', panel: 'routes' };
