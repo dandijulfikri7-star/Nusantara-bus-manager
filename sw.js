@@ -2,7 +2,7 @@
    - File game: saat online ambil terbaru, tetapi sinyal lemah (>1,8 dtk) langsung pakai salinan tersimpan.
    - Potongan peta, font peta, ikon: cache-first (alamatnya berversi, tidak berubah) -> tidak menunggu jaringan.
    - Cache peta TIDAK ikut terhapus saat versi game naik (unduhan peta pengguna aman). */
-const VERSION = 'nt-v74';
+const VERSION = 'nt-v75';
 const SHELL_CACHE = VERSION + '-shell';
 const TILE_CACHE = 'nt-tiles', IMG_CACHE = 'nt-img', LIB_CACHE = 'nt-lib', STYLE_CACHE = 'nt-style';
 const SHELL = [
@@ -20,6 +20,7 @@ const SHELL = [
     './js/43-jalan-baru.js',
     './js/44-jalan-offline.js',
     './js/45-armada-kelompok.js',
+    './js/46-intro.js',
   './js/maplibre-gl.js', './css/maplibre-gl.css'
 ];
 const LIBS = ['https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js', 'https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css'];
@@ -168,6 +169,7 @@ const TILE_EXT = /\.(pbf|mvt|png|jpe?g|webp)$/i;
 self.addEventListener('fetch', e => {
   const req = e.request;
   if (req.method !== 'GET') return; // Overpass/OSRM POST tetap online
+  if (req.headers.has('range')) return; // video/audio: biarkan browser yang mengurus
   const u = new URL(req.url);
   if (u.origin === location.origin) return e.respondWith(networkFirst(req));
   if (/server\.arcgisonline\.com/.test(u.host)) return e.respondWith(cacheFirst(req, TILE_CACHE, LIMITS.tiles));   // citra satelit (alamat berversi per tile)
