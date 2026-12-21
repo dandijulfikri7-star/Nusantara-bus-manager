@@ -35,7 +35,7 @@
             v.src = s.video; return;
         }
         if (!s.img) return res(s);
-        const im = new Image(); im.onload = () => { s.el = im; res(s); }; im.onerror = () => res(null); im.src = s.img;
+        const im = new Image(); const to = setTimeout(() => res(null), 5000); im.onload = () => { clearTimeout(to); s.el = im; res(s); }; im.onerror = () => { clearTimeout(to); res(null); }; im.src = s.img;
     });
     Promise.all(SLIDES.map(load)).then(list => {
         const ok = list.filter(s => s && (s.el || s.vid || s.title));
