@@ -9385,6 +9385,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                     totalDailyMaint += Math.round(meta.dailyUpkeep * opexMult);
                 });
                 totalDailyMaint += (typeof stationBuildingsDailyUpkeep === 'function') ? stationBuildingsDailyUpkeep() : 0;
+                totalDailyMaint += (typeof customRoadsDailyUpkeep === 'function') ? customRoadsDailyUpkeep() : 0;
                 settleCitySubsidyDaily();
                 // Hibah dibatasi: maksimal 40% dari biaya operasional hari itu (BBM + perawatan), tidak jadi uang gratis
                 const grantCap = Math.round(0.4 * ((gameState.financeToday.fuelExpense || 0) + (gameState.financeToday.maintExpense || 0) + totalDailyMaint));

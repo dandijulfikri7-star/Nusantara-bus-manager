@@ -10,8 +10,8 @@
   // peta (tile/style/font) ditangani service worker, bukan di sini
   const SKIP = /(^|\.)(openfreemap\.org|tile\.openstreetmap\.org|unpkg\.com|fonts\.googleapis\.com|fonts\.gstatic\.com|upload\.wikimedia\.org)$/;
   const HOST_CFG = [
-    [/overpass|kumi\.systems|mail\.ru|private\.coffee/, { timeout: 14000, par: 2 }],
-    [/router\.project-osrm\.org/, { timeout: 6000, par: 3 }],
+    [/overpass|kumi\.systems|mail\.ru|private\.coffee/, { timeout: 45000, par: 2 }],
+    [/router\.project-osrm\.org|routing\.openstreetmap\.de/, { timeout: 6000, par: 3 }],
     [/nominatim/, { timeout: 4000, par: 2 }],
     [/brouter/, { timeout: 7000, par: 1 }],
     [/wikimedia|commons/, { timeout: 9000, par: 3 }]
