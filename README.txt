@@ -1,3 +1,39 @@
+FASE 2aq - ARMADA SAYA DIKELOMPOKKAN
+- Tab Armada > Armada Saya (bus & kereta): dikelompokkan per Depo/Pool (default), Trayek/Lini, atau Jenis. Bisa dilipat, dicari, "Servis grup", "Pindahkan semua ke depo" (bus).
+- Service worker nt-v74.
+
+FASE 2ap - JALAN OFFLINE (tombol "🛣️ Jalan Offline" di bar atas)
+- Unduh data jalan per wilayah (Jabodetabek, Banten, Bandung Raya, Cirebon, Seluruh Barat Jawa) dari Overpass.
+  "Utama" = jalan arteri/kolektor (kecil, cepat). "Lengkap" = ditambah jalan lingkungan (besar, lama).
+- Unduhan jalan di latar belakang: tekan "Sembunyikan", muncul chip kecil di kiri bawah (ketuk untuk membuka lagi).
+  Bisa dijeda/dibatalkan/dilanjutkan; berhenti sendiri bila aplikasi di latar belakang.
+- "Simpan ke file" (.ntroad) dan "Muat dari file" (.ntroad atau JSON Overpass).
+- Router lokal memahami jalan satu arah. Pilihan sumber rute: OSRM dulu (cadangan lokal) atau Lokal dulu.
+- Service worker nt-v73.
+
+=== Fase 2ao: Bangun Jalan Baru + pencari rute lebih tangguh ===
+- Tab Bangun (paling atas): kartu "Bangun Jalan Baru" -> Dua Arah / Satu Arah. Ketuk titik di peta, ujung menempel ke jalan terdekat, tekan Selesai. Biaya per km + pemeliharaan harian.
+- Rute bus otomatis memakai jalan buatan bila lebih pendek (satu arah hanya searah panah). Rute lama: tekan "Hitung ulang rute bus".
+- Pencari rute: server cadangan (routing.openstreetmap.de), cache per ruas di IndexedDB (nt_osrm_cache), ruas yang gagal tidak lagi merusak seluruh rute, peringatan bila ada garis lurus.
+- Save: field customRoads. File baru js/43-jalan-baru.js; diubah: js/02-game-inti.js (pemeliharaan harian), js/00-sinyal-lemah.js, index.html, sw.js (nt-v72).
+
+=== Fase 2an: Konversi jenis lini ===
+- Tombol "🔄 Konversi" di Info Rute lini kereta: ubah lini (rel + stasiun + jenis layanan) ke KRL/KA, LRT, MRT, Trem atau Kereta Cepat sekaligus.
+- Elevasi otomatis: ke LRT -> layang (+1); ke MRT -> permukaan jadi bawah tanah (-1); ke Trem -> permukaan (0); ke KA/Kereta Cepat -> tetap.
+- Kereta lama di lini dijual otomatis (70% nilai). Biaya = biaya bangun jenis baru - 70% nilai rel/stasiun lama. Ada pratinjau sebelum konfirmasi.
+- Lini yang berbagi rel/stasiun ikut dikonversi satu paket (maks 8 lini). Stasiun yang juga dipakai lini jenis lain: konversi ditolak (tahap 2).
+- File baru js/42-konversi-lini.js; diubah: js/02-game-inti.js (tombol), index.html, sw.js (nt-v71).
+
+=== Fase 2am: Perbaikan save tidak bisa dimuat ===
+- (revisi 4) Panel Bandara Internasional: jadwal datang diberi tanda ✓ (sudah lewat) dan ▶ berikutnya, plus status pesawat yang sedang ada (terbang mendekat, mendarat, parkir di gate, lepas landas). File: js/41-penerbangan-internasional.js, sw.js (nt-v70).
+- (revisi 3) Maskapai asing yang baru dikontrak kini mengirim penerbangan perdana beberapa menit game kemudian (sebelumnya menunggu jadwal pagi), dan muncul notifikasi tiap pesawat asing mulai mendekat. File: js/41-penerbangan-internasional.js, sw.js (nt-v69).
+- (revisi 2) Notifikasi tertutup layar awal (z-index toast 3500 < layar awal 9999) sehingga tombol Lanjutkan tampak tidak merespons; kini z-index 10050. Bila hanya penanda save yang tersisa, layar awal menampilkan peringatan & menyembunyikan tombol. File: css/style.css, js/02-game-inti.js, sw.js (nt-v68).
+- (revisi) 'Lanjutkan Save Terakhir' gagal pada save besar: penanda ringan di localStorage ditulis SEBELUM data lengkap di IndexedDB selesai (hilang bila game ditutup/gagal). Kini ditulis sesudahnya; tombol juga mencoba baca ulang IndexedDB. File: js/00-penyimpanan.js, js/02-game-inti.js, sw.js (nt-v67).
+- Pemuatan save kini toleran: satu halte/trayek/bus/rel/stasiun/lini/kereta/bandara yang datanya bermasalah dilewati, bukan membatalkan seluruh save.
+- Bagian yang dilewati dilaporkan lewat notifikasi "Save dimuat, tetapi N bagian dilewati: ..." (juga di console).
+- Pesan gagal muat kini menampilkan penyebab asli (sebelumnya hanya "Data save rusak atau tidak kompatibel").
+- File berubah: js/02-game-inti.js, sw.js (cache nt-v66). Unggah SEMUA isi zip, buka game saat online sekali agar service worker baru aktif.
+
 === Fase 2al: Bandara Internasional + slot maskapai asing ===
 - Bandara buatan pemain (terminal + jalur penghubung selesai) bisa di-upgrade ke Internasional dari panel bandara. Biaya Rp 3 M + Rp 400 jt/gate (diskon 40% bila dalam 8 km dari bandara internasional dunia nyata di peta), plus biaya perawatan harian.
 - Pilih maskapai asing (11 kota: Singapura, Kuala Lumpur, Bangkok, Hong Kong, Seoul, Beijing, Tokyo, Sydney, Jeddah, Dubai, Istanbul). Jumlah kontrak maksimum = gate / 2; maskapai badan lebar butuh landasan panjang (terkunci bila kurang).

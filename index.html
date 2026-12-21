@@ -150,6 +150,7 @@
                 <button class="secondary" onclick="openSaveLoadModal()" title="Kelola Save Slot & Ekspor/Impor">📂</button>
                 <button class="secondary" onclick="ntUpdateGame()" title="Unduh versi game terbaru saat online (progres tidak berubah)">🔄 Perbarui Game</button>
                 <button class="secondary" id="btn-dl-map" onclick="ntDownloadMapArea()" title="Simpan peta area yang sedang tampil agar bisa dipakai tanpa internet">🗺️ Peta Offline</button>
+                <button class="secondary" id="btn-jalan-offline" onclick="RoadPack.openPanel()" title="Simpan data jalan di perangkat (rute tanpa server, bisa offline)">🛣️ Jalan Offline</button>
                 <button onclick="resetCamera()" title="Kembali ke posisi awal">🎯</button>
                 <button class="secondary" onclick="togglePotentialHeat()" id="btn-potensi" title="Peta potensi penumpang berdasarkan jumlah penduduk tiap wilayah">🔥 Potensi</button>
                 <button class="secondary" onclick="openRegionDataModal()" id="btn-regiondata" title="Data penduduk & pengguna transportasi per wilayah dan nasional">📊 Data Wilayah</button>
@@ -1426,5 +1427,8 @@ function ntLoad(file, fn) {
     <script src="js/40-jadwal-tetap.js"></script>
     <script src="js/41-penerbangan-internasional.js"></script>
     <script src="js/42-konversi-lini.js"></script>
+    <script src="js/43-jalan-baru.js"></script>
+    <script src="js/44-jalan-offline.js"></script>
+    <script src="js/45-armada-kelompok.js"></script>
 </body>
 </html>
