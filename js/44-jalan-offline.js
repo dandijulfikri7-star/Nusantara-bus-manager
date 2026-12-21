@@ -17,8 +17,7 @@
     const MAX_CELLS_GRAPH = 150;
     const MIRRORS = [
         'https://overpass-api.de/api/interpreter',
-        'https://overpass.kumi.systems/api/interpreter',
-        'https://overpass.private.coffee/api/interpreter',
+                'https://overpass.private.coffee/api/interpreter',
         'https://lz4.overpass-api.de/api/interpreter',
         'https://maps.mail.ru/osm/tools/overpass/api/interpreter'
     ];
@@ -176,29 +175,36 @@
         return blocks;
     }
 
+    const host = (u) => u.split('/')[2];
     async function overpass(query, tries) {
-        let lastErr = '';
+        const errs = {};
         for (let t = 0; t < tries; t++) {
-            for (let m = 0; m < MIRRORS.length; m++) {
+            const good = (() => { try { return localStorage.getItem('nt_rp_mirror'); } catch (e) { return null; } })();
+            const order = MIRRORS.slice().sort((a, b) => (b === good) - (a === good));
+            for (const ep of order) {
                 if (job.cancel) return null;
                 while (job.paused && !job.cancel) await sleep(400);
                 while ((navigator.onLine === false || document.hidden) && !job.cancel) { job.msg = document.hidden ? 'Dijeda: aplikasi di latar belakang' : 'Menunggu sinyal…'; ui(); await sleep(1500); }
-                const ep = MIRRORS[(m + t) % MIRRORS.length];
+                const ac = new AbortController();
+                const to = setTimeout(() => ac.abort(), 90000);
                 try {
-                    const ac = new AbortController();
-                    const to = setTimeout(() => ac.abort(), 50000);
-                    const res = await fetch(ep, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' }, body: 'data=' + encodeURIComponent(query), signal: ac.signal });
-                    clearTimeout(to);
-                    if (res.status === 429) { lastErr = '429'; await sleep(4000); continue; }
-                    if (!res.ok) { lastErr = 'HTTP ' + res.status; continue; }
+                    job.msg = 'Meminta ke ' + host(ep) + '…'; ui();
+                    const res = await fetch(ep, { method: 'POST', body: new URLSearchParams({ data: query }), referrerPolicy: 'strict-origin-when-cross-origin', signal: ac.signal });
+                    if (res.status === 429) { errs[host(ep)] = 'terlalu sering (429)'; await sleep(4000); continue; }
+                    if (res.status === 406 || res.status === 403) { errs[host(ep)] = 'ditolak server (' + res.status + ')'; continue; }
+                    if (!res.ok) { errs[host(ep)] = 'HTTP ' + res.status; continue; }
                     const data = await res.json();
-                    if (data && data.remark && /error|timed out|out of memory/i.test(data.remark)) { lastErr = 'remark'; continue; }
-                    if (data && Array.isArray(data.elements)) return data;
-                } catch (e) { lastErr = String(e && e.message || e); await sleep(600); }
+                    if (data && data.remark && /error|timed out|out of memory/i.test(data.remark)) { errs[host(ep)] = 'server kewalahan'; continue; }
+                    if (data && Array.isArray(data.elements)) { try { localStorage.setItem('nt_rp_mirror', ep); } catch (e) { } job.msg = ''; return data; }
+                } catch (e) {
+                    errs[host(ep)] = e && e.name === 'AbortError' ? 'lewat 90 detik (sinyal lambat)' : 'tidak bisa terhubung';
+                    await sleep(600);
+                } finally { clearTimeout(to); }
             }
-            await sleep(2500 * (t + 1));
+            if (t + 1 < tries) await sleep(2500 * (t + 1));
         }
-        job.msg = 'Server gagal: ' + lastErr;
+        job.lastErr = Object.entries(errs).map(([h, m]) => h + ': ' + m).join(' • ');
+        job.msg = 'Gagal. ' + job.lastErr;
         return null;
     }
     function bboxStr(b) { return b.s.toFixed(5) + ',' + b.w.toFixed(5) + ',' + b.n.toFixed(5) + ',' + b.e.toFixed(5); }
@@ -248,6 +254,7 @@
         try { localStorage.setItem(JOB_KEY, JSON.stringify({ id: region.id, detail })); } catch (e) { }
         try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch (e) { }
         const blocks = planBlocks(region, detail);
+        let streak = 0; job.lastErr = '';
         job.total = blocks.length; job.done = 0;
         ui();
         let buffer = [];
@@ -258,11 +265,12 @@
                 job.cur = 'sel ' + b.iy + ',' + b.ix; ui();
                 const out = await fetchBlock(b, detail);
                 if (job.cancel) break;
-                if (!out) job.failed++;
-                else { buffer.push(...out); }
+                if (!out) { job.failed++; streak++; }
+                else { streak = 0; buffer.push(...out); }
                 job.done++;
                 if (buffer.length >= 6) await flush();
                 ui();
+                if (streak >= 3) break;
                 await sleep(GAP_MS);
             }
             await flush();
@@ -272,7 +280,9 @@
         }
         const wasCancel = job.cancel;
         job.running = false; job.active = false;
-        if (!wasCancel) {
+        if (streak >= 3) {
+            alert('Unduhan jalan dihentikan: 3 blok gagal berturut-turut.\n\n' + job.lastErr + '\n\nData yang sudah masuk tetap tersimpan. Coba lagi nanti / ganti jaringan.');
+        } else if (!wasCancel) {
             try { localStorage.removeItem(JOB_KEY); } catch (e) { }
             toast(job.failed ? `🛣️ Unduhan jalan ${region.name} selesai, ${job.failed} blok gagal — tekan Unduh lagi untuk mengulang.` : `✅ Jalan offline ${region.name} selesai diunduh!`);
         } else { try { localStorage.removeItem(JOB_KEY); } catch (e) { } toast('Unduhan jalan dibatalkan (data yang sudah masuk tetap tersimpan).'); }
@@ -482,6 +492,20 @@
     }
 
     // ------------------------------------------------------------------ berkas
+    async function waysIn(box) {      // dipakai pembangun jalan untuk magnet tanpa internet
+        const a = cellIdx(box.s, box.w), b = cellIdx(box.n, box.e), out = [];
+        for (let iy = a[0]; iy <= b[0]; iy++) for (let ix = a[1]; ix <= b[1]; ix++) {
+            const m = idx.get(ckey(iy, ix));
+            if (!m || m.d < 2) return [];          // hanya bila data LENGKAP tersedia
+            const buf = await getCell(ckey(iy, ix)); if (!buf) return [];
+            decodeWays(buf).forEach(w => {
+                const c = []; let inside = false;
+                for (let i = 0; i < w.n; i++) { const p = [w.a[w.off + i * 2] / 1e6, w.a[w.off + i * 2 + 1] / 1e6]; c.push(p); if (p[0] >= box.s && p[0] <= box.n && p[1] >= box.w && p[1] <= box.e) inside = true; }
+                if (inside) out.push(c);
+            });
+        }
+        return out;
+    }
     function pickRegionKeys(r) {
         const c = regionCells(r), out = [];
         for (let iy = c.iy0; iy <= c.iy1; iy++) for (let ix = c.ix0; ix <= c.ix1; ix++) { const k = ckey(iy, ix); if (idx.has(k)) out.push(k); }
@@ -656,7 +680,7 @@
 
     g.RoadPack = {
         openPanel, hide, download, pause, stop, remove, exportRegion: (id) => exportRegion(byId(id)),
-        importFile, leg, covers, mode, setMode, job, PRESETS,
+        importFile, leg, covers, waysIn, mode, setMode, job, PRESETS,
         _idx: idx, _putCells: putCells, _encode: encodeWays, _parseWay: parseWay, _ready: null
     };
     g.RoadPack._ready = loadIdx().then(() => {

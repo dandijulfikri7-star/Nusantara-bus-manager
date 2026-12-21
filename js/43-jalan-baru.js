@@ -195,112 +195,160 @@
         try { const km = roads.reduce((s, r) => s + r.lenKm, 0); return Math.round(km * MAINT_PER_KM * getModeConfig().opexMult); } catch (e) { return 0; }
     };
 
-    // ---------- gambar ----------
-    let tool = null;      // {pts:[], oneWay, layers:[]}
+    // ---------- gambar (ketuk-ketuk seperti jalur kereta, dengan magnet ke jalan asli & jalan buatan) ----------
+    let tool = null;      // {pts, snaps, oneWay, magnet, layers}
+    let ways = [], wayLayer = null, wayState = '', waySeq = 0, wayBox = null, dragAt = 0;
+    const MAGNET_PX = 26;
+    const HW = 'motorway|motorway_link|trunk|trunk_link|primary|primary_link|secondary|secondary_link|tertiary|tertiary_link|unclassified|residential|living_street|service|road|busway';
     function otherModeActive() {
         const s = gameState || {};
         return !!(s.isBulldozeMode || s.isBuildingRoute || s.isRailBuilderActive || s.isBuildingRail || s.airSeaTool || s.isPlacingDepot || s.placingRailInfraMode);
     }
-    function snapEnd(p) {
-        // 1) ujung jalan buatan lain  2) jalan peta (garis biru Overpass)
-        let best = null, bd = SNAP_M;
-        roads.forEach(r => [r.coords[0], r.coords[r.coords.length - 1]].forEach(e => { const d = hav(e, p) * 1000; if (d < bd) { bd = d; best = e; } }));
-        if (best) return { p: [...best], snapped: true };
-        try {
-            const q = snapCoordsToBlueRoad(p);
-            if (q && (q[0] !== p[0] || q[1] !== p[1])) return { p: q, snapped: true };
-        } catch (e) { }
-        return { p, snapped: false };
+    // muat SEMUA kelas jalan di layar: dari Jalan Offline bila ada, kalau tidak dari server
+    async function loadWays(force) {
+        if (!tool || !map) return;
+        if (map.getZoom() < 15) { wayState = 'zoom'; updateBar(); return; }
+        const b = map.getBounds(), box = { s: b.getSouth(), w: b.getWest(), n: b.getNorth(), e: b.getEast() };
+        if (!force && wayBox && box.s >= wayBox.s && box.n <= wayBox.n && box.w >= wayBox.w && box.e <= wayBox.e) { if (wayState === 'zoom') { wayState = 'ok'; updateBar(); } return; }
+        const py = (box.n - box.s) * 0.3, px = (box.e - box.w) * 0.3;
+        const big = { s: box.s - py, w: box.w - px, n: box.n + py, e: box.e + px };
+        const seq = ++waySeq; wayState = 'load'; updateBar();
+        let list = [];
+        try { if (g.RoadPack) list = await g.RoadPack.waysIn(big); } catch (e) { }
+        if (!list.length) {
+            const q = `[out:json][timeout:20];way["highway"~"^(${HW})$"](${[big.s, big.w, big.n, big.e].map(v => v.toFixed(5)).join(',')});out geom qt;`;
+            for (const ep of ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter']) {
+                try {
+                    const ac = new AbortController(), to = setTimeout(() => ac.abort(), 20000);
+                    const res = await fetch(ep, { method: 'POST', body: new URLSearchParams({ data: q }), referrerPolicy: 'strict-origin-when-cross-origin', signal: ac.signal });
+                    const data = res.ok ? await res.json() : null; clearTimeout(to);
+                    if (data && data.elements) { list = data.elements.filter(x => x.geometry).map(x => x.geometry.map(p => [p.lat, p.lon])); break; }
+                } catch (e) { }
+                if (!tool || seq !== waySeq) return;
+            }
+        }
+        if (!tool || seq !== waySeq) return;
+        if (!list.length) { wayState = 'fail'; updateBar(); return; }
+        ways = list; wayBox = big; wayState = 'ok';
+        const lg = ensureLayer(); if (wayLayer) wayLayer.forEach(l => lg.removeLayer(l));
+        wayLayer = ways.map(c => L.polyline(c, { color: '#38bdf8', weight: 3, opacity: 0.55, interactive: false }).addTo(lg));
+        drawDraft();
+    }
+    function clearWays() { waySeq++; try { (wayLayer || []).forEach(l => layer.removeLayer(l)); } catch (e) { } wayLayer = null; ways = []; wayBox = null; wayState = ''; }
+    // magnet: 1) titik/ujung jalan buatan  2) badan jalan buatan  3) jalan asli (simpul, lalu badan ruas)
+    function snapPoint(p) {
+        if (!tool || !tool.magnet || !map) return { p, snapped: false };
+        const P = map.latLngToLayerPoint(L.latLng(p[0], p[1]));
+        const px = (q) => { const Q = map.latLngToLayerPoint(L.latLng(q[0], q[1])); return Math.hypot(Q.x - P.x, Q.y - P.y); };
+        const search = (lines, label, vertexPx) => {
+            let v = null, s = null;
+            lines.forEach(c => {
+                c.forEach(q => { const d = px(q); if (d <= vertexPx && (!v || d < v.d)) v = { d, p: q }; });
+                for (let i = 0; i < c.length - 1; i++) { const h = project(p, c[i], c[i + 1]); const d = px(h.q); if (d <= MAGNET_PX && (!s || d < s.d)) s = { d, p: h.q }; }
+            });
+            const hit = v || s;
+            return hit ? { p: [hit.p[0], hit.p[1]], snapped: true, to: label, d: hit.d } : null;
+        };
+        const own = search(roads.map(r => r.coords), 'jalan buatan', 20);
+        const real = search(ways, 'jalan asli', 16);
+        if (own && (!real || own.d <= real.d + 8)) return own;
+        return real || { p, snapped: false };
     }
     function toolStats() {
-        const pts = tool ? tool.pts : [];
-        const km = pathKm(pts);
+        const km = pathKm(tool ? tool.pts : []);
         return { km, cost: Math.round(km * COST_PER_KM()) };
     }
     function drawDraft() {
         const lg = ensureLayer(); if (!lg || !tool) return;
         (tool.layers || []).forEach(l => { try { lg.removeLayer(l); } catch (e) { } });
         tool.layers = [];
-        if (tool.pts.length >= 2) tool.layers.push(L.polyline(tool.pts, { color: '#f59e0b', weight: 6, opacity: 0.9, dashArray: '8 6', interactive: false }).addTo(lg));
+        if (tool.pts.length >= 2) tool.layers.push(L.polyline(tool.pts, { color: '#f59e0b', weight: 7, opacity: 0.95, interactive: false }).addTo(lg));
         tool.pts.forEach((p, i) => {
-            const end = i === 0 || i === tool.pts.length - 1;
-            const ok = !end || (i === 0 ? tool.snaps[0] : snapEnd(p).snapped);
-            tool.layers.push(dot(p, end ? (ok ? '#22c55e' : '#f97316') : '#fde68a', end ? 15 : 10).addTo(lg));
+            const c = tool.snaps[i] ? '#22c55e' : '#f97316';
+            const h = L.marker(p, { draggable: true, zIndexOffset: 1200, icon: L.divIcon({ className: 'jb-handle', iconSize: [30, 30], iconAnchor: [15, 15], html: `<div style="width:30px;height:30px;display:flex;align-items:center;justify-content:center"><div style="width:16px;height:16px;border-radius:50%;background:${c};border:3px solid #fff;box-shadow:0 0 4px #000a"></div></div>` }) }).addTo(lg);
+            h.on('dragend', () => {
+                if (!tool) return;
+                dragAt = Date.now();
+                const q = h.getLatLng(), s = snapPoint([q.lat, q.lng]);
+                tool.pts[i] = s.p; tool.snaps[i] = s.snapped; drawDraft();
+            });
+            tool.layers.push(h);
         });
         updateBar();
     }
     function updateBar() {
         const bar = document.getElementById('jb-bar'); if (!bar) return;
         if (!tool) { bar.style.display = 'none'; return; }
-        const s = toolStats();
-        const n = tool.pts.length;
-        const ends = n >= 2 ? [tool.snaps[0], snapEnd(tool.pts[n - 1]).snapped] : [];
-        const warn = n >= 2 && ends.some(x => !x) ? '<div style="color:#fbbf24;font-size:10.5px;margin-top:2px;">⚠️ Ujung oranye belum menempel ke jalan (zoom ≥ 12 agar garis jalan terdeteksi). Bus tetap bisa masuk lewat jalan terdekat.</div>' : '';
+        const s = toolStats(), n = tool.pts.length;
+        const info = { load: '⏳ Memuat jalan asli…', zoom: '🔍 Perbesar peta supaya bisa nempel ke jalan asli.', fail: '⚠️ Jalan asli gagal dimuat. Ketuk 🔄.', ok: '🧲 Ketuk dekat garis biru untuk menyambung.' }[wayState] || '';
+        const big = 'padding:9px 12px;font-size:15px;min-width:44px;';
         bar.style.display = 'block';
-        bar.innerHTML = `<div style="font-weight:700;color:#fde68a;">🛣️ Gambar Jalan ${tool.oneWay ? '(satu arah →)' : '(dua arah)'}</div>
-            <div style="font-size:11px;color:#cbd5e1;">${n} titik • ${s.km.toFixed(2)} km • <b style="color:#facc15">${rp(s.cost)}</b></div>${warn}
+        bar.innerHTML = `<div style="font-weight:700;color:#fde68a;">🛣️ ${n} titik • ${s.km.toFixed(2)} km • ${rp(s.cost)}</div>
+            <div style="font-size:11px;color:#cbd5e1;">${info}</div>
             <div style="display:flex;gap:6px;margin-top:6px;">
-                <button class="secondary" style="padding:5px 9px;font-size:11px;" onclick="JB.undo()">↩️ Undo</button>
-                <button class="success" style="padding:5px 9px;font-size:11px;" onclick="JB.finish()" ${n < 2 ? 'disabled' : ''}>✅ Selesai</button>
-                <button class="danger" style="padding:5px 9px;font-size:11px;" onclick="JB.cancel()">✖ Batal</button>
+                <button class="secondary" style="${big}font-size:11px" onclick="JB.oneWay()">${tool.oneWay ? '➤ Satu arah' : '↔ Dua arah'}</button>
+                <button class="secondary" style="${big}font-size:11px" onclick="JB.magnet()">🧲 ${tool.magnet ? 'ON' : 'OFF'}</button>
+                <button class="secondary" style="${big}" onclick="JB.reload()">🔄</button>
+            </div>
+            <div style="display:flex;gap:8px;margin-top:6px;justify-content:center;">
+                <button class="success" style="${big}flex:1" onclick="JB.finish()" ${n < 2 ? 'disabled' : ''}>✓</button>
+                <button class="secondary" style="${big}flex:1" onclick="JB.undo()">↩</button>
+                <button class="danger" style="${big}flex:1" onclick="JB.cancel()">✕</button>
             </div>`;
     }
     function ensureBar() {
         if (document.getElementById('jb-bar')) return;
         const b = document.createElement('div'); b.id = 'jb-bar';
-        b.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom,0px) + 150px);z-index:10020;background:rgba(15,23,42,.96);border:1px solid #f59e0b;border-radius:12px;padding:8px 12px;min-width:230px;max-width:92vw;display:none;box-shadow:0 6px 20px rgba(0,0,0,.5);font-size:12px;color:#e2e8f0;';
+        b.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom,0px) + 90px);z-index:10020;background:rgba(15,23,42,.96);border:1px solid #f59e0b;border-radius:12px;padding:8px 10px;width:min(300px,92vw);display:none;box-shadow:0 6px 20px rgba(0,0,0,.5);font-size:12px;color:#e2e8f0;';
         document.body.appendChild(b);
     }
     function onMapClick(e) {
-        if (!tool) return;
+        if (!tool || Date.now() - dragAt < 400) return;
         if (otherModeActive()) { cancel(true); return; }
-        const raw = [e.latlng.lat, e.latlng.lng];
-        const first = tool.pts.length === 0;
-        let p = raw, snapped = false;
-        if (first) { const s = snapEnd(raw); p = s.p; snapped = s.snapped; }   // titik tengah bebas; ujung akhir menempel saat Selesai
-        tool.pts.push(p); tool.snaps = tool.snaps || []; tool.snaps[tool.pts.length - 1] = snapped;
+        const s = snapPoint([e.latlng.lat, e.latlng.lng]);
+        tool.pts.push(s.p); tool.snaps.push(s.snapped);
         drawDraft();
+        if (s.snapped) toast('🧲 Menempel ke ' + s.to);
     }
     function hookMap() {
         if (typeof map === 'undefined' || !map || map.__jbHook) return;
         map.__jbHook = true;
         map.on('click', onMapClick);
-        map.on('moveend', () => { if (tool) { try { fetchBlueRoadOverlay(); } catch (e) { } } });
+        map.on('moveend', () => { if (tool) loadWays(); });
     }
     function start(oneWay) {
         if (typeof gameState === 'undefined' || !gameState || !gameState.region) { toast('Mulai permainan dulu.'); return; }
         if (otherModeActive()) { toast('Selesaikan / batalkan mode bangun lain dulu.'); return; }
         ensureBar(); hookMap(); ensureLayer();
-        tool = { pts: [], snaps: [], oneWay: !!oneWay, layers: [] };
-        try { fetchBlueRoadOverlay(); } catch (e) { }
+        tool = { pts: [], snaps: [], oneWay: !!oneWay, magnet: true, layers: [] };
         try { if (window.innerWidth <= 768 && typeof setPanelViewMode === 'function') setPanelViewMode('DOCK'); } catch (e) { }
-        drawDraft();
-        toast('🛣️ Ketuk peta untuk menambah titik jalan. Ujung jalan akan menempel ke jalan terdekat. Tekan ✅ Selesai bila sudah.');
+        if (g.ntSyncDrawMode) g.ntSyncDrawMode();
+        drawDraft(); loadWays(true);
         renderCard();
     }
     function undo() { if (!tool) return; tool.pts.pop(); tool.snaps.pop(); drawDraft(); }
+    function endTool() {
+        (tool.layers || []).forEach(l => { try { layer.removeLayer(l); } catch (e) { } });
+        tool = null; clearWays(); updateBar();
+        if (g.ntSyncDrawMode) g.ntSyncDrawMode();
+    }
     function cancel(silent) {
         if (!tool) return;
-        const lg = layer; (tool.layers || []).forEach(l => { try { lg && lg.removeLayer(l); } catch (e) { } });
-        tool = null; updateBar();
-        try { clearBlueRoadOverlay(); } catch (e) { }
+        endTool();
         if (!silent) toast('Gambar jalan dibatalkan.');
         renderCard();
     }
     function finish() {
         if (!tool || tool.pts.length < 2) { toast('Minimal 2 titik.'); return; }
-        const lastSnap = snapEnd(tool.pts[tool.pts.length - 1]); if (lastSnap.snapped) tool.pts[tool.pts.length - 1] = lastSnap.p;
         const s = toolStats();
-        if (s.km < 0.03) { toast('Jalan terlalu pendek.'); return; }
+        if (s.km < 0.02) { toast('Jalan terlalu pendek.'); return; }
         if (gameState.money < s.cost) { toast('💸 Kas tidak cukup. Butuh ' + rp(s.cost) + '.'); return; }
         const name = (document.getElementById('jb-name') || {}).value || ('Jalan ' + (roads.length + 1));
         gameState.money -= s.cost;
         try { gameState.financeToday.infraExpense += s.cost; } catch (e) { }
         const r = { id: 'jln_' + Date.now() + Math.floor(Math.random() * 900), name: name.trim() || ('Jalan ' + (roads.length + 1)), coords: tool.pts.map(p => [p[0], p[1]]), oneWay: tool.oneWay, lenKm: s.km, cost: s.cost };
-        (tool.layers || []).forEach(l => { try { layer.removeLayer(l); } catch (e) { } });
-        tool = null; updateBar();
+        endTool();
         roads.push(r); drawRoad(r);
-        try { clearBlueRoadOverlay(); } catch (e) { }
         try { updateHUD(); } catch (e) { }
         try { saveGameToLocalStorage(false); } catch (e) { }
         renderCard();
@@ -365,8 +413,7 @@
             <div style="font-size:10.5px;color:#94a3b8;line-height:1.4;">Buat jalan sendiri (mis. putar balik terminal). Rute bus otomatis memakainya bila lebih pendek. Biaya ±${rp(COST_PER_KM())}/km.</div>
             <input id="jb-name" placeholder="Nama jalan (opsional)" style="margin-top:6px;font-size:11px;" ${tool ? 'disabled' : ''}>
             <div style="display:flex;gap:6px;margin-top:6px;">
-                <button style="flex:1;font-size:11px;" onclick="JB.start(false)" ${tool ? 'disabled' : ''}>↔ Dua Arah</button>
-                <button style="flex:1;font-size:11px;" onclick="JB.start(true)" ${tool ? 'disabled' : ''}>➤ Satu Arah</button>
+                <button style="flex:1;font-size:11px;" onclick="JB.start(false)" ${tool ? 'disabled' : ''}>✏️ Gambar Jalan</button>
             </div>
             <button class="secondary" style="width:100%;margin-top:6px;font-size:11px;" onclick="JB.recalc()">🔄 Hitung ulang rute bus</button>
             ${roads.length ? `<div style="margin-top:8px;font-size:11px;color:#cbd5e1;">Jalan buatan (${roads.length}) • pemeliharaan ${rp(g.customRoadsDailyUpkeep())}/hari</div>${list}` : ''}`;
@@ -380,38 +427,73 @@
         renderCard();
     }
 
-    // ---------- pencari rute: gabungan OSRM + jalan buatan ----------
+    // ---------- jaringan jalan buatan (cabang & sambungan antar jalan) ----------
+    const WELD_M = 8;    // ujung/titik yang berjarak <= 8 m dari jalan buatan lain dianggap tersambung
+    function project(p, a, b) {
+        const k = Math.cos(p[0] * Math.PI / 180), vx = (b[1] - a[1]) * k, vy = b[0] - a[0], wx = (p[1] - a[1]) * k, wy = p[0] - a[0];
+        const L2 = vx * vx + vy * vy, t = L2 ? Math.max(0, Math.min(1, (wx * vx + wy * vy) / L2)) : 0;
+        const q = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+        return { q, t, m: hav(p, q) * 1000 };
+    }
+    function buildNet() {
+        const lines = roads.map(r => r.coords.map(p => [p[0], p[1]]));
+        // sisipkan simpul bersama: titik jalan A yang menempel di tengah ruas jalan B
+        lines.forEach((a, ai) => a.forEach((p, pi) => lines.forEach((b, bi) => {
+            if (ai === bi) return;
+            let best = null;
+            for (let i = 0; i < b.length - 1; i++) { const h = project(p, b[i], b[i + 1]); if (h.m <= WELD_M && (!best || h.m < best.m)) best = { m: h.m, i, q: h.q }; }
+            if (!best) return;
+            if (hav(p, b[best.i]) * 1000 <= WELD_M) a[pi] = b[best.i].slice();
+            else if (hav(p, b[best.i + 1]) * 1000 <= WELD_M) a[pi] = b[best.i + 1].slice();
+            else { b.splice(best.i + 1, 0, best.q); a[pi] = best.q.slice(); }
+        })));
+        const nodes = new Map(), ends = new Map();
+        const node = (p) => { const k = ptKey(p); if (!nodes.has(k)) nodes.set(k, { k, p, out: [] }); return nodes.get(k); };
+        lines.forEach((c, li) => {
+            for (let i = 0; i < c.length - 1; i++) {
+                const u = node(c[i]), v = node(c[i + 1]); if (u === v) continue;
+                const d = hav(c[i], c[i + 1]);
+                u.out.push({ to: v, d });
+                if (!roads[li].oneWay) v.out.push({ to: u, d });
+            }
+            [c[0], c[c.length - 1]].forEach(p => ends.set(ptKey(p), node(p)));
+        });
+        return { ends: [...ends.values()] };
+    }
+    function netPaths(from) {       // Dijkstra kecil (jalan buatan jumlahnya sedikit)
+        const dist = new Map([[from, 0]]), prev = new Map(), open = new Set([from]);
+        while (open.size) {
+            let u = null; open.forEach(n => { if (!u || dist.get(n) < dist.get(u)) u = n; });
+            open.delete(u);
+            u.out.forEach(e => { const d = dist.get(u) + e.d; if (!dist.has(e.to) || d < dist.get(e.to)) { dist.set(e.to, d); prev.set(e.to, u); open.add(e.to); } });
+        }
+        return { dist, path: (n) => { const c = []; for (let x = n; x; x = prev.get(x)) c.unshift(x.p); return c; } };
+    }
     async function routeWithRoads(pts, legs) {
         if (!roads.length) return legs;
-        const out = legs.slice();
+        const out = legs.slice(), net = buildNet();
+        const trips = net.ends.map(e => ({ e, t: netPaths(e) }));
         for (let i = 0; i < out.length; i++) {
             const a = pts[i], b = pts[i + 1], D = out[i].d;
             const cands = [];
-            roads.forEach(r => {
-                const f = r.coords, last = f.length - 1;
-                const opts = [{ e1: f[0], e2: f[last], mid: f, fwd: true }];
-                if (!r.oneWay) opts.push({ e1: f[last], e2: f[0], mid: f.slice().reverse(), fwd: false });
-                opts.forEach(o => {
-                    const lb = hav(a, o.e1) + r.lenKm + hav(o.e2, b);
-                    if (lb < D * 0.95) cands.push({ r, o, lb });
-                });
-            });
+            trips.forEach(({ e, t }) => net.ends.forEach(x => {
+                if (x === e || !t.dist.has(x)) return;
+                const len = t.dist.get(x), lb = hav(a, e.p) + len + hav(x.p, b);
+                if (lb < D * 0.95) cands.push({ e1: e.p, e2: x.p, len, lb, t, x });
+            }));
             if (!cands.length) continue;
-            cands.sort((x, y) => x.lb - y.lb);
+            cands.sort((p, q) => p.lb - q.lb);
             let best = null;
-            for (const c of cands.slice(0, 3)) {
+            for (const c of cands.slice(0, 5)) {
                 const zero = (p, q) => ({ d: 0, c: [p, q] });
                 const [L1, L2] = await Promise.all([
-                    hav(a, c.o.e1) < 0.005 ? zero(a, c.o.e1) : getLegs([a, c.o.e1]).then(x => x[0]),
-                    hav(c.o.e2, b) < 0.005 ? zero(c.o.e2, b) : getLegs([c.o.e2, b]).then(x => x[0])]);
+                    hav(a, c.e1) < 0.005 ? zero(a, c.e1) : getLegs([a, c.e1]).then(x => x[0]),
+                    hav(c.e2, b) < 0.005 ? zero(c.e2, b) : getLegs([c.e2, b]).then(x => x[0])]);
                 if (!L1 || !L2 || L1.approx || L2.approx) continue;
-                const total = L1.d + c.r.lenKm + L2.d;
+                const total = L1.d + c.len + L2.d;
                 if (!best || total < best.total) best = { total, L1, L2, c };
             }
-            if (best && best.total < D * 0.95) {
-                const coords = [...best.L1.c, ...best.c.o.mid, ...best.L2.c];
-                out[i] = { d: best.total, c: coords, via: best.c.r.id };
-            }
+            if (best && best.total < D * 0.95) out[i] = { d: best.total, c: [...best.L1.c, ...best.c.t.path(best.c.x), ...best.L2.c], via: 'jalan_buatan' };
         }
         return out;
     }
@@ -491,7 +573,7 @@
         }
     }
 
-    g.JB = { start, undo, cancel, finish, remove, flip, twoWay, focus, recalc: recalcAll, roads: () => roads, getLegs, routeWithRoads };
+    g.JB = { drawing: () => !!tool, oneWay: () => { if (tool) { tool.oneWay = !tool.oneWay; updateBar(); } }, magnet: () => { if (tool) { tool.magnet = !tool.magnet; updateBar(); } }, reload: () => loadWays(true), _route: routeWithRoads, _snap: snapPoint, start, undo, cancel, finish, remove, flip, twoWay, focus, recalc: recalcAll, roads: () => roads, getLegs, routeWithRoads };
 
     let tries = 0;
     (function wait() {

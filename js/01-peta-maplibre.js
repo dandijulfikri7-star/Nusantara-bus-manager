@@ -102,6 +102,7 @@
       const inner = this._inner;
       inner.className = (ic.className === undefined ? 'lf-div-icon' : ic.className) + (this.options.interactive === false ? '' : ' lf-marker');
       inner.innerHTML = ic.html || '';
+      if (this._el && this.options.interactive !== false) this._el.style.pointerEvents = /veh-real/.test(inner.className) ? 'none' : '';
       inner.style.width = g.size ? g.size[0] + 'px' : ''; inner.style.height = g.size ? g.size[1] + 'px' : '';
       if (this._gm) this._gm.setOffset(g.offset);
     }
@@ -120,6 +121,8 @@
       this._paint();
       el.addEventListener('click', ev => {
         if (this.options.interactive === false) return;
+        // mode gambar jalan: ketukan pada halte dsb. diteruskan ke peta
+        if (global.ntPassTap && global.ntPassTap(this._inner)) return;
         ev.stopPropagation();
         if (this._dragged) return;
         this.fire('click', { latlng: this._ll, originalEvent: ev, target: this, stopPropagation() {} });
@@ -586,7 +589,8 @@
         stopPropagation() { this._stopped = true; }
       };
       const hit = this._query(e.point, this._ptLayers(l => l.hasHandlers('click')));
-      if (hit) { hit.fire('click', ev); if (ev._stopped) return; }
+      // sedang menggambar lini bus / jalan: garis lini tidak menangkap ketukan
+      if (hit && !(global.ntDrawingLines && global.ntDrawingLines())) { hit.fire('click', ev); if (ev._stopped) return; }
       this.fire('click', ev);
     }
     _onHover(pt) {
