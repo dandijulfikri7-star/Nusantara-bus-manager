@@ -191,7 +191,7 @@
         const m = this._map;
         // ikon besar (armada skala asli) bisa masih terlihat walau titik tengahnya di luar layar
         const sz = this._icon.options.iconSize, big = sz && (Array.isArray(sz) ? sz[0] : sz.x) > 60;
-        if (!big && m && m._vb && !m._inVB(this._ll)) {
+        if (m && m._vb && !(big ? m._nearVB(this._ll, Array.isArray(sz) ? sz[0] : sz.x) : m._inVB(this._ll))) {
           if (this._off) this._stale = true; else { this._off = true; this._stale = false; this._gm.setLngLat([this._ll.lng, this._ll.lat]); }
         } else { this._off = false; this._stale = false; this._gm.setLngLat([this._ll.lng, this._ll.lat]); if (this._icDirty) { this._icDirty = false; this._paint(); } }
       }
@@ -599,6 +599,11 @@
       const clk = this._query(pt, this._ptLayers(l => l.hasHandlers('click')));
       if (!this._cursorLock) cv.style.cursor = clk ? 'pointer' : '';
       if (hit && hit._tip) { const r = cv.getBoundingClientRect(); tipShow(hit._tip, r.left + pt.x, r.top + pt.y); } else tipHide();
+    }
+    _nearVB(ll, px) {      // ikon besar: beri ruang selebar ikonnya sebelum dianggap di luar layar
+      const v = this._vb; if (!v) return true;
+      const d = px * 360 / (512 * Math.pow(2, this._gl.getZoom()));
+      return ll.lat >= v[0] - d && ll.lat <= v[2] + d && ll.lng >= v[1] - d && ll.lng <= v[3] + d;
     }
     _inVB(ll) { const v = this._vb; return !v || (ll.lat >= v[0] && ll.lat <= v[2] && ll.lng >= v[1] && ll.lng <= v[3]); }
     addLayer(l) { l._add(this); return this; }

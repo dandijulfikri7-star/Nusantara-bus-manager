@@ -30,7 +30,7 @@
     }
     let obs = null;
     function init() {
-        if (NT_DOCK_SHEETS) return;
+        if (!NT_DOCK_SHEETS) { sweep(); return; }   // fitur lembar mati: tidak perlu memantau seluruh halaman
         sweep();
         obs = new MutationObserver(sweep);
         obs.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });

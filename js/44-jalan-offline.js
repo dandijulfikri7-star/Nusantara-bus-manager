@@ -176,6 +176,18 @@
     }
 
     const host = (u) => u.split('/')[2];
+    // Di APK (Capacitor) permintaan dikirim lewat jalur native Android: tanpa batasan CORS & boleh memberi identitas aplikasi.
+    function ask(ep, query, signal, ms) {
+        const C = g.Capacitor;
+        if (C && C.isNativePlatform && C.isNativePlatform()) {
+            const o = { url: ep + '?data=' + encodeURIComponent(query), method: 'GET', headers: { 'User-Agent': 'NusantaraTransportTycoon/1.0', 'Accept': 'application/json' }, connectTimeout: 30000, readTimeout: ms };
+            const P = C.Plugins && C.Plugins.CapacitorHttp;
+            const run = P && P.request ? P.request(o) : C.nativePromise('CapacitorHttp', 'request', o);
+            return run.then(x => ({ status: x.status, ok: x.status >= 200 && x.status < 300, json: async () => typeof x.data === 'string' ? JSON.parse(x.data) : x.data }));
+        }
+        return fetch(ep, { method: 'POST', body: new URLSearchParams({ data: query }), referrerPolicy: 'strict-origin-when-cross-origin', signal });
+    }
+    g.ntOverpass = ask;
     async function overpass(query, tries) {
         const errs = {};
         for (let t = 0; t < tries; t++) {
@@ -189,7 +201,7 @@
                 const to = setTimeout(() => ac.abort(), 90000);
                 try {
                     job.msg = 'Meminta ke ' + host(ep) + '…'; ui();
-                    const res = await fetch(ep, { method: 'POST', body: new URLSearchParams({ data: query }), referrerPolicy: 'strict-origin-when-cross-origin', signal: ac.signal });
+                    const res = await ask(ep, query, ac.signal, 90000);
                     if (res.status === 429) { errs[host(ep)] = 'terlalu sering (429)'; await sleep(4000); continue; }
                     if (res.status === 406 || res.status === 403) { errs[host(ep)] = 'ditolak server (' + res.status + ')'; continue; }
                     if (!res.ok) { errs[host(ep)] = 'HTTP ' + res.status; continue; }
@@ -197,7 +209,7 @@
                     if (data && data.remark && /error|timed out|out of memory/i.test(data.remark)) { errs[host(ep)] = 'server kewalahan'; continue; }
                     if (data && Array.isArray(data.elements)) { try { localStorage.setItem('nt_rp_mirror', ep); } catch (e) { } job.msg = ''; return data; }
                 } catch (e) {
-                    errs[host(ep)] = e && e.name === 'AbortError' ? 'lewat 90 detik (sinyal lambat)' : 'tidak bisa terhubung';
+                    errs[host(ep)] = e && e.name === 'AbortError' ? 'lewat 90 detik (sinyal lambat)' : 'tidak bisa terhubung' + (e && e.message ? ' (' + String(e.message).slice(0, 60) + ')' : '');
                     await sleep(600);
                 } finally { clearTimeout(to); }
             }

@@ -8964,8 +8964,12 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
 
         function startGameLoop() {
             gameLoopStarted = true;
+            let restUntil = 0;
             setInterval(() => {
                 if (gameState.speed === 0) return;
+                // HP berat: setelah siklus yang lama, beri jeda sepanjang itu agar sentuhan & layar tetap jalan
+                const cycleStart = performance.now();
+                if (cycleStart < restUntil) return;
                 for (let step = 0; step < gameState.speed; step++) {
                     simulateTick();
                 }
@@ -8996,6 +9000,8 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                     refreshTrainInspector();
                     if (gameState.inspectingBusId) refreshBusInspectorContent();
                 }
+                const spent = performance.now() - cycleStart;
+                restUntil = spent > 40 ? performance.now() + Math.min(spent, 600) : 0;
             }, 100);
         }
 

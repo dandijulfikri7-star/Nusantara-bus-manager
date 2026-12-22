@@ -220,7 +220,7 @@
             for (const ep of ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter']) {
                 try {
                     const ac = new AbortController(), to = setTimeout(() => ac.abort(), 20000);
-                    const res = await fetch(ep, { method: 'POST', body: new URLSearchParams({ data: q }), referrerPolicy: 'strict-origin-when-cross-origin', signal: ac.signal });
+                    const res = await g.ntOverpass(ep, q, ac.signal, 20000);
                     const data = res.ok ? await res.json() : null; clearTimeout(to);
                     if (data && data.elements) { list = data.elements.filter(x => x.geometry).map(x => x.geometry.map(p => [p.lat, p.lon])); break; }
                 } catch (e) { }
