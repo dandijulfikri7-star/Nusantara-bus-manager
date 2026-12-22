@@ -2934,8 +2934,9 @@ function buildTrainDetailIcon(trainObj, line, zoom) {
             snappedRoadSegments = [];
         }
 
-        function snapCoordsToBlueRoad(coordsArray) {
+        function snapCoordsToBlueRoad(coordsArray, maxPx) {
             if (!map || snappedRoadSegments.length === 0) return coordsArray;
+            maxPx = maxPx || 16;   // dulu 35 px: di jalan tol yang rapat titik selalu tersedot ke garis biru
             const targetLatLng = L.latLng(coordsArray[0], coordsArray[1]);
             const targetPt = map.latLngToLayerPoint(targetLatLng);
             let bestDist = Infinity;
@@ -2947,7 +2948,7 @@ function buildTrainDetailIcon(trainObj, line, zoom) {
                     const p2 = map.latLngToLayerPoint(seg[i + 1]);
                     const closest = L.LineUtil.closestPointOnSegment(targetPt, p1, p2);
                     const dist = targetPt.distanceTo(closest);
-                    if (dist < bestDist && dist < 35) {
+                    if (dist < bestDist && dist < maxPx) {
                         bestDist = dist;
                         bestLatLng = map.layerPointToLatLng(closest);
                     }
@@ -6243,7 +6244,7 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
                     return;
                 }
 
-                const coords = snapCoordsToBlueRoad(rawCoords);
+                const coords = snapCoordsToBlueRoad(rawCoords, 22);
 
                 if (gameState.isPlacingDepot) {
                     await placeDepotAtCoords(coords);
@@ -6811,12 +6812,12 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                         });
                     });
                     viaMarker.on('drag', (ev) => {
-                        const snapped = snapCoordsToBlueRoad([ev.target.getLatLng().lat, ev.target.getLatLng().lng]);
+                        const snapped = snapCoordsToBlueRoad([ev.target.getLatLng().lat, ev.target.getLatLng().lng], 12);
                         nodes[i + 1].coords = snapped;
                         if (draftPolyline) draftPolyline.setLatLngs(nodes.map(n => n.coords));
                     });
                     viaMarker.on('dragend', async (ev) => {
-                        const snapped = snapCoordsToBlueRoad([ev.target.getLatLng().lat, ev.target.getLatLng().lng]);
+                        const snapped = snapCoordsToBlueRoad([ev.target.getLatLng().lat, ev.target.getLatLng().lng], 12);
                         nodes[i + 1].coords = snapped;
                         setTimeout(() => { isDraggingRouteNode = false; }, 80);
                         await redrawDraftMap(false);
@@ -6837,7 +6838,11 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
 
                 m.on('dragstart', () => { isDraggingRouteNode = true; });
                 m.on('dragend', async (ev) => {
-                    const snapped = snapCoordsToBlueRoad([ev.target.getLatLng().lat, ev.target.getLatLng().lng]);
+                    const dropped = [ev.target.getLatLng().lat, ev.target.getLatLng().lng];
+                    const dp = map.latLngToLayerPoint(L.latLng(dropped[0], dropped[1]));
+                    const nearOther = nodes.some((o, k) => k !== idx && o.coords && map.latLngToLayerPoint(L.latLng(o.coords[0], o.coords[1])).distanceTo(dp) < 22);
+                    // dilepas tepat di dekat titik lain / ujung rute: pertahankan posisi persis; selain itu magnet kecil (12 px)
+                    const snapped = nearOther ? dropped : snapCoordsToBlueRoad(dropped, 12);
                     node.coords = snapped;
                     if (node.type === 'STOP') {
                         node.nearbyPois = findNearbyWalkablePOIs(snapped);
@@ -12490,7 +12495,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
             }
 
             if (mode === 'ROAD_ALIGN') {
-                const roadSnapped = snapCoordsToBlueRoad(rawCoords);
+                const roadSnapped = snapCoordsToBlueRoad(rawCoords, 22);
                 return { coords: roadSnapped, snapped: true, bearingDeg: 0, lineRef: null, segIdx: -1 };
             }
 
