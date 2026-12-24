@@ -10330,7 +10330,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
             if (ap.terminal) {
                 // apron di depan gate
                 const T = ap.terminal.coords;
-                const gl0 = gateCoordsAt(ap, 0), gl1 = gateCoordsAt(ap, ap.terminal.gates - 1);
+                const gl0 = gateCoordsAt(ap, 0), gl1 = gateCoordsAt(ap, Math.min(20, ap.terminal.gates) - 1);
                 layers.push(L.polyline([gl0, gl1], { color: '#4b5563', weight: 26, opacity: 0.92, interactive: false }).addTo(map));
                 layers.push(L.polyline([gl0, gl1], { color: '#9ca3af', weight: 1, opacity: 0.8, dashArray: '3, 7', interactive: false }).addTo(map));
                 for (let i = 0; i < ap.terminal.gates; i++) {
@@ -10356,7 +10356,8 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
         function gateCoordsAt(ap, i) {
             const T = ap.terminal.coords, n = ap.terminal.gates;
             const dir = ap.taxiway ? airSeaBearing(ap.terminal.coords, ap.taxiway[1] || ap.rwy.a) + 90 : 0;
-            return airSeaPoint(T, 90, (i - (n - 1) / 2) * 0.032);
+            const row = Math.floor(i / 20), per = Math.min(20, n);
+            return airSeaPoint(airSeaPoint(T, 180, row * 0.06), 90, (i % 20 - (per - 1) / 2) * 0.032);
         }
 
         function buildAirportTerminal(coords, gates) {

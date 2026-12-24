@@ -9,7 +9,7 @@
     'use strict';
     const LEAD_MIN = 9;          // menit game: spawn sebelum jam mendarat
     const FAR_KM = 85;           // jarak titik muncul/hilang dari bandara
-    const MAX_FLIGHTS = 8;       // batas pesawat asing bersamaan (performa)
+    const MAX_FLIGHTS = 16;       // batas pesawat asing bersamaan (performa)
     const MIN_SEP = 25;          // jarak minimal antar kedatangan (menit)
     const AIRLINES = [
         { id: 'sq', code: 'SQ', op: 'Singapore Airlines', city: 'Singapura', to: [1.36, 103.99], name: 'Airbus A350-900', cap: 300, speed: 880, color: '#1e3a8a', rwy: 2.4, fee: 60e6 },
@@ -24,6 +24,7 @@
         { id: 'ek', code: 'EK', op: 'Emirates', city: 'Dubai', to: [25.25, 55.36], name: 'Boeing 777-300ER', cap: 354, speed: 890, color: '#ef4444', rwy: 2.8, fee: 86e6 },
         { id: 'tk', code: 'TK', op: 'Turkish Airlines', city: 'Istanbul', to: [41.26, 28.74], name: 'Airbus A330-300', cap: 289, speed: 870, color: '#dc2626', rwy: 2.6, fee: 66e6 }
     ];
+    "Bandar Seri Begawan,4.94,114.93,0;Manila,14.51,121.02,0;Ho Chi Minh,10.82,106.65,0;Hanoi,21.22,105.81,0;Phnom Penh,11.55,104.84,0;Vientiane,17.99,102.56,0;Yangon,16.91,96.13,0;Dili,-8.55,125.52,0;Hong Kong,22.31,113.91,1;Beijing,40.08,116.58,1;Shanghai,31.14,121.81,1;Guangzhou,23.39,113.30,1;Taipei,25.08,121.23,1;Seoul,37.46,126.44,1;Osaka,34.43,135.23,1;New Delhi,28.56,77.10,1;Mumbai,19.09,72.87,1;Kolombo,7.18,79.88,0;Dhaka,23.84,90.40,0;Kathmandu,27.70,85.36,0;Islamabad,33.55,72.83,1;Abu Dhabi,24.43,54.65,1;Riyadh,24.96,46.70,1;Jeddah,21.68,39.16,1;Muscat,23.59,58.28,1;Teheran,35.42,51.15,1;Kairo,30.12,31.41,1;Addis Ababa,8.98,38.80,1;Nairobi,-1.32,36.93,1;Johannesburg,-26.14,28.24,1;Casablanca,33.37,-7.59,1;Lagos,6.58,3.32,1;London,51.47,-0.45,1;Paris,49.01,2.55,1;Frankfurt,50.04,8.56,1;Berlin,52.36,13.50,1;Roma,41.80,12.25,1;Madrid,40.47,-3.56,1;Lisbon,38.77,-9.13,1;Zurich,47.46,8.55,1;Wina,48.11,16.57,1;Brussels,50.90,4.48,1;Stockholm,59.65,17.92,1;Moskow,55.97,37.41,1;Athena,37.94,23.94,1;Sydney,-33.95,151.18,1;Melbourne,-37.67,144.84,1;Perth,-31.94,115.97,0;Canberra,-35.31,149.19,0;Auckland,-37.01,174.79,1;Port Moresby,-9.44,147.22,0;New York,40.64,-73.78,1;Washington,38.95,-77.46,1;Los Angeles,33.94,-118.41,1;Toronto,43.68,-79.63,1;Mexico City,19.44,-99.07,1;Havana,22.99,-82.41,1;Bogota,4.70,-74.15,1;Lima,-12.02,-77.11,1;Sao Paulo,-23.44,-46.47,1;Buenos Aires,-34.82,-58.54,1;Santiago,-33.39,-70.79,1".split(';').forEach(x => { const [city, la, lo, w] = x.split(','), big = +w; AIRLINES.push({ id: 'c_' + city.toLowerCase().replace(/ /g, ''), code: city.slice(0, 2).toUpperCase(), op: 'Maskapai ' + city, city, to: [+la, +lo], name: big ? 'Boeing 787-9' : 'Airbus A320', cap: big ? 290 : 170, speed: big ? 900 : 830, color: big ? '#7c3aed' : '#0891b2', rwy: big ? 2.6 : 1.8, fee: big ? 70e6 : 30e6 }); });
     const byId = (id) => AIRLINES.find(a => a.id === id);
     const MODELS = {}; AIRLINES.forEach(a => { MODELS['fx_' + a.id] = { id: 'fx_' + a.id, kind: 'AIR', op: a.op, name: a.name, cap: a.cap, speed: a.speed, price: 0, fuelPerKm: 0, color: a.color, foreign: true, desc: 'Maskapai asing' }; });
     const rp = (n) => 'Rp ' + Math.round(n).toLocaleString('id-ID');
@@ -55,6 +56,7 @@
         const cs = (ap.intl && ap.intl.contracts) || [], taken = [];
         cs.forEach(c => {
             const a = byId(c.aid); if (!a) return;
+            if (c.times && c.times.length) { taken.push(...c.times); return; }
             const n = Math.max(1, c.perDay | 0), start = 6 * 60 + (hash(a.id) % 240), step = Math.floor((16 * 60) / n), ts = [];
             for (let k = 0; k < n; k++) {
                 let t = start + k * step, guard = 0;
@@ -142,6 +144,7 @@
         const W = ap.intl.waitIntl = ap.intl.waitIntl || {};
         const board = Math.min(a.cap, Math.floor(W[a.id] || 0));
         W[a.id] = (W[a.id] || 0) - board; ff.onboard = board;
+        const k = ap.intl.contracts.find(x => x.aid === a.id); if (k && ff.t != null) { k.load = k.load || {}; k.load[ff.t] = board / a.cap; }
         if (window.PI && board > 0) window.PI.add(0, board);
         if (board > 0) { try { stopCnt(ap).bT += board; spawnPaxBubbles(gateCoordsAt(ap, 0), board > 40 ? 40 : board, 0); } catch (e) { } const c = (ap.intl.contracts || []).find(x => x.aid === a.id); if (c) c.paxOut = (c.paxOut || 0) + board; try { recordRegionPax(hubCoords(ap), 'air', board); } catch (e) { } gameState.paxToday = (gameState.paxToday || 0) + board; gameState.passengers += board; }
     }
@@ -199,9 +202,7 @@
             (ap.intl.contracts || []).forEach(c => {
                 sum += c.today || 0; n += c.flightsToday || 0;
                 const base = basePerDay(ap), a = byId(c.aid);
-                // maskapai menyesuaikan: gate padat -> kurangi frekuensi; lancar -> tambah (maks base+1)
-                if ((c.holdToday || 0) > 160 && c.perDay > 1) { c.perDay--; note.push(`${a.op} mengurangi frekuensi (gate padat)`); }
-                else if ((c.holdToday || 0) < 5 && c.perDay < base + 1 && (c.flightsToday || 0) >= c.perDay) { c.perDay++; note.push(`${a.op} menambah frekuensi`); }
+                review(c, a, note);
                 c.today = 0; c.holdToday = 0; c.flightsToday = 0; c.done = {};
             });
             genTimes(ap);
@@ -232,7 +233,7 @@
                     c.done = c.done || {};
                     if (now >= when && c.done[t] !== gameState.day) {
                         if (now - when > 90) { c.done[t] = gameState.day; return; }     // terlewat (mis. baru memuat save)
-                        if (spawn(ap, c, a, t)) c.done[t] = gameState.day;
+                        if (spawn(ap, c, a, t)) { c.done[t] = gameState.day; flights[flights.length - 1].t = t; }
                     }
                 });
             });
@@ -294,6 +295,46 @@
             return hhmm(t);
         }).join(', ');
     }
+    // ---------- jadwal manual + pengajuan maskapai ----------
+    const contract = (id, aid) => { const ap = hubById(id); return ap && ap.intl && ap.intl.contracts.find(c => c.aid === aid); };
+    const toMin = (v) => [...new Set((String(v).match(/\b([01]?\d|2[0-3])[:.][0-5]\d\b/g) || []).map(x => { const p = x.split(/[:.]/); return +p[0] * 60 + +p[1]; }))].sort((a, b) => a - b);
+    function review(c, a, note) {
+        const load = c.load || {}, ts = c.times || [];
+        const quiet = ts.filter(t => load[t] != null && load[t] < 0.3).sort((x, y) => load[x] - load[y])[0];
+        if (quiet !== undefined && ts.length > 1) { c.times = ts.filter(t => t !== quiet); delete load[quiet]; c.request = false; note.push(`${a.op} menghapus jadwal sepi ${hhmm(quiet)}`); }
+        else if (ts.length && ts.length < 8 && ts.every(t => load[t] > 0.7)) { c.request = true; note.push(`${a.op} mengajukan tambah jadwal`); }
+        c.perDay = (c.times || []).length || c.perDay;
+    }
+    function setTimes(id, aid) {
+        const c = contract(id, aid), L = toMin((document.getElementById('fi-t-' + aid) || {}).value);
+        if (!c || !L.length) { showToast('Isi jam, contoh: 07:00, 19:30'); return; }
+        c.times = L; c.perDay = L.length; c.load = {}; reopen();
+    }
+    function answer(id, aid, ok) {
+        const c = contract(id, aid); if (!c) return;
+        if (ok) {
+            const L = toMin((document.getElementById('fi-r-' + aid) || {}).value);
+            if (!L.length) { showToast('Isi jam tambahan dulu.'); return; }
+            c.times = [...new Set((c.times || []).concat(L[0]))].sort((a, b) => a - b); c.perDay = c.times.length;
+        }
+        c.request = false; reopen();
+    }
+    function ctl(h, c) {
+        const arg = `'${h.id}','${c.aid}'`;
+        return `<div style="margin:4px 0"><input id="fi-t-${c.aid}" value="${(c.times || []).map(hhmm).join(', ')}" style="width:68%"><button class="secondary" onclick="FI.setTimes(${arg})">Simpan jam</button></div>`
+            + (c.request ? `<div style="padding:4px;border:1px solid #facc15">📨 Minta tambah 1 jadwal. Jam: <input id="fi-r-${c.aid}" type="time"><button class="success" onclick="FI.answer(${arg},true)">Setujui</button><button class="secondary" onclick="FI.answer(${arg},false)">Tolak</button></div>` : '');
+    }
+    // ---------- upgrade gate ----------
+    const MAX_GATES = 120;
+    function addGates(id, n) {
+        const ap = hubById(id); if (!ap || !ap.terminal) return;
+        n = Math.min(n, MAX_GATES - ap.terminal.gates); const cost = AIRSEA_COST.gateEach * n;
+        if (n <= 0 || gameState.money < cost) { showToast(n <= 0 ? 'Gate sudah maksimum.' : 'Uang tidak cukup.'); return; }
+        gameState.money -= cost; gameState.financeToday.infraExpense = (gameState.financeToday.infraExpense || 0) + cost;
+        ap.terminal.gates += n; ap.gateOwners = (ap.gateOwners || []).concat(new Array(n).fill(null));
+        drawAirport(ap); reopen();
+    }
+    const gateBox = (h) => !h || !h.terminal ? '' : `<div style="margin-top:6px;font-size:11px">🚪 Gate: <b>${h.terminal.gates}</b>/${MAX_GATES} ${[2, 10].map(n => `<button class="secondary" onclick="FI.addGates('${h.id}',${n})">+${n} (${rp(AIRSEA_COST.gateEach * n)})</button>`).join(' ')}</div>`;
     function hubHtml(h) {
         if (!h || !h.rwy) return '';
         if (!airportReady(h)) return `<div style="margin-top:8px;padding:6px;border:1px dashed #475569;border-radius:6px;font-size:10.5px;color:#94a3b8;">🌐 Selesaikan Port Pesawat dan Jalur Penghubung dulu untuk bisa upgrade ke Bandara Internasional.</div>`;
@@ -315,21 +356,15 @@
                 <span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:${a.color};border:1px solid #fff;"></span> <b>${a.op}</b> ⇄ ${a.city}<br>
                 ${a.name} • ${c.perDay}×/hari • Datang: <b>${timesHtml(h, c)}</b>${(() => { const f = flights.find(x => x.apId === h.id && x.aid === a.id); return f ? `<br><span style="color:#38bdf8;">${f.code}: ${flightStatus(f)}</span>` : ''; })()}<br>
                 Menunggu ke ${a.city}: <b>${Math.floor((I.waitIntl && I.waitIntl[a.id]) || 0)}</b> orang • Berangkat total: ${c.paxOut || 0}<br>Biaya slot: <b style="color:#4ade80;">${rp(a.fee)}</b>/pendaratan • Total: ${rp(c.total || 0)}
+                ${ctl(h, c)}
                 <button class="danger" style="float:right;padding:1px 7px;font-size:10px;" onclick="FI.drop('${h.id}','${a.id}')">Hentikan</button></div>`;
         });
-        const avail = AIRLINES.filter(a => !I.contracts.some(c => c.aid === a.id));
-        if (avail.length) {
-            t += `<div style="margin-top:7px;font-weight:700;font-size:11px;">Tawarkan slot ke maskapai:</div><div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:3px;">`;
-            avail.forEach(a => {
-                const short = h.rwy.lengthKm < a.rwy, full = I.contracts.length >= mx;
-                t += `<button class="secondary" style="padding:3px 7px;font-size:10px;${short || full ? 'opacity:.5;' : ''}" onclick="FI.add('${h.id}','${a.id}')" title="${short ? 'Landasan min ' + Math.round(a.rwy * 1000) + ' m' : ''}">${a.code} ${a.city}${short ? ' 🔒' : ''}</button>`;
-            });
-            t += `</div><div style="font-size:9.5px;color:#64748b;margin-top:3px;">🔒 = landasan kurang panjang untuk pesawat badan lebar. Jumlah kontrak maksimum mengikuti jumlah gate.</div>`;
-        }
+        const avail = AIRLINES.filter(x => !I.contracts.some(c => c.aid === x.id)).sort((x, y) => x.city.localeCompare(y.city));
+        if (avail.length) t += `<div style="margin-top:7px;font-size:11px;"><b>Tambah trayek (${avail.length} tujuan):</b><select onchange="if(this.value)FI.add('${h.id}',this.value)" style="width:100%"><option value="">Pilih kota…</option>${avail.map(x => `<option value="${x.id}">${x.city} – ${x.op}${h.rwy.lengthKm < x.rwy ? ' 🔒' : ''}</option>`).join('')}</select></div>`;
         return t + '</div>';
     }
 
-    window.FI = { AIRLINES, MODELS, model: (id) => MODELS[id], flights, upgrade, add: addAirline, drop: dropAirline, hubHtml, tick, upgradeCost, genTimes, spawn, byId };
+    window.FI = { AIRLINES, MODELS, model: (id) => MODELS[id], flights, upgrade, add: addAirline, drop: dropAirline, setTimes, answer, addGates, hubHtml: (h) => gateBox(h) + hubHtml(h), tick, upgradeCost, genTimes, spawn, byId };
 
     // ---------- kait ke game ----------
     const _gm = getAirSeaModel; getAirSeaModel = function (id) { return MODELS[id] || _gm(id); };
