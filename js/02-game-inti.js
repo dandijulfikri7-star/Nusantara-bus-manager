@@ -3778,6 +3778,7 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
                 passengers: () => (gameState.passengers),
                 paxToday: () => (gameState.paxToday || 0),
                 paxHistory: () => (gameState.paxHistory || []),
+                paxIntl: () => (gameState.paxIntl || null),
                 regionStats: () => (gameState.regionStats || {}),
                 customTrainGroups: () => (gameState.customTrainGroups || []),
                 integrasi: () => (gameState.integrasi || null),
@@ -4127,6 +4128,7 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
             gameState.profitHistory = Array.isArray(data.profitHistory) ? data.profitHistory : [];
             gameState.passengers = data.passengers || 0;
             gameState.paxToday = data.paxToday || 0;
+            gameState.paxIntl = data.paxIntl || null;
             gameState.paxHistory = Array.isArray(data.paxHistory) ? data.paxHistory : [];
             gameState.regionStats = (data.regionStats && typeof data.regionStats === 'object') ? data.regionStats : {};
             gameState.customTrainGroups = Array.isArray(data.customTrainGroups) ? data.customTrainGroups : [];
@@ -4700,6 +4702,7 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
             if (add > 0) { gameState.money += add; gameState.financeToday.subsidyTicketRev = (gameState.financeToday.subsidyTicketRev || 0) + add; }
         }
         function settleCitySubsidyDaily() {
+            try { window.PI && window.PI.endDay(); } catch (e) { }
             gameState.paxHistory = (gameState.paxHistory || []).concat([gameState.paxToday || 0]).slice(-3);
             gameState.paxToday = 0;
             const m = computeSubsidyMetrics();

@@ -121,6 +121,7 @@
         if (c) { c.today = (c.today || 0) + fee; c.total = (c.total || 0) + fee; c.flightsToday = (c.flightsToday || 0) + 1; }
         ap.intl.income = (ap.intl.income || 0) + fee; ap.intl.incomeToday = (ap.intl.incomeToday || 0) + fee;
         const pax = Math.round(a.cap * (0.62 + Math.random() * 0.3)); ff.onboard = pax;
+        if (window.PI) window.PI.add(pax, 0);
         try { stopCnt(ap).aT += pax; } catch (e) { }
         const st = gameState.airSea, routes = st.routes.filter(r => r.fromId === ap.id || r.toId === ap.id);
         const dom = Math.round(pax * 0.35);
@@ -141,6 +142,7 @@
         const W = ap.intl.waitIntl = ap.intl.waitIntl || {};
         const board = Math.min(a.cap, Math.floor(W[a.id] || 0));
         W[a.id] = (W[a.id] || 0) - board; ff.onboard = board;
+        if (window.PI && board > 0) window.PI.add(0, board);
         if (board > 0) { try { stopCnt(ap).bT += board; spawnPaxBubbles(gateCoordsAt(ap, 0), board > 40 ? 40 : board, 0); } catch (e) { } const c = (ap.intl.contracts || []).find(x => x.aid === a.id); if (c) c.paxOut = (c.paxOut || 0) + board; try { recordRegionPax(hubCoords(ap), 'air', board); } catch (e) { } gameState.paxToday = (gameState.paxToday || 0) + board; gameState.passengers += board; }
     }
     function remove(ff) {

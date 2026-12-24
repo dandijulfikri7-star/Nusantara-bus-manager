@@ -12,7 +12,7 @@
         all: [1, 1, 1, 1, 1, 1, 1], wk: [1, 1, 1, 1, 1, 0, 0], we: [0, 0, 0, 0, 0, 1, 1], jmn: [0, 0, 0, 0, 1, 1, 1]
     };
     const ELIGIBLE = { AKDP: 1, AKAP: 1, PERINTIS: 1 };
-    const ELIG_TRAIN = { KA_JARAK_JAUH: 1, KA_LOKAL: 1 };
+    const ELIG_TRAIN = { KA_JARAK_JAUH: 1, KA_LOKAL: 1, KRL: 1, MRT: 1, LRT: 1, MRT_LRT: 1, TREM: 1, HSR: 1 };
     const isTrain = (r) => !r.assignedBuses && Array.isArray(r.nodes) && r.nodes.some(n => n.type === 'STATION');
     const SPEED = { AKDP: 52, AKAP: 72, PERINTIS: 42, TRANSUM: 42, MIKROTRANS: 38 };
     const LAYOVER = 25;      // istirahat di ujung seberang (menit)
