@@ -3790,6 +3790,7 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
                 lastBackupDay: () => (gameState.lastBackupDay || 0),
                 financeToday: () => (gameState.financeToday),
                 financeYesterday: () => (gameState.financeYesterday),
+                profitHistory: () => (gameState.profitHistory || []),
                 region: () => (gameState.region),
                 gameMinutes: () => (gameState.gameMinutes),
                 day: () => (gameState.day),
@@ -4123,6 +4124,7 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
             gameState.money = data.money !== undefined ? data.money : 800000000;
             gameState.financeToday = data.financeToday || { ticketRev: 0, subsidyTicketRev: 0, dailyGrantRev: 0, fuelExpense: 0, maintExpense: 0, serviceExpense: 0, infraExpense: 0 };
             gameState.financeYesterday = data.financeYesterday || null;
+            gameState.profitHistory = Array.isArray(data.profitHistory) ? data.profitHistory : [];
             gameState.passengers = data.passengers || 0;
             gameState.paxToday = data.paxToday || 0;
             gameState.paxHistory = Array.isArray(data.paxHistory) ? data.paxHistory : [];
@@ -9407,6 +9409,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                     gameState.money = gameState.money - totalDailyMaint + dailyGrant;
                 }
 
+                try { window.ntSnapshotDay && ntSnapshotDay(totalDailyMaint, dailyGrant); } catch (e) { console.warn('snapshot', e); }
                 gameState.financeYesterday = { ...gameState.financeToday, day: gameState.day };
                 gameState.financeToday = {
                     integDisc: 0,
@@ -11510,7 +11513,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
         }
         function sectionRowHtml(h) {
             const g = tabGroupOf(h);
-            const secs = g === 'jaringan' ? [['mkline', '🧭 Buat Lini'], ['trayek', '📋 Daftar Lini'], ['transit', '🚏 Pemberhentian']]
+            const secs = g === 'jaringan' ? [['mkline', '🧭 Buat Lini'], ['trayek', '📋 Daftar Lini'], ['transit', '🚏 Pemberhentian'], ['untung', '💰 Untung']]
                 : g === 'keuangan' ? [['finance', '📊 Laporan Keuangan'], ['subsidy', '🏆 Subsidi & Reward']] : null;
             if (!secs) return '';
             return `<div class="sb-row" style="border-bottom:1px solid #1e293b; padding-bottom:4px;">${secs.map(([k, l]) => sbChip(l, h === k, `openSection('${k}')`)).join('')}</div>`;
@@ -11533,9 +11536,9 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                 if (t === 'train') html += `<div class="sb-row">${TRAIN_GROUPS.map(g => sbChip(g[1], hubState.trayek.trainSvc === g[0], `setTrayekTrainSvc('${g[0]}')`, true)).join('')}</div>`;
             } else if (h === 'armada') {
                 const a = hubState.armada;
-                html += `<div class="sb-row">${sbChip('🛒 Beli (Dealer)', a.view === 'buy', "openArmada(hubState.armada.type,'buy')")}${sbChip('🚦 Armada Saya', a.view === 'mine', "openArmada(hubState.armada.type,'mine')")}</div>` + typeChipsHtml(a.type, 'armadaSetType');
-                if (a.type === 'bus') html += `<div class="sb-row">${ARMADA_BUS_GROUPS.map(g => sbChip(g[1], a.group === g[0], `armadaSetGroup('${g[0]}')`, true)).join('')}</div>`;
-                if (a.type === 'train') html += `<div class="sb-row">${TRAIN_GROUPS.map(g => sbChip(g[1], a.group === g[0], `armadaSetGroup('${g[0]}')`, true)).join('')}</div>`;
+                html += `<div class="sb-row">${sbChip('🛒 Beli (Dealer)', a.view === 'buy', "openArmada(hubState.armada.type,'buy')")}${sbChip('🚦 Armada Saya', a.view === 'mine', "openArmada(hubState.armada.type,'mine')")}${(a.type === 'bus' || a.type === 'train') ? sbChip('🏢 Garasi', a.view === 'garasi', "openArmada(hubState.armada.type,'garasi')") : ''}</div>` + typeChipsHtml(a.type, 'armadaSetType');
+                if (a.view === 'garasi') { } else if (a.type === 'bus') html += `<div class="sb-row">${ARMADA_BUS_GROUPS.map(g => sbChip(g[1], a.group === g[0], `armadaSetGroup('${g[0]}')`, true)).join('')}</div>`;
+                if (a.view !== 'garasi' && a.type === 'train') html += `<div class="sb-row">${TRAIN_GROUPS.map(g => sbChip(g[1], a.group === g[0], `armadaSetGroup('${g[0]}')`, true)).join('')}</div>`;
             }
             el.innerHTML = html;
             el.classList.toggle('on', !!html);
@@ -11602,6 +11605,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
             if (type === 'bus' || type === 'train') {
                 gameState.catalogFilter = type === 'train' ? 'TRAIN' : (a.group === 'ALL' ? 'BUS_ALL' : a.group);
                 if (a.view === 'buy') { showHubPanel('garage', 'armada', null, fromTab); renderBusCatalog(); }
+                else if (a.view === 'garasi') { showHubPanel('garasi', 'armada', null, fromTab); }
                 else { showHubPanel('fleet', 'armada', null, fromTab); renderFleetList(); }
             } else {
                 renderAsInfo('armada', type); showHubPanel('asinfo', 'armada', null, fromTab);
@@ -11735,7 +11739,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
 
         let currentActiveTab = 'jaringan';
         setTimeout(() => { try { renderSubBar(); } catch (e) {} }, 0);
-        const TAB_GROUPS = { mkline: 'jaringan', trayek: 'jaringan', transit: 'jaringan', finance: 'keuangan', subsidy: 'keuangan' };
+        const TAB_GROUPS = { mkline: 'jaringan', trayek: 'jaringan', transit: 'jaringan', finance: 'keuangan', subsidy: 'keuangan', untung: 'jaringan' };
         function tabGroupOf(t) { return TAB_GROUPS[t] || t; }
         window.tabGroupOf = tabGroupOf;
         const tabSection = { jaringan: 'trayek', keuangan: 'finance' };
@@ -11748,6 +11752,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
             else if (tabName === 'trains') { hubState.trainsCtx = 'list'; setPanelMode('trains', 'list'); hubCur = { hub: 'trayek', panel: 'trains' }; hubState.trayek.type = 'train'; }
             else if (tabName === 'garage') { hubState.armada.view = 'buy'; hubCur = { hub: 'armada', panel: 'garage' }; }
             else if (tabName === 'fleet') { hubState.armada.view = 'mine'; hubCur = { hub: 'armada', panel: 'fleet' }; }
+            else if (tabName === 'garasi') { hubState.armada.view = 'garasi'; hubCur = { hub: 'armada', panel: 'garasi' }; }
             else if (tabName === 'railbuilder') hubCur = { hub: 'build', panel: 'railbuilder', title: '🛤️ Bangun Rel & Stasiun' };
             else if (tabName === 'depots') hubCur = { hub: 'build', panel: 'depots', title: '🏢 Garasi Bus / Depo Kereta' };
             else hubCur = { hub: tabName, panel: tabName };
@@ -11794,6 +11799,8 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
             if (tabName === 'transit') renderStopsSidebarList();
             if (tabName === 'subsidy') renderSubsidyPanel();
             if (tabName === 'fleet') renderFleetList();
+            if (tabName === 'garasi' && window.Garasi) Garasi.render(false);
+            if (tabName === 'untung' && window.Untung) Untung.render();
             if (tabName === 'finance') renderFinancePanel();
             if (tabName === 'routes') renderRoutesList();
             if (tabName === 'garage') renderBusCatalog();
