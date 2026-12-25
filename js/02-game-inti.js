@@ -3779,6 +3779,8 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
                 paxToday: () => (gameState.paxToday || 0),
                 paxHistory: () => (gameState.paxHistory || []),
                 paxIntl: () => (gameState.paxIntl || null),
+                od: () => (gameState.od || null),
+                poros: () => (gameState.poros || null),
                 regionStats: () => (gameState.regionStats || {}),
                 customTrainGroups: () => (gameState.customTrainGroups || []),
                 integrasi: () => (gameState.integrasi || null),
@@ -4129,6 +4131,8 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
             gameState.passengers = data.passengers || 0;
             gameState.paxToday = data.paxToday || 0;
             gameState.paxIntl = data.paxIntl || null;
+            gameState.od = data.od || null;
+            gameState.poros = data.poros || null;
             gameState.paxHistory = Array.isArray(data.paxHistory) ? data.paxHistory : [];
             gameState.regionStats = (data.regionStats && typeof data.regionStats === 'object') ? data.regionStats : {};
             gameState.customTrainGroups = Array.isArray(data.customTrainGroups) ? data.customTrainGroups : [];
@@ -9730,6 +9734,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                     } catch (e) {}
                     onBusDwellStart(bus, stopObjD, totB, totA);
                 }
+                if (window.PR) PR.step(bus);
                 bus.lastProcessedIdx = didWrap ? -1 : safeNewIdx;
 
                 // Titik putar (terminus ke-2 rute PP): bus berhenti sebentar menunggu giliran, atau pulang ke depo dari sini
@@ -11328,6 +11333,8 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                     const ahead = new Set(stopList.filter(x => x.idx > curIdx && x.idx <= _lim).map(x => x.stopId));
                     matchingEntries = matchingEntries.filter(e => ahead.has(e.destStopId));
                 }
+                const _pr = window.PR && PR.seg(bus);
+                if (_pr) matchingEntries = matchingEntries.filter(e => _pr.ids.has(e.destStopId));
                 matchingEntries.forEach(entry => {
                     if (availableSeats <= 0) return;
                     const boardingCount = Math.min(availableSeats, entry.count);
@@ -11335,6 +11342,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                         entry.count -= boardingCount;
                         availableSeats -= boardingCount;
                         boardedCount += boardingCount;
+                    if (window.OD) OD.add(bus.route.name, stopObj.name, entry.destStopName, boardingCount);
 
                         const _hh = entry.xf ? (entry.xf.h || 1) : 0;
                         const existingGroup = bus.onboardPax.find(p => p.destStopId === entry.destStopId && (p.h || 0) === _hh);
@@ -17137,6 +17145,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                                 if (_tig && _tig.disc > 0) integNote(take, _tig.disc, 'KA', line);
                                 boardRev += take * (_tig ? _tig.fare : _tf);
                                 tr.paxByDest[w.destId] = (tr.paxByDest[w.destId] || 0) + take;
+                if (window.OD) OD.add(line.name, stObj.name, getTrainStationName(w.destId), take);
                                 stObj.destToday = stObj.destToday || {};
                                 stObj.destToday[w.destId] = (stObj.destToday[w.destId] || 0) + take;
                             });

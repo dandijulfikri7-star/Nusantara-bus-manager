@@ -8,6 +8,16 @@
         return s;
     }
     const month = (k) => { const s = S(); return s.months[k] = s.months[k] || { all: 0, in: 0, out: 0 }; };
+    function addCity(m, src, f) {
+        m.city = m.city || {};
+        Object.entries(src || {}).forEach(([n, v]) => { const c = m.city[n] = m.city[n] || [0, 0]; c[0] += Math.round(v[0] * f); c[1] += Math.round(v[1] * f); });
+    }
+    function cities() {
+        const s = S(), m = { city: {} };
+        addCity(m, month(mKey(gameState.day)).city, 1); addCity(m, s.city, 1);
+        const list = (i) => Object.entries(m.city).filter(x => x[1][i]).sort((a, b) => b[1][i] - a[1][i]).map(x => x[0] + ' <b>' + num(x[1][i]) + '</b>').join(' • ') || '-';
+        return '<div style="margin-top:6px">🛬 Datang dari (bulan ini): ' + list(0) + '</div><div style="margin-top:4px">🛫 Berangkat ke (bulan ini): ' + list(1) + '</div>';
+    }
     function card() {
         const s = S(), m = month(mKey(gameState.day)), y = s.days[s.days.length - 1];
         const row = (t, all, i, o) => `<div style="margin-top:4px">${t}: ${all === null ? '' : '<b>' + num(all) + '</b> penumpang • '}🌐 Internasional <b>${num(i + o)}</b> (datang ${num(i)}, berangkat ${num(o)})</div>`;
@@ -15,15 +25,22 @@
             + row('Hari ini', gameState.paxToday || 0, s.in, s.out)
             + (y ? row('Kemarin', y.all, y.in, y.out) : '')
             + row('Bulan ini', m.all + (gameState.paxToday || 0), m.in + s.in, m.out + s.out)
-            + Object.keys(s.months).sort().reverse().filter(k => k !== mKey(gameState.day)).slice(0, 3).map(k => { const x = s.months[k]; return row(k, x.all, x.in, x.out); }).join('') + '</div>';
+            + Object.keys(s.months).sort().reverse().filter(k => k !== mKey(gameState.day)).slice(0, 3).map(k => { const x = s.months[k]; return row(k, x.all, x.in, x.out); }).join('') + cities() + '</div>';
     }
     window.PI = {
-        add(i, o) { const s = S(); s.in += i; s.out += o; gameState.paxToday = (gameState.paxToday || 0) + i + o; },
+        add(i, o, city) { const s = S(); s.city = s.city || {}; const c = s.city[city] = s.city[city] || [0, 0]; c[0] += i; c[1] += o; s.in += i; s.out += o; gameState.paxToday = (gameState.paxToday || 0) + i + o; },
+        // perkiraan selama game ditutup: pola hari penuh terakhir × lama offline
+        offline(frac) {
+            const s = S(), y = s.days.slice().reverse().find(d => d.in + d.out > 0) || s, m = month(mKey(gameState.day));
+            const i = Math.round(y.in * frac), o = Math.round(y.out * frac), all = Math.round((y.all || (gameState.paxHistory || []).slice(-1)[0] || 0) * frac);
+            m.all += Math.max(all, i + o); m.in += i; m.out += o; addCity(m, y.city, frac);
+            if (i + o) setTimeout(() => showToast('🌐 Penumpang internasional saat offline: ' + num(i + o)), 2500);
+        },
         // dipanggil sebelum paxToday di-reset (gameState.day sudah hari baru)
         endDay() {
             const s = S(), day = gameState.day - 1, all = gameState.paxToday || 0, m = month(mKey(day));
-            m.all += all; m.in += s.in; m.out += s.out;
-            s.days = s.days.concat([{ day, all, in: s.in, out: s.out }]).slice(-31); s.in = 0; s.out = 0;
+            m.all += all; m.in += s.in; m.out += s.out; addCity(m, s.city, 1);
+            s.days = s.days.concat([{ day, all, in: s.in, out: s.out, city: s.city || {} }]).slice(-7); s.in = 0; s.out = 0; s.city = {};
         }
     };
     const _fin = renderFinancePanel;

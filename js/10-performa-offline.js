@@ -261,6 +261,7 @@
     const frac = mins / 1440;
     const net = Math.round((inDay - outDay) * frac), pax = Math.round(paxDay * frac);
     gameState.money += net;
+        try { window.PI && window.PI.offline(frac); } catch (e) { }
     gameState.passengers = (gameState.passengers || 0) + pax;
     const total = (gameState.gameMinutes || 0) + mins;
     gameState.day = (gameState.day || 1) + Math.floor(total / 1440);
