@@ -38,7 +38,10 @@
     const now = () => gameState.day * 1440 + gameState.gameMinutes;
     window.PR = {
         seg,
-        fixed: (bus) => { const c = all()[bus.id]; return !!(c && bus.route && c.route === bus.route.id && isWithinOperatingHours(gameState.gameMinutes, bus.route.startTime, bus.route.endTime)); },
+        fixed(bus) { const c = all()[bus.id]; return !!(c && bus.route && c.route === bus.route.id && isWithinOperatingHours(gameState.gameMinutes, bus.route.startTime, bus.route.endTime) && inHours(c.hours)); },
+        // di luar jam porosnya: pulang ke garasi
+        off(bus) { const c = all()[bus.id]; return !!(c && bus.route && c.route === bus.route.id) && !this.fixed(bus); },
+        ahead: (route, rank) => (route.assignedBuses || []).slice(0, Math.max(0, rank)).filter(b => all()[b.id]).length,
         // headway antar bus poros + berseling dengan bus rute penuh
         hold(bus) {
             const c = all()[bus.id], s = c && c.wait && seg(bus);
@@ -76,62 +79,5 @@
             }
             restart(); jump(s.a.idx);
         }
-    };
-    window.openPoros = function (routeId) {
-        const route = (gameState.routes || []).find(r => r.id === routeId); if (!route) return;
-        const L = getRouteStopPathIdx(route), name = (id) => (gameState.stops.find(s => s.id === id) || {}).name || id;
-        const buses = (gameState.buses || []).filter(b => b.route && b.route.id === routeId);
-        const opts = L.map((x, i) => `<option value="${x.stopId}">${i + 1}. ${esc(name(x.stopId))}</option>`).join('');
-        let o = document.getElementById('pr-ov'); if (o) o.remove();
-        o = document.createElement('div'); o.id = 'pr-ov';
-        o.style.cssText = 'position:fixed;inset:0;z-index:99999;background:#0f172a;color:#e2e8f0;overflow:auto;padding:36px 14px;font-size:12px';
-        o.innerHTML = `<button id="pr-x" style="float:right">✕ Tutup</button><b>🔁 Bus Poros – ${esc(route.name)}</b>
-            <div style="margin-top:8px">Dari halte<select id="pr-a" style="width:100%">${opts}</select>Sampai halte<select id="pr-b" style="width:100%">${opts}</select>
-            Jam aktif (kosong = sepanjang operasi)<input id="pr-h" placeholder="06:00-09:00, 16:00-19:00" style="width:100%">
-            Headway antar bus poros (menit)<input id="pr-w" type="number" min="1" value="10" style="width:100%">
-            Pulang: mulai dari<select id="pr-ra" style="width:100%"><option value="">Otomatis</option>${opts}</select>Pulang: sampai<select id="pr-rb" style="width:100%"><option value="">Otomatis</option>${opts}</select>
-            <div id="pr-need" style="margin-top:6px;color:#facc15"></div></div>
-            <div style="margin-top:8px">${buses.map(b => { const c = all()[b.id]; return `<div style="padding:5px 0;border-bottom:1px solid #1e293b"><b>${esc(b.code || b.id)}</b> ${c ? 'Poros: ' + esc(name(c.a)) + ' → ' + esc(name(c.b)) + ' ' + esc(c.hours) : 'Reguler'}
-            <button data-set="${b.id}">Jadikan poros</button>${c ? `<button data-del="${b.id}">Reguler</button>` : ''}</div>`; }).join('') || 'Belum ada bus di lini ini.'}</div>`;
-        document.body.appendChild(o);
-        o.querySelector('#pr-x').onclick = () => o.remove();
-        // kebutuhan armada = waktu pulang-pergi ruas / headway poros
-        const need = () => {
-            const P = route.pathCoords || [], a = L.find(x => x.stopId === o.querySelector('#pr-a').value), b = a && L.find(x => x.stopId === o.querySelector('#pr-b').value && x.idx > a.idx);
-            const el = o.querySelector('#pr-need'), m = buses[0] && buses[0].model;
-            if (!b || !m) { el.textContent = 'Pilih halte awal dan akhir untuk melihat kebutuhan bus.'; return; }
-            let km = 0; for (let i = a.idx + 1; i <= b.idx; i++) km += map.distance(P[i - 1], P[i]) / 1000;
-            const min = 2 * (km / (m.speedKmh * GROUND_SPEED_SCALE / 60) + 0.5 * L.filter(x => x.idx > a.idx && x.idx <= b.idx).length);
-            const hw = Math.max(1, +o.querySelector('#pr-w').value || 10);
-            const have = buses.filter(v => { const c = all()[v.id]; return c && c.a === a.stopId && c.b === b.stopId; }).length;
-            el.textContent = 'Perkiraan butuh ' + Math.ceil(min / hw) + ' bus (pulang-pergi ±' + Math.round(min) + ' mnt). Sudah disiapkan: ' + have + '. Tambah bus lewat tombol + Bus di lini, lalu jadikan poros.';
-        };
-        o.oninput = o.onchange = need; need();
-        o.onclick = (e) => {
-            const add = e.target.dataset.add, del = e.target.dataset.del;
-            let set = e.target.dataset.set;
-            if (set || add) {
-                const a = o.querySelector('#pr-a').value, b = o.querySelector('#pr-b').value, x = L.find(s => s.stopId === a);
-                if (!x || !L.some(s => s.stopId === b && s.idx > x.idx)) { showToast('Halte akhir harus sesudah halte awal dalam urutan rute.'); return; }
-                const nb = buses.find(v => String(v.id) === set);
-                if (!nb) return;
-                const key = nb.id;
-                all()[key] = { route: routeId, a, b, hours: o.querySelector('#pr-h').value, hw: Math.max(1, +o.querySelector('#pr-w').value || 10), ra: o.querySelector('#pr-ra').value, rb: o.querySelector('#pr-rb').value };
-            } else if (del) delete all()[del]; else return;
-            try { saveGameToLocalStorage(false); } catch (err) { }
-            window.openPoros(routeId);
-        };
-    };
-    // tombol di panel info rute + tombol statistik per lini
-    const _info = window.openLiniDetailModal;
-    if (_info) window.openLiniDetailModal = function (id) {
-        const r = _info.apply(this, arguments), route = (gameState.routes || []).find(x => x.id === id), body = document.getElementById('lini-modal-body');
-        if (route && body && !document.getElementById('pr-btn')) {
-            const d = document.createElement('div'); d.id = 'pr-btn';
-            d.innerHTML = '<button style="width:100%;margin:4px 0">🔁 Bus Poros (perbantuan)</button><button style="width:100%;margin-bottom:6px">📊 Asal–Tujuan lini ini</button>';
-            d.children[0].onclick = () => window.openPoros(id); d.children[1].onclick = () => window.openOD(route.name);
-            body.prepend(d);
-        }
-        return r;
     };
 })();

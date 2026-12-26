@@ -41,8 +41,8 @@
     };
 
     // bus poros: pakai cadangan; kalau tidak ada, beli dulu 1 unit. Mengembalikan bus baru.
-    window.porosBus = function (route) {
-        let pick = reserveFor(route);
+    window.porosBus = function (route, buy) {
+        let pick = buy ? null : reserveFor(route);
         if (!pick) {
             const m = modelOf(mainModelId(route)); if (!m) { showToast('Lini ini belum punya bus.'); return null; }
             window.buyBusToPool(m); pick = reserveFor(route);

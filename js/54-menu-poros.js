@@ -1,0 +1,129 @@
+/* Fase 2bh: menu Lini Poros (anak rute induk, tidak masuk diagram/peta grafis) */
+(function () {
+    'use strict';
+    const esc = (t) => String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
+    const rp = (n) => 'Rp ' + Math.round(n || 0).toLocaleString('id-ID');
+    const lines = () => gameState.porosLines = gameState.porosLines || [];
+    const cfgs = () => gameState.poros = gameState.poros || {};
+    const routeOf = (id) => (gameState.routes || []).find(r => r.id === id);
+    const stopOf = (id) => (gameState.stops || []).find(s => s.id === id) || {};
+    const busesOf = (l) => (gameState.buses || []).filter(b => (cfgs()[b.id] || {}).line === l.id);
+    const hoursOf = (l) => [[l.s1, l.e1], [l.s2, l.e2]].filter(x => x[0] && x[1]).map(x => x.join('-')).join(', ');
+    const apply = (l, bus) => cfgs()[bus.id] = { line: l.id, route: l.route, a: l.a, b: l.b, ra: l.ra, rb: l.rb, hw: l.hw, hours: hoursOf(l) };
+    const save = () => { try { saveGameToLocalStorage(false); } catch (e) { } };
+    const stat = (l) => { if (!l.stat || l.stat.day !== gameState.day) l.stat = { day: gameState.day, pax: 0, rev: 0 }; return l.stat; };
+    // pindahkan poros versi lama ke daftar baru
+    function migrate() {
+        Object.values(cfgs()).forEach(c => {
+            if (c.line) return;
+            let l = lines().find(x => x.route === c.route && x.a === c.a && x.b === c.b);
+            if (!l) {
+                const t = String(c.hours || '').match(/\d\d:\d\d/g) || [];
+                lines().push(l = { id: 'PL' + Date.now() + lines().length, route: c.route, name: stopOf(c.a).name + ' – ' + stopOf(c.b).name, a: c.a, b: c.b, ra: c.ra || '', rb: c.rb || '', hw: c.hw || 10, s1: t[0] || '', e1: t[1] || '', s2: t[2] || '', e2: t[3] || '' });
+            }
+            c.line = l.id;
+        });
+    }
+    function summary(routeId) {
+        const r = routeOf(routeId), L = lines().filter(l => l.route === routeId); if (!r || !L.length) return '';
+        const tp = r.paxToday || 0, tr = r.revToday || 0;
+        const pp = L.reduce((n, l) => n + stat(l).pax, 0), pr = L.reduce((n, l) => n + stat(l).rev, 0);
+        return `<div style="font-size:11px;line-height:1.6">Hari ini — Gabungan: <b>${tp}</b> pnp, <b>${rp(tr)}</b><br>Induk: ${Math.max(0, tp - pp)} pnp, ${rp(Math.max(0, tr - pr))}<br>`
+            + L.map(l => `Poros ${esc(l.name)}: ${stat(l).pax} pnp, ${rp(stat(l).rev)} (${busesOf(l).length} bus)`).join('<br>') + '</div>';
+    }
+    window.LP = {
+        add(bus, pax, rev) { const c = cfgs()[bus.id], l = c && lines().find(x => x.id === c.line); if (l) { const s = stat(l); s.pax += pax; s.rev += rev; } }
+    };
+    function overlay() {
+        let o = document.getElementById('lp-ov'); if (o) o.remove();
+        o = document.createElement('div'); o.id = 'lp-ov';
+        o.style.cssText = 'position:fixed;inset:0;z-index:99999;background:#0f172a;color:#e2e8f0;overflow:auto;padding:36px 14px;font-size:12px';
+        document.body.appendChild(o); return o;
+    }
+    window.openLiniPoros = function () {
+        migrate();
+        const o = overlay();
+        o.innerHTML = '<button data-x style="float:right">✕ Tutup</button><b>🔁 Lini Poros</b><button data-new style="width:100%;margin:10px 0">➕ Buat Lini Poros</button>'
+            + lines().map(l => { const r = routeOf(l.route) || {}; return `<div style="border:1px solid #334155;border-radius:8px;padding:8px;margin-bottom:8px"><b>${esc(l.name)}</b><br>Induk: ${esc(r.name)}<br>Jam: ${esc(hoursOf(l) || 'ikut induk')} • headway ${l.hw} mnt • ${busesOf(l).length} bus<br><button data-edit="${l.id}">✏️ Edit & Armada</button> <button data-del="${l.id}">🗑️ Hapus</button></div>`; }).join('');
+        o.onclick = (e) => {
+            const d = e.target.dataset;
+            if ('x' in d) o.remove();
+            else if ('new' in d) edit({ id: 'PL' + Date.now(), route: (gameState.routes || [])[0]?.id, name: '', a: '', b: '', ra: '', rb: '', hw: 10, s1: '06:00', e1: '09:00', s2: '16:00', e2: '19:00' });
+            else if (d.edit) edit(lines().find(l => l.id === d.edit));
+            else if (d.del) { busesOf({ id: d.del }).forEach(b => delete cfgs()[b.id]); gameState.porosLines = lines().filter(l => l.id !== d.del); save(); window.openLiniPoros(); }
+        };
+    };
+    // pilih halte dengan mengetuk penanda di peta
+    function pick(l, done) {
+        const r = routeOf(l.route), ids = [...new Set(getRouteStopPathIdx(r).map(x => x.stopId))], got = [], marks = [];
+        const label = ['halte AWAL berangkat', 'halte AKHIR berangkat', 'halte mulai PULANG', 'halte akhir PULANG'];
+        const bar = document.createElement('div');
+        bar.style.cssText = 'position:fixed;left:8px;right:8px;top:80px;z-index:99999;background:#0f172a;color:#fff;padding:8px;border-radius:8px;font-size:12px';
+        const end = () => { marks.forEach(m => m.remove()); bar.remove(); [l.a, l.b, l.ra, l.rb] = [got[0] || l.a, got[1] || l.b, got[2] || '', got[3] || '']; done(); };
+        const text = () => { bar.innerHTML = `Ketuk ${label[got.length]}<br><button>${got.length >= 2 ? 'Pulang otomatis / Selesai' : 'Batal'}</button>`; bar.querySelector('button').onclick = () => { if (got.length < 2) got.length = 0; end(); }; };
+        ids.forEach(id => {
+            const s = stopOf(id), at = s.coords || (s.marker && s.marker.getLatLng()); if (!at) return;
+            const m = L.circleMarker(at, { radius: 11, color: '#facc15', weight: 3, fillOpacity: .8 }).addTo(map);
+            m.on('click', () => { got.push(id); showToast(s.name); if (got.length === 4) end(); else text(); });
+            marks.push(m);
+        });
+        if (marks.length) map.fitBounds(L.featureGroup(marks).getBounds());
+        document.body.appendChild(bar); text();
+    }
+    function edit(l) {
+        const o = overlay(), r = routeOf(l.route);
+        if (!r) { o.remove(); showToast('Buat rute bus induk dulu.'); return; }
+        const time = (k) => `<input type="time" data-k="${k}" value="${l[k]}">`;
+        const name = (id) => id ? esc(stopOf(id).name) : 'otomatis';
+        const saved = lines().includes(l), mine = busesOf(l);
+        o.innerHTML = `<button data-back style="float:right">← Daftar</button><b>Lini Poros</b>
+            <div>Rute induk<select data-k="route" style="width:100%">${(gameState.routes || []).map(x => `<option value="${x.id}" ${x.id === l.route ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>
+            Nama<input data-k="name" value="${esc(l.name)}" style="width:100%">
+            <button data-pick style="width:100%;margin:8px 0">🗺️ Pilih halte di peta</button>
+            Berangkat: <b>${l.a ? name(l.a) : '-'} → ${l.b ? name(l.b) : '-'}</b><br>Pulang: <b>${name(l.ra)} → ${name(l.rb)}</b><br>
+            Headway (menit)<input data-k="hw" type="number" min="1" value="${l.hw}" style="width:100%">
+            Sesi 1: ${time('s1')} – ${time('e1')}<br>Sesi 2: ${time('s2')} – ${time('e2')}
+            <button data-ok style="width:100%;margin:10px 0">💾 Simpan</button></div>`
+            + (saved ? `<b>Armada: ${mine.length} bus</b><div id="lp-need"></div>${mine.map(b => `<div>${esc(b.code || b.id)} <button data-out="${b.id}">Kembalikan ke induk</button></div>`).join('')}
+            <button data-buy style="width:100%;margin-top:8px">🛒 Beli bus baru untuk poros</button><button data-res style="width:100%;margin-top:6px">📦 Pakai bus cadangan</button>` : '<div>Simpan dulu untuk membeli armada.</div>');
+        o.oninput = (e) => { const k = e.target.dataset.k; if (!k) return; l[k] = k === 'hw' ? Math.max(1, +e.target.value || 10) : e.target.value; if (k === 'route') { l.a = l.b = l.ra = l.rb = ''; edit(l); } };
+        const need = o.querySelector('#lp-need'), m = (gameState.buses || []).find(b => b.route && b.route.id === l.route)?.model;
+        if (need && m) {
+            const S = getRouteStopPathIdx(r), a = S.find(x => x.stopId === l.a), b = a && S.find(x => x.stopId === l.b && x.idx > a.idx);
+            if (b) { let km = 0; for (let i = a.idx + 1; i <= b.idx; i++) km += map.distance(r.pathCoords[i - 1], r.pathCoords[i]) / 1000; need.textContent = 'Perkiraan butuh ' + Math.ceil(2 * km / (m.speedKmh * GROUND_SPEED_SCALE / 60) / l.hw + 0.5) + ' bus'; }
+        }
+        o.onclick = (e) => {
+            const d = e.target.dataset;
+            if ('back' in d) window.openLiniPoros();
+            else if ('pick' in d) { o.style.display = 'none'; pick(l, () => edit(l)); }
+            else if ('ok' in d) {
+                const S = getRouteStopPathIdx(r), a = S.find(x => x.stopId === l.a);
+                if (!a || !S.some(x => x.stopId === l.b && x.idx > a.idx)) { showToast('Pilih halte awal lalu akhir sesuai urutan berangkat.'); return; }
+                l.name = l.name || stopOf(l.a).name + ' – ' + stopOf(l.b).name;
+                if (!lines().includes(l)) lines().push(l);
+                busesOf(l).forEach(b => apply(l, b)); save(); edit(l);
+            } else if (d.out) { delete cfgs()[mine.find(b => String(b.id) === d.out).id]; save(); edit(l); }
+            else if ('buy' in d || 'res' in d) { const nb = window.porosBus(r, 'buy' in d); if (nb) { apply(l, nb); save(); edit(l); } }
+        };
+    }
+    // tombol menu di tab Jaringan
+    setInterval(() => {
+        if (document.getElementById('lp-menu')) return;
+        const ref = [...document.querySelectorAll('button')].find(b => b.textContent.includes('Daftar Lini'));
+        if (!ref) return;
+        const b = document.createElement('button'); b.id = 'lp-menu'; b.className = ref.className.replace(/\bactive\b/, ''); b.textContent = '🔁 Lini Poros';
+        b.onclick = window.openLiniPoros; ref.after(b);
+    }, 1500);
+    const _open = window.openLiniDetailModal;
+    window.openLiniDetailModal = function (id) {
+        const res = _open.apply(this, arguments), body = document.getElementById('lini-modal-body');
+        if (body && routeOf(id) && !document.getElementById('lp-info')) {
+            migrate();
+            const d = document.createElement('div'); d.id = 'lp-info';
+            d.innerHTML = summary(id) + '<button style="margin:4px 0">✏️ Edit Poros</button> <button style="margin:4px 0">📊 Asal–Tujuan</button>';
+            const bt = d.querySelectorAll('button'); bt[0].onclick = window.openLiniPoros; bt[1].onclick = () => window.openOD(routeOf(id).name);
+            body.prepend(d);
+        }
+        return res;
+    };
+})();

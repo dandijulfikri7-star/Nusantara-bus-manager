@@ -3782,6 +3782,7 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
                 od: () => (gameState.od || null),
                 base: () => (gameState.base || null),
                 poros: () => (gameState.poros || null),
+                porosLines: () => (gameState.porosLines || null),
                 regionStats: () => (gameState.regionStats || {}),
                 customTrainGroups: () => (gameState.customTrainGroups || []),
                 integrasi: () => (gameState.integrasi || null),
@@ -4135,6 +4136,7 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
             gameState.od = data.od || null;
             gameState.base = data.base || null;
             gameState.poros = data.poros || null;
+            gameState.porosLines = data.porosLines || null;
             gameState.paxHistory = Array.isArray(data.paxHistory) ? data.paxHistory : [];
             gameState.regionStats = (data.regionStats && typeof data.regionStats === 'object') ? data.regionStats : {};
             gameState.customTrainGroups = Array.isArray(data.customTrainGroups) ? data.customTrainGroups : [];
@@ -9175,6 +9177,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
         }
         function shouldDispatchBusFromDepot(bus, eligible, leadMin) {
             if (!eligible) return false;
+            if (window.PR && PR.off(bus)) return false;
             if (window.PR && PR.fixed(bus)) return true;
             const route = bus.route;
             const buses = route.assignedBuses || [];
@@ -9474,7 +9477,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                 // Menjelang jam operasional (<= 60 mnt): bus boleh keluar garasi lebih awal agar tiba di titik awal tepat slot pertama
                 const preOp = !withinHours && (((timeStrToMinutes(bus.route.startTime) - gameState.gameMinutes) % 1440 + 1440) % 1440) <= 60;
                 const needsMaintenance = bus.condition < 35;
-                const isOp = (window.PR && PR.fixed(bus)) || (typeof shouldBusBeActiveNowRot === 'function' ? shouldBusBeActiveNowRot(bus.route, busRankInRoute, gameState.gameMinutes) : shouldBusBeActiveNow(bus.route, busRankInRoute, gameState.gameMinutes)) && !needsMaintenance;
+                const isOp = !(window.PR && PR.off(bus)) && ((window.PR && PR.fixed(bus)) || (typeof shouldBusBeActiveNowRot === 'function' ? shouldBusBeActiveNowRot(bus.route, busRankInRoute - (window.PR ? PR.ahead(bus.route, busRankInRoute) : 0), gameState.gameMinutes) : shouldBusBeActiveNow(bus.route, busRankInRoute - (window.PR ? PR.ahead(bus.route, busRankInRoute) : 0), gameState.gameMinutes)) && !needsMaintenance);
                 const scheduledDepMin = getBusScheduledDepartureMinute(bus, gameState.gameMinutes);
                 const minsUntilSlot = getCircularMinuteDiff(gameState.gameMinutes, scheduledDepMin);
 
@@ -11376,6 +11379,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                         bus.revenueToday += ticketRev;
                         bus.route.revToday = (bus.route.revToday || 0) + ticketRev;
                         bus.route.paxToday = (bus.route.paxToday || 0) + boardingCount;
+                    if (window.LP) LP.add(bus, boardingCount, ticketRev);
                         recordRegionPax(stopObj.coords, busRdMode(bus.route), boardingCount);
                         gameState.financeToday.ticketRev += baseTicketRev;
                         gameState.financeToday.subsidyTicketRev += subsidyAddRev;
