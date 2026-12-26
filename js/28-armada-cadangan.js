@@ -40,6 +40,18 @@
             : `📦 ${bought} unit ${model.name} dibeli ke Pool Cadangan (${where}). Dipinjamkan otomatis ke trayek yang kekurangan bus.`);
     };
 
+    // bus poros: pakai cadangan; kalau tidak ada, beli dulu 1 unit. Mengembalikan bus baru.
+    window.porosBus = function (route) {
+        let pick = reserveFor(route);
+        if (!pick) {
+            const m = modelOf(mainModelId(route)); if (!m) { showToast('Lini ini belum punya bus.'); return null; }
+            window.buyBusToPool(m); pick = reserveFor(route);
+        }
+        if (!pick || !borrow(route, pick)) return null;
+        const nb = gameState.buses[gameState.buses.length - 1];
+        nb.loan = null;      // tetap di lini, tidak ditarik otomatis
+        return nb;
+    };
     function mainModelId(route) {
         const cnt = {}; (route.assignedBuses || []).forEach(b => { if (b.model) cnt[b.model.id] = (cnt[b.model.id] || 0) + 1; });
         let best = null, bn = 0; Object.keys(cnt).forEach(k => { if (cnt[k] > bn) { bn = cnt[k]; best = k; } });

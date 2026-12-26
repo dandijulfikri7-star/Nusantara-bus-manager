@@ -9175,6 +9175,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
         }
         function shouldDispatchBusFromDepot(bus, eligible, leadMin) {
             if (!eligible) return false;
+            if (window.PR && PR.fixed(bus)) return true;
             const route = bus.route;
             const buses = route.assignedBuses || [];
             const hw = getRouteActiveHeadwayMinutes(route);
@@ -9473,7 +9474,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                 // Menjelang jam operasional (<= 60 mnt): bus boleh keluar garasi lebih awal agar tiba di titik awal tepat slot pertama
                 const preOp = !withinHours && (((timeStrToMinutes(bus.route.startTime) - gameState.gameMinutes) % 1440 + 1440) % 1440) <= 60;
                 const needsMaintenance = bus.condition < 35;
-                const isOp = (typeof shouldBusBeActiveNowRot === 'function' ? shouldBusBeActiveNowRot(bus.route, busRankInRoute, gameState.gameMinutes) : shouldBusBeActiveNow(bus.route, busRankInRoute, gameState.gameMinutes)) && !needsMaintenance;
+                const isOp = (window.PR && PR.fixed(bus)) || (typeof shouldBusBeActiveNowRot === 'function' ? shouldBusBeActiveNowRot(bus.route, busRankInRoute, gameState.gameMinutes) : shouldBusBeActiveNow(bus.route, busRankInRoute, gameState.gameMinutes)) && !needsMaintenance;
                 const scheduledDepMin = getBusScheduledDepartureMinute(bus, gameState.gameMinutes);
                 const minsUntilSlot = getCircularMinuteDiff(gameState.gameMinutes, scheduledDepMin);
 
@@ -9685,6 +9686,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                 const condFactor = 0.4 + (bus.condition / 100) * 0.6;
                 const stepKmB = (bus.model.speedKmh / 60) * TICK_GAME_MIN * condFactor * GROUND_SPEED_SCALE;
 
+                if (window.PR && PR.hold(bus)) return;
                 const prevIdx = bus.pathIdx;
                 const advB = advanceAlongPath(path, prevIdx, bus._carryKm, stepKmB, bus.direction, false);
                 bus.pathIdx = advB.idx; bus._carryKm = advB.carry;
