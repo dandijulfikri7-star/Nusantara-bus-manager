@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   const PREF_KEY = 'nt_perf_prefs';
-  const prefs = Object.assign({ hwstandby: true, kentang: false, hemat: false, fps: false, stop: true, poi: true, veh: true, offline: true, ujung: true },(() => { try { return JSON.parse(localStorage.getItem(PREF_KEY) || '{}'); } catch (e) { return {}; } })());
+  const prefs = Object.assign({ hwstandby: true, kentang: false, petaringan: false, hemat: false, fps: false, stop: true, poi: true, veh: true, offline: true, ujung: true },(() => { try { return JSON.parse(localStorage.getItem(PREF_KEY) || '{}'); } catch (e) { return {}; } })());
   const savePrefs = () => { try { localStorage.setItem(PREF_KEY, JSON.stringify(prefs)); } catch (e) {} };
   window.perfPrefs = prefs;
 
@@ -209,6 +209,7 @@
 
   // ---------- 4. Panel Pengaturan (⚙️) ----------
   const ROWS = [['hwstandby', '🚆 Armada Kelebihan Standby di Depo', 'Bila jumlah kereta lebih banyak dari kebutuhan headway yang kamu atur, kelebihannya parkir di depo (keluar lagi otomatis bila kebutuhan naik) supaya jarak antar kereta rapi sesuai headway. Matikan untuk menjalankan semua kereta (jarak bisa lebih rapat dari headway).'],
+    ['petaringan', '🗺️ Peta Ringan (gambar)', 'Aktif: peta gambar terang, lebih ringan. Mati: peta halus. Tutup lalu buka lagi game untuk menerapkan.'],
     ['kentang', '🥔 Mode Kentang (ekstra ringan)', 'Untuk HP sangat lemah: efek bayangan/animasi dimatikan, kereta & armada diperbarui lebih jarang, resolusi peta diturunkan, simulasi dibatasi agar layar tidak membeku. Aktif otomatis bila game terasa berat; matikan di sini bila mau.'],
     ['hemat', '🔋 Mode Hemat', 'Satu tombol untuk HP kelas entry: gerak halus mati, garis lebih tipis, detail armada hanya saat zoom sangat dekat, armada di luar layar disembunyikan, resolusi peta diturunkan. Cocok saat HP panas atau lag.'],
     ['fps', '📊 Indikator Performa', 'Tampilkan FPS, pemakaian RAM & jumlah ikon di pojok kiri bawah.'],

@@ -38,9 +38,7 @@
         const buses = (gameState.buses || []).filter(b => b.route && b.route.id === routeId);
         const km = (d, p) => map.distance(d.coords, p) / 1000;
         const depots = (side) => { const p = side === 'B' && ti ? path[ti.idx] : path[0]; return (gameState.depots || []).slice().sort((x, y) => km(x, p) - km(y, p)).map(d => ({ d, km: km(d, p) })); };
-        let o = document.getElementById('pk-ov'); if (o) o.remove();
-        o = document.createElement('div'); o.id = 'pk-ov';
-        o.style.cssText = 'position:fixed;inset:0;z-index:99999;background:#0f172a;color:#e2e8f0;overflow:auto;padding:36px 14px;font-size:12px';
+        const o = window.panelView();
         o.innerHTML = `<button data-x="1" style="float:right">✕ Tutup</button><b>🅿️ Pangkalan – ${esc(route.name)}</b>
             <div style="margin-top:6px">A: ${L[0] ? esc(stopName(L[0].stopId)) : '-'}<br>B: ${ti ? esc(stopName(ti.stopId)) : 'tidak ada (rute bukan pulang-pergi)'}</div>`
             + buses.map(b => {
@@ -51,7 +49,6 @@
                 <select class="d" style="width:100%">${depots(c.side).map(x => `<option value="${x.d.id}" ${x.d.id === b.homeDepotId ? 'selected' : ''}>${esc(x.d.name || x.d.id)} (${x.km.toFixed(1)} km)</option>`).join('')}</select>
                 <button class="ok">Simpan</button></div>`;
             }).join('');
-        document.body.appendChild(o);
         o.onchange = (e) => {
             if (e.target.className !== 's') return;
             e.target.parentNode.querySelector('.d').innerHTML = depots(e.target.value).map(x => `<option value="${x.d.id}">${esc(x.d.name || x.d.id)} (${x.km.toFixed(1)} km)</option>`).join('');

@@ -24,13 +24,10 @@
             if (line && l !== line) return;
             pair[a + ' → ' + b] = (pair[a + ' → ' + b] || 0) + v; from[a] = (from[a] || 0) + v; to[b] = (to[b] || 0) + v;
         });
-        let o = document.getElementById('od-ov'); if (o) o.remove();
-        o = document.createElement('div'); o.id = 'od-ov';
-        o.style.cssText = 'position:fixed;inset:0;z-index:99999;background:#0f172a;color:#e2e8f0;overflow:auto;padding:36px 14px;font-size:12px';
+        const o = window.panelView();
         o.innerHTML = `<button id="od-x" style="float:right">✕ Tutup</button><b>📊 Asal–Tujuan Penumpang</b><div>Bus & kereta, sejak hari ${m.since}</div>
             <select id="od-l" style="width:100%;margin-top:8px"><option value="">Semua lini</option>${Object.keys(lines).sort().map(l => `<option ${l === line ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`
             + top(pair, '🔁 Perjalanan paling ramai (dari → ke)') + top(to, '🎯 Tujuan paling ramai') + top(from, '🚏 Asal paling ramai');
-        document.body.appendChild(o);
         o.querySelector('#od-x').onclick = () => o.remove();
         o.querySelector('#od-l').onchange = (e) => window.openOD(e.target.value);
     };
