@@ -9,6 +9,14 @@
         cfg,
         idx: (bus) => { const t = turn(bus); return t ? t.idx : 0; },
         pos: (bus, path) => path[window.PK.idx(bus)] || path[0],
+        // headway di titik B: satu per satu, sesuai urutan tiba
+        releaseB(bus, hw) {
+            const route = bus.route, now = gameState.day * 1440 + gameState.gameMinutes;
+            if ((route.assignedBuses || []).some(b => b !== bus && b.atB && b.opState === 'WAITING_START' && (b.arrivedStartSeq || 0) < (bus.arrivedStartSeq || 0))) return false;
+            const last = route.lastReleaseB;
+            if (last != null && now >= last && now - last < hw) { bus.waitStartTicks = 0; return false; }
+            route.lastReleaseB = now; return true;
+        },
         // jam berangkat pertama hari ini
         hold(bus) {
             const c = cfg(bus);

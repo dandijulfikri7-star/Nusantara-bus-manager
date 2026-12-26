@@ -3780,6 +3780,7 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
                 paxHistory: () => (gameState.paxHistory || []),
                 paxIntl: () => (gameState.paxIntl || null),
                 od: () => (gameState.od || null),
+                base: () => (gameState.base || null),
                 poros: () => (gameState.poros || null),
                 regionStats: () => (gameState.regionStats || {}),
                 customTrainGroups: () => (gameState.customTrainGroups || []),
@@ -4132,6 +4133,7 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
             gameState.paxToday = data.paxToday || 0;
             gameState.paxIntl = data.paxIntl || null;
             gameState.od = data.od || null;
+            gameState.base = data.base || null;
             gameState.poros = data.poros || null;
             gameState.paxHistory = Array.isArray(data.paxHistory) ? data.paxHistory : [];
             gameState.regionStats = (data.regionStats && typeof data.regionStats === 'object') ? data.regionStats : {};
@@ -9156,6 +9158,8 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
         }
         function canReleaseBusFromStart(bus) {
             const route = bus.route;
+            if (window.PK && PK.hold(bus)) return false;
+            if (bus.atB) return PK.releaseB(bus, getRouteActiveHeadwayMinutes(route));
             const hw = getRouteActiveHeadwayMinutes(route);
             // Jadwal slot: berangkat tepat di slot headway (tiba lebih awal = menunggu; telat = slot berikutnya)
             const _sr = (typeof schedCanReleaseS === 'function') ? schedCanReleaseS(bus) : null;
@@ -9163,7 +9167,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
             if (_sr === null && routeSinceLastRelease(route) < hw - 0.0001) return false;
             const buses = route.assignedBuses || [];
             let head = null;
-            buses.forEach(b => { if (b.opState === 'WAITING_START' && (!head || (b.arrivedStartSeq || 0) < (head.arrivedStartSeq || 0))) head = b; });
+            buses.forEach(b => { if (b.opState === 'WAITING_START' && !b.atB && (!head || (b.arrivedStartSeq || 0) < (head.arrivedStartSeq || 0))) head = b; });
             if (head && head !== bus) return false;
             // titik awal harus lengang (bus lain baru lewat/baru muter)
             if (buses.some(b => b !== bus && b.opState === 'OPERATING' && (b.pathIdx || 0) < BUS_MIN_GAP_IDX)) return false;
@@ -9177,7 +9181,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
             const _nt = (typeof schedUntilNextS === 'function') ? schedUntilNextS(route) : null;
             const untilRelease = _nt !== null ? _nt : Math.max(0, hw - routeSinceLastRelease(route));
             if (untilRelease > leadMin) return false;
-            if (buses.some(b => b !== bus && (b.opState === 'DISPATCH_TO_START' || b.opState === 'WAITING_START'))) return false;
+            if (buses.some(b => b !== bus && (!window.PK || PK.idx(b) === PK.idx(bus)) && (b.opState === 'DISPATCH_TO_START' || b.opState === 'WAITING_START'))) return false;
             // Armada yang paling lama istirahat berangkat lebih dulu (rotasi)
             const rankOf = (typeof schedRank === 'function') ? schedRank : ((b) => buses.indexOf(b));
             const cands = buses.filter(b => b.opState === 'AT_DEPOT' && b.condition >= 35 && (typeof shouldBusBeActiveNowRot === 'function' ? shouldBusBeActiveNowRot(route, rankOf(b)) : shouldBusBeActiveNow(route, buses.indexOf(b))));
@@ -9320,7 +9324,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                 // pulang ke pool TERDEKAT dari posisi sekarang, bukan selalu pool asal
                 const curNow = bus.marker.getLatLng();
                 const near = pickNearestPoolForBus(bus, [curNow.lat, curNow.lng], homeDepot);
-                if (near && near.id !== homeDepot.id) { bus.homeDepotId = near.id; homeDepot = near; }
+                if (!(window.PK && PK.cfg(bus)) && near && near.id !== homeDepot.id) { bus.homeDepotId = near.id; homeDepot = near; }
                 bus.opState = 'RETURNING_TO_DEPOT';
                 setBusVisibilityInDepot(bus, false);
                 const curLl = bus.marker.getLatLng();
@@ -9492,15 +9496,15 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                 let dispatchLeadMin = 8;
                 if (homeDepot) {
                     // jarak jalan nyata (rute jalan yang pernah dihitung) bila ada; kalau belum, garis lurus x 1,4. Kecepatan = kecepatan simulasi (0,85x), + margin 2 mnt
-                    const _dk = `${homeDepot.coords[0].toFixed(4)},${homeDepot.coords[1].toFixed(4)}->${path[0][0].toFixed(4)},${path[0][1].toFixed(4)}`;
+                    const _dk = `${homeDepot.coords[0].toFixed(4)},${homeDepot.coords[1].toFixed(4)}->${PK.pos(bus, path)[0].toFixed(4)},${PK.pos(bus, path)[1].toFixed(4)}`;
                     const _cp = deadheadRouteCache.get(_dk);
-                    const roadKm = (_cp && _cp.length > 1) ? getPathSegKm(_cp).total : (map.distance(homeDepot.coords, path[0]) / 1000) * 1.4;
+                    const roadKm = (_cp && _cp.length > 1) ? getPathSegKm(_cp).total : (map.distance(homeDepot.coords, PK.pos(bus, path)) / 1000) * 1.4;
                     dispatchLeadMin = Math.min(90, Math.max(3, Math.ceil(roadKm * 60 / (Math.max(20, bus.model.speedKmh) * GROUND_SPEED_SCALE)) + 2));
                 }
                 if (bus.opState === 'AT_DEPOT' && !needsMaintenance && (withinHours || preOp) && homeDepot && shouldDispatchBusFromDepot(bus, isOp, dispatchLeadMin)) {
                     bus.opState = 'DISPATCH_TO_START';
                     setBusVisibilityInDepot(bus, false);
-                    assignDeadheadRoadPath(bus, homeDepot.coords, path[0]);
+                    assignDeadheadRoadPath(bus, homeDepot.coords, PK.pos(bus, path));
                     bus.marker.setIcon(buildBusLeafletDivIcon(bus, false));
                 }
 
@@ -9535,12 +9539,12 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                         bus.opState = 'WAITING_START';
                         bus.arrivedStartSeq = (gameState._busSeq = (gameState._busSeq || 0) + 1);
                         bus.waitStartTicks = 0;
-                        bus.pathIdx = 0;
+                        bus.pathIdx = PK.idx(bus); bus.atB = bus.pathIdx > 0;
                         bus.direction = 1;
                         bus.lastVisitedStopId = null;
                         bus.lastProcessedIdx = -1;
                         bus.dwellTicks = 0;
-                        bus.marker.setLatLng(path[0]);
+                        bus.marker.setLatLng(PK.pos(bus, path));
                         bus.marker.setIcon(buildBusLeafletDivIcon(bus, false));
                     }
                     return;
@@ -9552,11 +9556,11 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                         bus.route.lastReleaseMin = gameState.gameMinutes;
                         if (typeof schedDepartS === 'function') schedDepartS(bus);
                         bus.opState = 'OPERATING';
-                        bus.pathIdx = 0;
+                        bus.pathIdx = bus.atB ? PK.idx(bus) : 0; bus.atB = false;
                         bus.direction = 1;
                         bus.lastProcessedIdx = -1;
                         bus.dwellTicks = 0;
-                        bus.marker.setLatLng(path[0]);
+                        bus.marker.setLatLng(path[bus.pathIdx] || path[0]);
                         bus.marker.setIcon(buildBusLeafletDivIcon(bus, true));
                     } else {
                         bus.waitStartTicks = (bus.waitStartTicks || 0) + 1;
@@ -9760,6 +9764,15 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                 }
 
                 // Tiba di ujung rute: layover di titik awal, berangkat lagi sesuai giliran headway (bukan langsung tancap gas)
+                if (window.PK && PK.endsHere(bus, prevIdx)) {
+                    const rr = bus.pendingRestReason; bus.pendingRestReason = null;
+                    sendBusToDepotForRestOrMaint(bus, homeDepot, rr);
+                    return;
+                }
+                if (didWrap && bus.pendingRestReason && window.PK && PK.stayOut(bus)) {
+                    bus.pathIdx = 0; bus._carryKm = 0; bus.lastProcessedIdx = -1; bus.lastVisitedStopId = null;
+                    return;
+                }
                 if (didWrap && bus.pendingRestReason) {
                     // Sudah tiba di ujung rute -> sekarang baru boleh pulang ke depo
                     const rr = bus.pendingRestReason;
