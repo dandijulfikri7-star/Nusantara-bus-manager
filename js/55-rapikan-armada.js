@@ -3,9 +3,34 @@
     'use strict';
     const esc = (t) => String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
     const css = document.createElement('style'); css.id = 'lp-css'; css.textContent = '#tab-routes.lp-on>*:not(#lp-view){display:none!important}'; document.head.appendChild(css);
+    const showSheet = () => { try { if (panelViewMode === 'DOCK') setPanelViewMode('SPLIT'); } catch (e) { } };
+    // info lini & info armada tampil di panel bawah, bukan popup
+    const st = document.createElement('style');
+    st.textContent = `.modal-overlay.in-panel{position:static!important;inset:auto!important;width:auto!important;height:auto!important;background:none!important;backdrop-filter:none!important;padding:4px!important}
+      .modal-overlay.in-panel>*{width:100%!important;max-width:100%!important;max-height:none!important;margin:0!important;box-shadow:none!important}
+      .im-on>.panel-content{display:none!important}`;
+    document.head.appendChild(st);
+    ['lini-detail-modal', 'bus-modal'].forEach(id => {
+        const m = document.getElementById(id); if (!m) return;
+        let open = false;
+        const sync = () => {
+            const on = !!m.style.display && m.style.display !== 'none';   // game membuka dengan 'flex'
+            if (on === open) return;
+            open = on;
+            // ditaruh di SAMPING isi tab (bukan di dalamnya) agar tidak terhapus saat daftar digambar ulang
+            const host = document.getElementById('tab-routes').parentNode;
+            if (on) {
+                document.getElementById('lp-view')?.remove();
+                document.getElementById('tab-routes').classList.remove('lp-on');
+                m.classList.add('in-panel'); host.appendChild(m); host.classList.add('im-on'); showSheet(); m.scrollIntoView({ block: 'nearest' });
+            } else if (![...host.querySelectorAll(':scope>.in-panel')].some(x => x.style.display && x.style.display !== 'none')) host.classList.remove('im-on');
+        };
+        new MutationObserver(sync).observe(m, { attributes: true, attributeFilter: ['class', 'style'] });
+    });
     window.panelView = function () {
         try { closeModal('lini-detail-modal'); } catch (e) { }
-        [...document.querySelectorAll('#po-tabs-bar .tab')].find(x => x.textContent.includes('Jaringan'))?.click();
+        if (!document.getElementById('tab-routes').classList.contains('active')) switchTab('routes');
+        showSheet();
         document.getElementById('lp-view')?.remove();
         const host = document.getElementById('tab-routes'), o = document.createElement('div');
         o.id = 'lp-view'; o.style.cssText = 'padding:8px;font-size:12px';
@@ -22,6 +47,9 @@
     const watch = new MutationObserver(list => list.forEach(m => front(m.target)));
     document.querySelectorAll('.modal-overlay').forEach(el => watch.observe(el, { attributes: true, attributeFilter: ['class', 'style'] }));
 
+    document.addEventListener('click', (e) => {
+        if (e.target.closest('#po-tabs-bar .tab')) document.querySelectorAll('.in-panel').forEach(m => { if (m.style.display !== 'none') closeModal(m.id); });
+    }, true);
     const sel = new Set(), f = { route: '', depot: '', model: '', bad: false };
     const routes = () => gameState.routes || [], depots = () => gameState.depots || [];
     const isPoros = (b) => !!(gameState.poros || {})[b.id];

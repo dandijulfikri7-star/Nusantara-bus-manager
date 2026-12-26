@@ -9161,15 +9161,16 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
         function canReleaseBusFromStart(bus) {
             const route = bus.route;
             if (window.PK && PK.hold(bus)) return false;
+            if (window.PR && PR.fixed(bus)) return true;   // poros tidak ikut antrean rute induk
             if (bus.atB) return PK.releaseB(bus, getRouteActiveHeadwayMinutes(route));
             const hw = getRouteActiveHeadwayMinutes(route);
             // Jadwal slot: berangkat tepat di slot headway (tiba lebih awal = menunggu; telat = slot berikutnya)
             const _sr = (typeof schedCanReleaseS === 'function') ? schedCanReleaseS(bus) : null;
             if (_sr === false) return false;
             if (_sr === null && routeSinceLastRelease(route) < hw - 0.0001) return false;
-            const buses = route.assignedBuses || [];
+            const buses = indukBuses(route);
             let head = null;
-            buses.forEach(b => { if (b.opState === 'WAITING_START' && !b.atB && (!head || (b.arrivedStartSeq || 0) < (head.arrivedStartSeq || 0))) head = b; });
+            buses.forEach(b => { if (b.opState === 'WAITING_START' && !b.atB && !(window.PR && PR.fixed(b)) && (!head || (b.arrivedStartSeq || 0) < (head.arrivedStartSeq || 0))) head = b; });
             if (head && head !== bus) return false;
             // titik awal harus lengang (bus lain baru lewat/baru muter)
             if (buses.some(b => b !== bus && b.opState === 'OPERATING' && (b.pathIdx || 0) < BUS_MIN_GAP_IDX)) return false;
@@ -9180,7 +9181,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
             if (window.PR && PR.off(bus)) return false;
             if (window.PR && PR.fixed(bus)) return true;
             const route = bus.route;
-            const buses = route.assignedBuses || [];
+            const buses = indukBuses(route);
             const hw = getRouteActiveHeadwayMinutes(route);
             const _nt = (typeof schedUntilNextS === 'function') ? schedUntilNextS(route) : null;
             const untilRelease = _nt !== null ? _nt : Math.max(0, hw - routeSinceLastRelease(route));
@@ -9196,7 +9197,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
         function busBlockedByLeader(bus) {
             const path = bus.route.pathCoords; if (!path) return false;
             const me = bus.pathIdx || 0;
-            return (bus.route.assignedBuses || []).some(b => b !== bus && b.opState === 'OPERATING' && (b.pathIdx || 0) > me && (b.pathIdx || 0) - me <= BUS_MIN_GAP_IDX);
+            return (bus.indukBuses(route)).some(b => b !== bus && b.opState === 'OPERATING' && (b.pathIdx || 0) > me && (b.pathIdx || 0) - me <= BUS_MIN_GAP_IDX);
         }
 
         // Posisi (indeks path) bus sesuai jadwal giliran: bus yang sudah "seharusnya berangkat" ditempatkan
@@ -9216,7 +9217,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
 
         function shouldBusBeActiveNow(route, busIndexInLine, gameMinutes = gameState.gameMinutes) {
             const tempBus = { route };
-            route.assignedBuses = route.assignedBuses || [];
+            route.assignedBuses = indukBuses(route);
             if (!isWithinOperatingHours(gameMinutes, route.startTime, route.endTime)) {
                 return false;
             }
@@ -9477,7 +9478,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                 // Menjelang jam operasional (<= 60 mnt): bus boleh keluar garasi lebih awal agar tiba di titik awal tepat slot pertama
                 const preOp = !withinHours && (((timeStrToMinutes(bus.route.startTime) - gameState.gameMinutes) % 1440 + 1440) % 1440) <= 60;
                 const needsMaintenance = bus.condition < 35;
-                const isOp = !(window.PR && PR.off(bus)) && ((window.PR && PR.fixed(bus)) || (typeof shouldBusBeActiveNowRot === 'function' ? shouldBusBeActiveNowRot(bus.route, busRankInRoute - (window.PR ? PR.ahead(bus.route, busRankInRoute) : 0), gameState.gameMinutes) : shouldBusBeActiveNow(bus.route, busRankInRoute - (window.PR ? PR.ahead(bus.route, busRankInRoute) : 0), gameState.gameMinutes)) && !needsMaintenance);
+                const isOp = !(window.PR && PR.off(bus)) && ((window.PR && PR.fixed(bus)) || (typeof shouldBusBeActiveNowRot === 'function' ? shouldBusBeActiveNowRot(bus.route, busRankInRoute, gameState.gameMinutes) : shouldBusBeActiveNow(bus.route, busRankInRoute, gameState.gameMinutes)) && !needsMaintenance);
                 const scheduledDepMin = getBusScheduledDepartureMinute(bus, gameState.gameMinutes);
                 const minsUntilSlot = getCircularMinuteDiff(gameState.gameMinutes, scheduledDepMin);
 
@@ -9557,8 +9558,10 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                 // 2b. Tiba di titik awal: menunggu jam keberangkatan (slot) lalu mulai beroperasi dari awal rute
                 if (bus.opState === 'WAITING_START') {
                     if (isOp && canReleaseBusFromStart(bus)) {
-                        bus.route.lastReleaseMin = gameState.gameMinutes;
-                        if (typeof schedDepartS === 'function') schedDepartS(bus);
+                        if (!(window.PR && PR.fixed(bus))) {   // poros tidak memakai slot induk
+                            bus.route.lastReleaseMin = gameState.gameMinutes;
+                            if (typeof schedDepartS === 'function') schedDepartS(bus);
+                        }
                         bus.opState = 'OPERATING';
                         bus.pathIdx = bus.atB ? PK.idx(bus) : 0; bus.atB = false;
                         bus.direction = 1;

@@ -99,7 +99,7 @@
             Headway (menit)<input data-k="hw" type="number" min="1" value="${l.hw}" style="width:100%">
             Sesi 1: ${time('s1')} – ${time('e1')}<br>Sesi 2: ${time('s2')} – ${time('e2')}
             <button data-ok style="width:100%;margin:10px 0">💾 Simpan</button></div>`
-            + (saved ? `<b>Armada: ${mine.length} bus</b><div id="lp-need"></div>${mine.map(b => `<div>${esc(b.code || b.id)} <button data-out="${b.id}">Kembalikan ke induk</button></div>`).join('')}
+            + (saved ? `<b>Armada: ${mine.length} bus</b><div id="lp-need"></div>${mine.map(b => `<div>${esc(b.code || b.id)} <small>${why(b)}</small> <button data-out="${b.id}">Kembalikan ke induk</button></div>`).join('')}
             <button data-buy style="width:100%;margin-top:8px">🛒 Beli bus baru untuk poros</button><button data-res style="width:100%;margin-top:6px">📦 Pakai bus cadangan</button>` : '<div>Simpan dulu untuk membeli armada.</div>');
         o.oninput = (e) => { const k = e.target.dataset.k; if (!k) return; l[k] = k === 'hw' ? Math.max(1, +e.target.value || 10) : e.target.value; if (k === 'route') { l.a = l.b = l.ra = l.rb = ''; edit(l); } };
         const need = o.querySelector('#lp-need'), m = (gameState.buses || []).find(b => b.route && b.route.id === l.route)?.model;
@@ -121,6 +121,33 @@
             else if ('buy' in d || 'res' in d) { const nb = window.porosBus(r, 'buy' in d); if (nb) { apply(l, nb); save(); edit(l); } }
         };
     }
+    // alasan bus poros belum keluar (ditampilkan di daftar armada)
+    function why(b) {
+        const c = cfgs()[b.id], t = gameState.gameMinutes;
+        if (!b.route || c.route !== b.route.id) return '⚠️ bus tidak terdaftar di rute induk';
+        if (!isWithinOperatingHours(t, b.route.startTime, b.route.endTime)) return '💤 rute induk tutup';
+        if (PR.off(b)) return '💤 di luar jam poros (' + (c.hours || '-') + ')';
+        if (b.condition < 35) return '🔧 rusak';
+        if (b.opState === 'AT_DEPOT') return (gameState.depots || []).length ? '🅿️ di garasi, segera dikeluarkan' : '⚠️ belum ada garasi';
+        return '🟢 ' + b.opState;
+    }
+    // keluarkan paksa bus poros pada jamnya, tanpa menunggu aturan kebutuhan headway rute induk
+    const _tick = simulateTick;
+    simulateTick = function () {
+        const r = _tick.apply(this, arguments);
+        lines().forEach(l => busesOf(l).forEach(b => {
+            cfgs()[b.id].hours = hoursOf(l);
+            const path = b.route && b.route.pathCoords;
+            if (b.opState !== 'AT_DEPOT' || !path || path.length < 2 || !PR.fixed(b) || b.condition < 35) return;
+            const dep = (gameState.depots || []).find(d => d.id === b.homeDepotId) || findNearestDepotWithSpace(path[0], false);
+            if (!dep) return;
+            b.homeDepotId = dep.id; b.pendingRestReason = null; b.opState = 'DISPATCH_TO_START';
+            setBusVisibilityInDepot(b, false);
+            assignDeadheadRoadPath(b, dep.coords, PK.pos(b, path));
+            b.marker.setIcon(buildBusLeafletDivIcon(b, false));
+        }));
+        return r;
+    };
     // tombol menu di tab Jaringan
     setInterval(() => {
         if (document.getElementById('lp-menu')) return;

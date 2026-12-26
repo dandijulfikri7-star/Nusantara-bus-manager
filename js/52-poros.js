@@ -36,6 +36,8 @@
         return { a, b, back, turn: ti ? ti.idx : Infinity, ids };
     }
     const now = () => gameState.day * 1440 + gameState.gameMinutes;
+    // bus milik rute induk saja (tanpa poros): dipakai semua hitungan headway induk
+    window.indukBuses = (route) => (route.assignedBuses || []).filter(b => !all()[b.id]);
     window.PR = {
         seg,
         fixed(bus) { const c = all()[bus.id]; return !!(c && bus.route && c.route === bus.route.id && isWithinOperatingHours(gameState.gameMinutes, bus.route.startTime, bus.route.endTime) && inHours(c.hours)); },

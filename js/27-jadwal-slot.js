@@ -187,7 +187,7 @@
     }
     // ---- rotasi armada ----
     window.schedRank = function (bus) {
-        const r = bus.route, buses = r.assignedBuses || [], m = Math.floor(gameState.gameMinutes);
+        const r = bus.route, buses = indukBuses(r), m = Math.floor(gameState.gameMinutes);
         let c = r._rot;
         if (!c || c.m !== m || c.n !== buses.length || c.d !== gameState.day) {
             const now = nowAbs(), arr = buses.map((b, i) => {

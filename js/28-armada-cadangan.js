@@ -92,7 +92,7 @@
         return true;
     }
     function check(r) {
-        const bs = r.assignedBuses || [], within = isWithinOperatingHours(gameState.gameMinutes, r.startTime, r.endTime);
+        const bs = indukBuses(r), within = isWithinOperatingHours(gameState.gameMinutes, r.startTime, r.endTime);
         const need = within ? getRequiredActiveBusesForHeadway(r) : 0;
         // kembalikan bus pinjaman yang tidak lagi dibutuhkan (hanya yang sudah di garasi & sudah bertugas >= 60 mnt)
         const regular = bs.filter(b => !b.loan && b.condition >= 35).length;
