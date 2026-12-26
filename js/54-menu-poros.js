@@ -34,45 +34,60 @@
     window.LP = {
         add(bus, pax, rev) { const c = cfgs()[bus.id], l = c && lines().find(x => x.id === c.line); if (l) { const s = stat(l); s.pax += pax; s.rev += rev; } }
     };
-    function overlay() {
-        let o = document.getElementById('lp-ov'); if (o) o.remove();
-        o = document.createElement('div'); o.id = 'lp-ov';
-        o.style.cssText = 'position:fixed;inset:0;z-index:99999;background:#0f172a;color:#e2e8f0;overflow:auto;padding:36px 14px;font-size:12px';
-        document.body.appendChild(o); return o;
+    // tampil di panel bawah (tab Jaringan), bukan popup
+    let marks = [];
+    const clearMarks = () => { marks.forEach(m => m.remove()); marks = []; };
+    const close = () => { clearMarks(); document.getElementById('lp-view')?.remove(); document.getElementById('tab-routes')?.classList.remove('lp-on'); };
+    function view() {
+        clearMarks();
+        const host = document.getElementById('tab-routes');
+        let o = document.getElementById('lp-view');
+        if (!o) {
+            o = document.createElement('div'); o.id = 'lp-view'; o.style.cssText = 'padding:8px;font-size:12px'; host.appendChild(o);
+            const st = document.createElement('style'); st.textContent = '#tab-routes.lp-on>*:not(#lp-view){display:none!important}'; st.id = 'lp-css'; if (!document.getElementById('lp-css')) document.head.appendChild(st);
+        }
+        host.classList.add('lp-on'); o.onclick = o.oninput = o.onchange = null;
+        return o;
     }
     window.openLiniPoros = function () {
         migrate();
-        const o = overlay();
-        o.innerHTML = '<button data-x style="float:right">✕ Tutup</button><b>🔁 Lini Poros</b><button data-new style="width:100%;margin:10px 0">➕ Buat Lini Poros</button>'
+        const o = view();
+        o.innerHTML = '<button data-x style="float:right">← Daftar Lini</button><b>🔁 Lini Poros</b><button data-new style="width:100%;margin:10px 0">➕ Buat Lini Poros</button>'
             + lines().map(l => { const r = routeOf(l.route) || {}; return `<div style="border:1px solid #334155;border-radius:8px;padding:8px;margin-bottom:8px"><b>${esc(l.name)}</b><br>Induk: ${esc(r.name)}<br>Jam: ${esc(hoursOf(l) || 'ikut induk')} • headway ${l.hw} mnt • ${busesOf(l).length} bus<br><button data-edit="${l.id}">✏️ Edit & Armada</button> <button data-del="${l.id}">🗑️ Hapus</button></div>`; }).join('');
         o.onclick = (e) => {
             const d = e.target.dataset;
-            if ('x' in d) o.remove();
+            if ('x' in d) close();
             else if ('new' in d) edit({ id: 'PL' + Date.now(), route: (gameState.routes || [])[0]?.id, name: '', a: '', b: '', ra: '', rb: '', hw: 10, s1: '06:00', e1: '09:00', s2: '16:00', e2: '19:00' });
             else if (d.edit) edit(lines().find(l => l.id === d.edit));
             else if (d.del) { busesOf({ id: d.del }).forEach(b => delete cfgs()[b.id]); gameState.porosLines = lines().filter(l => l.id !== d.del); save(); window.openLiniPoros(); }
         };
     };
-    // pilih halte dengan mengetuk penanda di peta
-    function pick(l, done) {
-        const r = routeOf(l.route), ids = [...new Set(getRouteStopPathIdx(r).map(x => x.stopId))], got = [], marks = [];
+    // pilih halte: ketuk penanda di peta ATAU pilih dari daftar di panel bawah
+    function pick(l) {
+        const r = routeOf(l.route), S = getRouteStopPathIdx(r), got = [], o = view();
         const label = ['halte AWAL berangkat', 'halte AKHIR berangkat', 'halte mulai PULANG', 'halte akhir PULANG'];
-        const bar = document.createElement('div');
-        bar.style.cssText = 'position:fixed;left:8px;right:8px;top:80px;z-index:99999;background:#0f172a;color:#fff;padding:8px;border-radius:8px;font-size:12px';
-        const end = () => { marks.forEach(m => m.remove()); bar.remove(); [l.a, l.b, l.ra, l.rb] = [got[0] || l.a, got[1] || l.b, got[2] || '', got[3] || '']; done(); };
-        const text = () => { bar.innerHTML = `Ketuk ${label[got.length]}<br><button>${got.length >= 2 ? 'Pulang otomatis / Selesai' : 'Batal'}</button>`; bar.querySelector('button').onclick = () => { if (got.length < 2) got.length = 0; end(); }; };
-        ids.forEach(id => {
-            const s = stopOf(id), at = s.coords || (s.marker && s.marker.getLatLng()); if (!at) return;
-            const m = L.circleMarker(at, { radius: 11, color: '#facc15', weight: 3, fillOpacity: .8 }).addTo(map);
-            m.on('click', () => { got.push(id); showToast(s.name); if (got.length === 4) end(); else text(); });
-            marks.push(m);
+        const done = () => { [l.a, l.b, l.ra, l.rb] = [got[0] || l.a, got[1] || l.b, got[2] || '', got[3] || '']; edit(l); };
+        const add = (id) => { got.push(id); showToast(stopOf(id).name); if (got.length === 4) done(); else draw(); };
+        const draw = () => {
+            o.innerHTML = `<b>Ketuk di peta: ${label[got.length]}</b><br>${got.map((id, i) => label[i] + ': ' + esc(stopOf(id).name)).join('<br>')}
+                <select id="lp-sel" style="width:100%;margin:8px 0"><option value="">…atau pilih dari daftar</option>${S.map((x, i) => `<option value="${x.stopId}">${i + 1}. ${esc(stopOf(x.stopId).name)}</option>`).join('')}</select>
+                <button id="lp-ok">${got.length >= 2 ? '✔️ Selesai (pulang otomatis)' : 'Batal'}</button>`;
+            o.querySelector('#lp-sel').onchange = (e) => e.target.value && add(e.target.value);
+            o.querySelector('#lp-ok').onclick = () => { if (got.length < 2) got.length = 0; done(); };
+        };
+        draw();
+        const pts = [], seen = new Set();
+        S.forEach(x => {
+            const p = r.pathCoords && r.pathCoords[x.idx]; if (!p || seen.has(x.stopId)) return;
+            seen.add(x.stopId); pts.push(p);
+            const m = L.marker(p, { icon: L.divIcon({ className: '', html: '<div style="width:22px;height:22px;border-radius:50%;background:#facc15;border:3px solid #0f172a"></div>', iconSize: [22, 22], iconAnchor: [11, 11] }), zIndexOffset: 2000 }).addTo(map);
+            m.on('click', () => add(x.stopId)); marks.push(m);
         });
-        if (marks.length) map.fitBounds(L.featureGroup(marks).getBounds());
-        document.body.appendChild(bar); text();
+        if (pts.length > 1) map.fitBounds(pts, { padding: [30, 30] });
     }
     function edit(l) {
-        const o = overlay(), r = routeOf(l.route);
-        if (!r) { o.remove(); showToast('Buat rute bus induk dulu.'); return; }
+        const o = view(), r = routeOf(l.route);
+        if (!r) { close(); showToast('Buat rute bus induk dulu.'); return; }
         const time = (k) => `<input type="time" data-k="${k}" value="${l[k]}">`;
         const name = (id) => id ? esc(stopOf(id).name) : 'otomatis';
         const saved = lines().includes(l), mine = busesOf(l);
@@ -95,7 +110,7 @@
         o.onclick = (e) => {
             const d = e.target.dataset;
             if ('back' in d) window.openLiniPoros();
-            else if ('pick' in d) { o.style.display = 'none'; pick(l, () => edit(l)); }
+            else if ('pick' in d) pick(l);
             else if ('ok' in d) {
                 const S = getRouteStopPathIdx(r), a = S.find(x => x.stopId === l.a);
                 if (!a || !S.some(x => x.stopId === l.b && x.idx > a.idx)) { showToast('Pilih halte awal lalu akhir sesuai urutan berangkat.'); return; }
@@ -121,7 +136,11 @@
             migrate();
             const d = document.createElement('div'); d.id = 'lp-info';
             d.innerHTML = summary(id) + '<button style="margin:4px 0">✏️ Edit Poros</button> <button style="margin:4px 0">📊 Asal–Tujuan</button>';
-            const bt = d.querySelectorAll('button'); bt[0].onclick = window.openLiniPoros; bt[1].onclick = () => window.openOD(routeOf(id).name);
+            const bt = d.querySelectorAll('button'); bt[0].onclick = () => {
+                closeModal('lini-detail-modal');
+                [...document.querySelectorAll('#po-tabs-bar .tab')].find(x => x.textContent.includes('Jaringan'))?.click();
+                window.openLiniPoros();
+            }; bt[1].onclick = () => window.openOD(routeOf(id).name);
             body.prepend(d);
         }
         return res;
