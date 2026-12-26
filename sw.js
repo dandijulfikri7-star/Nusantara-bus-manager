@@ -2,7 +2,7 @@
    - File game: saat online ambil terbaru, tetapi sinyal lemah (>1,8 dtk) langsung pakai salinan tersimpan.
    - Potongan peta, font peta, ikon: cache-first (alamatnya berversi, tidak berubah) -> tidak menunggu jaringan.
    - Cache peta TIDAK ikut terhapus saat versi game naik (unduhan peta pengguna aman). */
-const VERSION = 'nt-v96';
+const VERSION = 'nt-v97';
 const SHELL_CACHE = VERSION + '-shell';
 const TILE_CACHE = 'nt-tiles', IMG_CACHE = 'nt-img', LIB_CACHE = 'nt-lib', STYLE_CACHE = 'nt-style';
 const SHELL = [
@@ -20,7 +20,7 @@ const SHELL = [
     './js/43-jalan-baru.js',
     './js/44-jalan-offline.js',
     './js/45-armada-kelompok.js',
-    './js/46-intro.js', './js/47-mode-gambar.js', './js/48-garasi.js', './js/49-laporan-untung.js', './js/50-intl-jadwal.js', './js/51-asal-tujuan.js', './js/52-poros.js', './js/53-pangkalan.js', './css/rapi.css', './assets/intro/logo.png',
+    './js/46-intro.js', './js/47-mode-gambar.js', './js/48-garasi.js', './js/49-laporan-untung.js', './js/50-intl-jadwal.js', './js/51-asal-tujuan.js', './js/52-poros.js', './js/53-pangkalan.js', './js/54-menu-poros.js', './css/rapi.css', './assets/intro/logo.png',
   './js/maplibre-gl.js', './css/maplibre-gl.css'
 ];
 const LIBS = ['https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js', 'https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css'];
