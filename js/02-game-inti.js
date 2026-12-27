@@ -9197,7 +9197,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
         function busBlockedByLeader(bus) {
             const path = bus.route.pathCoords; if (!path) return false;
             const me = bus.pathIdx || 0;
-            return (bus.indukBuses(route)).some(b => b !== bus && b.opState === 'OPERATING' && (b.pathIdx || 0) > me && (b.pathIdx || 0) - me <= BUS_MIN_GAP_IDX);
+            return indukBuses(bus.route).some(b => b !== bus && b.opState === 'OPERATING' && (b.pathIdx || 0) > me && (b.pathIdx || 0) - me <= BUS_MIN_GAP_IDX);
         }
 
         // Posisi (indeks path) bus sesuai jadwal giliran: bus yang sudah "seharusnya berangkat" ditempatkan
@@ -9217,7 +9217,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
 
         function shouldBusBeActiveNow(route, busIndexInLine, gameMinutes = gameState.gameMinutes) {
             const tempBus = { route };
-            route.assignedBuses = indukBuses(route);
+            route.assignedBuses = route.assignedBuses || [];
             if (!isWithinOperatingHours(gameMinutes, route.startTime, route.endTime)) {
                 return false;
             }
