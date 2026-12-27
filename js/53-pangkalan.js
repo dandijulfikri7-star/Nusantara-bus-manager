@@ -7,7 +7,8 @@
     const turn = (bus) => { const c = cfg(bus); if (!c || c.side !== 'B') return null; return getRouteTurnInfo(bus.route); };
     window.PK = {
         cfg,
-        idx: (bus) => { const t = turn(bus); return t ? t.idx : 0; },
+        idx: (bus) => { const s = window.PR && !PR.off(bus) && PR.seg(bus); if (s) return Math.max(0, s.a.idx - 1);   // bus poros: langsung ke halte awal poros
+            const t = turn(bus); return t ? t.idx : 0; },
         pos: (bus, path) => path[window.PK.idx(bus)] || path[0],
         // headway di titik B: satu per satu, sesuai urutan tiba
         releaseB(bus, hw) {

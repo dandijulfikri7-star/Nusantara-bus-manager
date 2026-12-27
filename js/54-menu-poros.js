@@ -53,7 +53,7 @@
         migrate();
         const o = view();
         o.innerHTML = '<button data-x style="float:right">← Daftar Lini</button><b>🔁 Lini Poros</b><button data-new style="width:100%;margin:10px 0">➕ Buat Lini Poros</button>'
-            + lines().map(l => { const r = routeOf(l.route) || {}; return `<div style="border:1px solid #334155;border-radius:8px;padding:8px;margin-bottom:8px"><b>${esc(l.name)}</b><br>Induk: ${esc(r.name)}<br>Jam: ${esc(hoursOf(l) || 'ikut induk')} • headway ${l.hw} mnt • ${busesOf(l).length} bus<br><button data-edit="${l.id}">✏️ Edit & Armada</button> <button data-del="${l.id}">🗑️ Hapus</button></div>`; }).join('');
+            + lines().map(l => { const r = routeOf(l.route) || {}; return `<div style="border:1px solid #334155;border-radius:8px;padding:8px;margin-bottom:8px"><b>${esc(l.name)}</b><br>Induk: ${esc(r.name)}<br>Jam: ${esc(hoursOf(l) || 'ikut induk')} • headway ${l.hw} mnt • ${busesOf(l).length} bus<br><button onclick="pantauPoros('${l.id}')">📍 Pantau bus</button> <button data-edit="${l.id}">✏️ Edit & Armada</button> <button data-del="${l.id}">🗑️ Hapus</button></div>`; }).join('');
         o.onclick = (e) => {
             const d = e.target.dataset;
             if ('x' in d) close();
@@ -138,6 +138,8 @@
         lines().forEach(l => busesOf(l).forEach(b => {
             cfgs()[b.id].hours = hoursOf(l);
             const path = b.route && b.route.pathCoords;
+            // belum berangkat: nanti di halte awal poros ditahan sesuai headway poros
+            if (b.opState !== 'OPERATING') { const c = cfgs()[b.id]; c.wait = true; c.ready = 0; c.leg = 'go'; }
             if (b.opState !== 'AT_DEPOT' || !path || path.length < 2 || !PR.fixed(b) || b.condition < 35) return;
             const dep = (gameState.depots || []).find(d => d.id === b.homeDepotId) || findNearestDepotWithSpace(path[0], false);
             if (!dep) return;

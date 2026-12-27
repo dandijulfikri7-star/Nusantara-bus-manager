@@ -11355,7 +11355,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                     matchingEntries = matchingEntries.filter(e => ahead.has(e.destStopId));
                 }
                 const _pr = window.PR && PR.seg(bus);
-                if (_pr) matchingEntries = matchingEntries.filter(e => _pr.ids.has(e.destStopId));
+                if (_pr) matchingEntries = _pr.ids.has(stopObj.id) ? matchingEntries.filter(e => _pr.ids.has(e.destStopId)) : [];   // tidak mengangkut di luar ruas poros
                 matchingEntries.forEach(entry => {
                     if (availableSeats <= 0) return;
                     const boardingCount = Math.min(availableSeats, entry.count);
