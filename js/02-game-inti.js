@@ -16855,6 +16855,7 @@ Hapus stasiun ini dan keluarkan dari lini tersebut?`);
                 if (tr.opState !== 'OPERATING') {
                     if (!tr._parked) trainEnterDepot(tr, line);
                     if (!trainReadyToLeaveDepot(tr, line)) return;
+                    if (window.AB) AB.trainStart(tr, line);
                     tr.opState = 'OPERATING';
                     if (tr.marker && !map.hasLayer(tr.marker)) tr.marker.addTo(map);
                 }

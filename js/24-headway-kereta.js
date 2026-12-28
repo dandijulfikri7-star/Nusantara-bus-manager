@@ -161,6 +161,7 @@
     return tight >= Math.max(1, Math.round(ts.length * 0.25));
   }
   function respaceLine(line) {
+    if (line && line.dispatchMode === 'FIXED') return 0;   // jadwal tetap tidak boleh digeser
     const ts = opTrains(line).sort((a, b) => (a.pathIdx | 0) - (b.pathIdx | 0));
     if (ts.length < 2) return 0;
     const pi = pathInfo(line), n = pi.n;

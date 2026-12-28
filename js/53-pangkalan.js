@@ -13,6 +13,13 @@
         // headway di titik B: satu per satu, sesuai urutan tiba
         releaseB(bus, hw) {
             const route = bus.route, now = gameState.day * 1440 + gameState.gameMinutes;
+            if (route.dispatchMode === 'FIXED') {   // ikut daftar jam berangkat balik
+                const L = (route.fixedTimesB && route.fixedTimesB.length ? route.fixedTimesB : route.fixedTimes || []).map(x => { const p = String(x).split(/[:.]/); return +p[0] * 60 + +p[1]; });
+                const t = L.find(m => gameState.gameMinutes >= m && gameState.gameMinutes - m < 30 && route.slotB !== gameState.day * 1440 + m);
+                bus.waitStartTicks = 0;
+                if (t === undefined) return false;
+                route.slotB = gameState.day * 1440 + t; return true;
+            }
             if ((route.assignedBuses || []).some(b => b !== bus && b.atB && b.opState === 'WAITING_START' && (b.arrivedStartSeq || 0) < (bus.arrivedStartSeq || 0))) return false;
             const last = route.lastReleaseB;
             if (last != null && now >= last && now - last < hw) { bus.waitStartTicks = 0; return false; }

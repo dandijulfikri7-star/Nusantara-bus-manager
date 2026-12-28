@@ -66,9 +66,11 @@
 
     window.trainFleetCardHtml = function (tl, have) {
         const n = trainFleetNeed(tl);
+        if (tl.dispatchMode === 'FIXED') return miniRowHtml(have, have, 'Set', 'jadwal tetap');
         return miniRowHtml(have, n.required, 'Set', `headway ${n.hw} mnt`);
     };
     window.trainFleetStatRowHtml = function (line, have) {
+        if (line.dispatchMode === 'FIXED') return `<div class="lini-stat-row"><span>Jadwal tetap (tanpa headway)</span><strong>${(line.fixedTimes || []).join(', ')}</strong></div>`;
         const n = trainFleetNeed(line);
         const col = have >= n.required ? '#4ade80' : '#facc15';
         return `<div class="lini-stat-row"><span>Kebutuhan Armada (headway ${n.hw} mnt)</span><strong style="color:${col};">${have} / ${n.required} Set</strong></div>`;

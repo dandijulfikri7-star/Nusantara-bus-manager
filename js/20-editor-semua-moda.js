@@ -87,6 +87,7 @@
         return (sig ? `<div style="margin-top:4px;">${sig}</div>` : '') + miniFor(kindOfRoute(r), r, have);
     };
     window.trainFleetStatRowHtml = function (line, have) {
+        if (line.dispatchMode === 'FIXED') return `<div class="lini-stat-row"><span>Jadwal tetap (tanpa headway)</span><strong>${(line.fixedTimes || []).join(', ')}</strong></div>`;
         const s = usesBands(line) ? txBand('TRAIN', line, gameState.gameMinutes) : null;
         const n = s ? { required: s.target, hw: s.headway } : trainFleetNeed(line);
         const col = have >= n.required ? '#4ade80' : '#facc15';

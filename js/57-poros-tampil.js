@@ -11,7 +11,7 @@
     let timer = null;
     window.pantauPoros = function (lineId) {
         const l = lines().find(x => x.id === lineId); if (!l) return;
-        const o = window.panelView(); clearInterval(timer);
+        const o = window.panelView(); clearInterval(timer); setTimeout(() => o.scrollIntoView({ block: 'start' }), 50);
         const draw = () => {
             if (!o.isConnected) { clearInterval(timer); return; }
             const r = gameState.routes.find(x => x.id === l.route), S = getRouteStopPathIdx(r);

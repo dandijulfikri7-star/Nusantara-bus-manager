@@ -8,6 +8,7 @@
     });
     window.peakNeed = (route) => Math.max(0, ...per(route).map(x => x.n));
     function table(route) {
+        if (route.dispatchMode === 'FIXED') { const x = document.createElement('div'); x.className = 'fleet-bands'; x.textContent = '🕒 Jadwal tetap: ' + (route.fixedTimes || []).join(', '); return x; }
         const rows = per(route), peak = Math.max(...rows.map(x => x.n));
         const have = (route.assignedBuses || []).filter(v => !(gameState.poros || {})[v.id]).length;
         const d = document.createElement('div'); d.className = 'fleet-bands';
