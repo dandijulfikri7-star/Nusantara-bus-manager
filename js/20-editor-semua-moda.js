@@ -97,8 +97,13 @@
     // ==========================================
     // JADWAL KEBERANGKATAN SEHARIAN (24 jam)
     // ==========================================
-    function buildHourly(kind, e, off) {
+    function buildHourly(kind, e, off, list) {
         const hourly = {}; for (let h = 0; h < 24; h++) hourly[h] = [];
+        if (list) {
+            list.forEach(t => { const p = String(t).split(/[:.]/), cur = Math.floor((+p[0] * 60 + +p[1] + off) % 1440), hh = Math.floor(cur / 60), mm = String(cur % 60).padStart(2, '0'); hourly[hh].push({ mm, full: `${String(hh).padStart(2, '0')}:${mm}`, tot: cur }); });
+            Object.values(hourly).forEach(L => L.sort((a, b) => a.tot - b.tot));
+            return { hourly, total: list.length };
+        }
         const st = e.startTime || '05:00', en = e.endTime || '22:00';
         const startMin = timeStrToMinutes(st), dur = getOperatingDurationMinutes(st, en);
         const seen = new Set(); let el = 0, guard = 0, total = 0;
@@ -166,7 +171,8 @@
         const tot = cum[cum.length - 1] || 1, frac = cum[sts.indexOf(cur)] / tot;
         const nd = trainFleetNeed(line, { headway: 60 }), run = nd.run;
         const half = Math.round(Math.max(2, num(trainEffHeadway(line), 10)) / 2);
-        const A = buildHourly('TRAIN', line, frac * run), B = loop ? A : buildHourly('TRAIN', line, (1 - frac) * run + half);
+        const fx = line.dispatchMode === 'FIXED';
+        const A = buildHourly('TRAIN', line, frac * run, fx ? line.fixedTimes || [] : null), B = loop ? A : buildHourly('TRAIN', line, (1 - frac) * run + (fx ? 0 : half), fx ? (line.fixedTimesB && line.fixedTimesB.length ? line.fixedTimesB : line.fixedTimes || []) : null);
         const data = tab === 0 ? A : (tab === 1 ? B : mergeHourly(A, B));
         const sel = `<div style="margin-top:6px;"><label style="margin-top:0; font-size:10px; color:#94a3b8;">Pilih Stasiun untuk Cek Jam Keberangkatan:</label>
             <select style="font-size:11px; padding:5px 7px; margin-top:3px;" onchange="txSchedSet('TRAIN','${line.id}',this.value,${tab})">${sts.map(n => `<option value="${n.stationId}" ${n.stationId === cur.stationId ? 'selected' : ''}>🚉 ${esc(n.name)}</option>`).join('')}</select></div>`;

@@ -5552,7 +5552,16 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
             return `${m}m${String(rem).padStart(2, '0')}s`;
         }
 
-        function generateFullDayHourlySchedule(startTimeStr, endTimeStr, headwayMin, offsetMin, routeObj = null) {
+        function generateFullDayHourlySchedule(startTimeStr, endTimeStr, headwayMin, offsetMin, routeObj = null, fixedList = null) {
+            if (fixedList) {   // jadwal tetap: tampilkan jam yang disetel (+ waktu tempuh ke halte)
+                const map = {}; for (let h = 0; h < 24; h++) map[h] = [];
+                fixedList.forEach(t => {
+                    const p = String(t).split(/[:.]/), cur = Math.floor((+p[0] * 60 + +p[1] + offsetMin) % 1440), hh = Math.floor(cur / 60), mm = String(cur % 60).padStart(2, '0');
+                    map[hh].push({ mm, hhStr: String(hh).padStart(2, '0'), fullStr: `${String(hh).padStart(2, '0')}:${mm}`, totalMinOfDay: cur });
+                });
+                Object.values(map).forEach(L => L.sort((a, b) => a.totalMinOfDay - b.totalMinOfDay));
+                return { hourlyMap: map, totalTrips: fixedList.length };
+            }
             const startMin = timeStrToMinutes(startTimeStr);
             const durMin = getOperatingDurationMinutes(startTimeStr, endTimeStr);
 
@@ -5647,7 +5656,14 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
             // Jika dirIndex === 2 (Mode Interval Seharian Penuh), tampilkan jadwal 24 jam penuh (00:00 - 23:59) + rincian periode 5 waktu
             const schedStartStr = dirIndex === 2 ? '00:00' : route.startTime;
             const schedEndStr = dirIndex === 2 ? '23:59' : route.endTime;
-            const { hourlyMap, totalTrips } = generateFullDayHourlySchedule(schedStartStr, schedEndStr, route.headway, offsetMinutes, route);
+            let fixedList = null, fixedOff = offsetMinutes;
+            if (route.dispatchMode === 'FIXED') {
+                const back = dirIndex === 1;
+                fixedList = back && route.fixedTimesB && route.fixedTimesB.length ? route.fixedTimesB : (route.fixedTimes || []);
+                const base = typeof schedStopOffset === 'function' ? schedStopOffset(route, (back ? turnStop : firstStop).stopId || (back ? turnStop : firstStop).id, back ? 1 : 0) : 0;
+                fixedOff = Math.max(0, offsetMinutes - (base || 0));
+            }
+            const { hourlyMap, totalTrips } = generateFullDayHourlySchedule(schedStartStr, schedEndStr, route.headway, fixedOff, route, fixedList);
 
             const curGameMin = Math.floor(gameState.gameMinutes % 1440);
             const curHour = Math.floor(curGameMin / 60);
@@ -5708,7 +5724,7 @@ nwr["amenity"="place_of_worship"]["name"~"Agung|Raya|Besar|Jami|Katedral|Cathedr
                 <div class="fullday-sched-box" id="${widgetIdPrefix}-box">
                     <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap;">
                         <strong style="font-size:11.5px; color:#4ade80;">📅 Jadwal Keberangkatan Seharian (24 Jam)</strong>
-                        <span style="font-size:10px; color:#94a3b8;">Total: <b style="color:#f8fafc;">${totalTrips} Jadwal</b> • Interval <b>${route.headway} mnt</b></span>
+                        <span style="font-size:10px; color:#94a3b8;">Total: <b style="color:#f8fafc;">${totalTrips} Jadwal</b> • ${route.dispatchMode === 'FIXED' ? '<b>Jam tetap</b>' : `Interval <b>${route.headway} mnt</b>`}</span>
                     </div>
 
                     <div class="timeline-strip-wrap">
