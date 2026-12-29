@@ -469,6 +469,21 @@
         }
         return { dist, path: (n) => { const c = []; for (let x = n; x; x = prev.get(x)) c.unshift(x.p); return c; } };
     }
+    // jalan buatan WAJIB dipakai bila kedua ujungnya dekat (<=150 m) jalur ruas yang dilalui
+    const WAJIB_M = 150;
+    function forceRoads(legs) {
+        return legs.map(leg => {
+            let c = leg.c, used = false;
+            roads.forEach(r => {
+                const near = (p) => { let b = null; for (let i = 0; i < c.length - 1; i++) { const h = project(p, c[i], c[i + 1]); if (h.m <= WAJIB_M && (!b || h.m < b.m)) b = { m: h.m, i, q: h.q, at: i + hav(c[i], h.q) / (hav(c[i], c[i + 1]) || 1) }; } return b; };
+                let x = near(r.coords[0]), y = near(r.coords[r.coords.length - 1]), road = r.coords;
+                if (!x || !y) return;
+                if (x.at > y.at) { if (r.oneWay) return; [x, y] = [y, x]; road = r.coords.slice().reverse(); }
+                c = [...c.slice(0, x.i + 1), x.q, ...road, y.q, ...c.slice(y.i + 1)]; used = true;
+            });
+            return used ? { d: pathKm(c), c, via: 'jalan_buatan' } : leg;
+        });
+    }
     async function routeWithRoads(pts, legs) {
         if (!roads.length) return legs;
         const out = legs.slice(), net = buildNet();
@@ -479,7 +494,7 @@
             trips.forEach(({ e, t }) => net.ends.forEach(x => {
                 if (x === e || !t.dist.has(x)) return;
                 const len = t.dist.get(x), lb = hav(a, e.p) + len + hav(x.p, b);
-                if (lb < D * 0.95) cands.push({ e1: e.p, e2: x.p, len, lb, t, x });
+                if (lb < D * 0.99) cands.push({ e1: e.p, e2: x.p, len, lb, t, x });
             }));
             if (!cands.length) continue;
             cands.sort((p, q) => p.lb - q.lb);
@@ -493,7 +508,7 @@
                 const total = L1.d + c.len + L2.d;
                 if (!best || total < best.total) best = { total, L1, L2, c };
             }
-            if (best && best.total < D * 0.95) out[i] = { d: best.total, c: [...best.L1.c, ...best.c.t.path(best.c.x), ...best.L2.c], via: 'jalan_buatan' };
+            if (best && best.total < D * 0.99) out[i] = { d: best.total, c: [...best.L1.c, ...best.c.t.path(best.c.x), ...best.L2.c], via: 'jalan_buatan' };
         }
         return out;
     }
@@ -507,7 +522,7 @@
                 const pts = ns.map(n => n.coords);
                 let legs = await getLegs(pts);
                 const isBus = ns.some(n => n.type === 'STOP');
-                if (isBus) legs = await routeWithRoads(pts, legs);
+                if (isBus) legs = forceRoads(await routeWithRoads(pts, legs));
                 const approx = legs.filter(l => l.approx).length;
                 if (approx) warnApprox(approx);
                 const pathCoords = [];
